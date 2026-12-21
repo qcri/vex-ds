@@ -86,99 +86,150 @@ TABLE2: dict[str, Row] = {r.cls: r for r in (
 )}
 
 
+#: The rejection cause of a sample whose class has no row in Table 2 (IMAE, which
+#: `check_before_call` / `insert_sanitizer` can build but no paper seed declares): refused
+#: before any run.
+NO_ROW = "no_row"
+
+
+class NoRow(ValueError):
+    """The class has no row in Table 2 (`NO_ROW`)."""
+    cause = NO_ROW
+
+
 def class_key(status: str, justification: str | None = None) -> str:
     """The Table 2 class of a sample's label: `affected`, or a not_affected sample's
-    justification's class. An OBF variant carries its parent's label, so its parent's."""
+    justification's class. An OBF variant carries its parent's label, so its parent's.
+    Raises `NoRow` for any other label."""
     if status == "affected":
         return AFFECTED
     if status == "not_affected" and justification in CLASS_OF_JUSTIFICATION:
         return CLASS_OF_JUSTIFICATION[justification]
-    raise ValueError(f"no Table 2 row for status {status!r}, justification {justification!r}")
+    raise NoRow(f"no Table 2 row for status {status!r}, justification {justification!r}")
 
 
-def row_of(cls: str) -> Row:
-    """The row of a class: `affected`, `CNP`, `VCNP`, `VCNIEP`, `VCCA`, a justification's
-    full name, or an OBF variant `OBF:<parent class>` (its parent's row)."""
+def base_class(cls: str) -> str:
+    """The Table 2 key of a class name: `affected`, `CNP`, `VCNP`, `VCNIEP`, `VCCA`, a
+    justification's full name, or an OBF variant `OBF:<parent class>` (its parent's).
+    Raises `NoRow`."""
     key = cls[len(OBF_PREFIX):] if cls.startswith(OBF_PREFIX) else cls
     key = CLASS_OF_JUSTIFICATION.get(key, key)
     if key not in TABLE2:
-        raise ValueError(f"no Table 2 row for class {cls!r}")
-    return TABLE2[key]
+        raise NoRow(f"no Table 2 row for class {cls!r}")
+    return key
 
 
-# ---- the predicates: (record, the other run's record, chain) -> reason, None = holds ----
+def row_of(cls: str) -> Row:
+    """The row of a class (`base_class`). Raises `NoRow`."""
+    return TABLE2[base_class(cls)]
 
-Pred = Callable[[RunRecord, RunRecord, Chain], "str | None"]
+
+# ---- the predicates: (record, the other run's record, chain, class) -> reason, None = holds
+
+Pred = Callable[[RunRecord, RunRecord, Chain, str], "str | None"]
 
 
-def _recv(r, _o, _c):
+def _recv(r, _o, _c, _k):
     return None if O.recv(r) else "P did not start or did not receive x"
 
 
-def _ok(r, _o, _c):
+def _ok(r, _o, _c, _k):
     return O._ok_failure(r)
 
 
-def _not_eff(r, _o, _c):
+def _not_eff(r, _o, _c, _k):
     effects = O.eff(r)
     return f"effect event(s): {effects[0].channel} at t={effects[0].t}" if effects else None
 
 
-def _exploit(r, _o, c):
+def _exploit(r, _o, c, _k):
     return P.exploit_failure(r, c)
 
 
-def _blocked(r, _o, c):
-    ex, errors = O.exec_(r, c), O.err(r)
+def _unknown(ex: O.Exec, *kinds: str) -> None:
+    """A point of `kinds` that may have run during the request unseen: not measured."""
+    why = P.blind(ex, *kinds)
+    if why:
+        raise O.NotMeasured("Exec", why)
+
+
+def _blocked(r, _o, c, _k):
+    ex, errors = O.exec_(r, c, request=True), O.err(r)
     if P.blocked(ex, errors):
         return None
     if not ex.sites:
-        return "no site of t executed"
+        _unknown(ex, "site")
+        note = f" (site files not read: {'; '.join(ex.sites_unmeasured)})" if ex.sites_unmeasured else ""
+        return "no site of t executed during the request" + note
     foreign = [e.point for e in errors if e.point not in ex.sites]
     return f"an error escaped P outside the sites: {foreign[0]}"
 
 
-def _blocked_or_clean(r, o, c):
-    ex = O.exec_(r, c)
-    if ex.sites:
-        return _blocked(r, o, c)
+def _blocked_or_clean(r, o, c, k):
+    if O.exec_(r, c, request=True).sites:
+        return _blocked(r, o, c, k)
+    whole = O.exec_(r, c)
+    if whole.sites:
+        return (f"no site of t executed during the request, but {min(whole.sites, key=whole.sites.get)} "
+                "ran before it, so Exec ∩ Sites_t is not empty")
+    if whole.sites_unmeasured:
+        raise O.NotMeasured("Exec", f"Sites_t not located: {'; '.join(whole.sites_unmeasured)}")
     failure = O._ok_failure(r)
     return None if failure is None else f"no site of t executed, and not Ok: {failure}"
 
 
-def _api_c_in(r, _o, c):
+def _api_c_in(r, _o, c, _k):
+    ex = O.exec_(r, c, request=True)
+    if ex.entry is not None:
+        return None
+    _unknown(ex, "entry")
+    return f"api_c ({c.entry}) never called during the request" + P.unresolved_note(ex, "entry")
+
+
+def _api_c_notin(r, _o, c, k):
     ex = O.exec_(r, c)
-    return None if ex.entry is not None else f"api_c ({c.entry}) never called" + P.unresolved_note(ex, "entry")
+    if ex.entry is not None:
+        return f"api_c ({c.entry}) called at t={ex.entry}"
+    gap = P.not_located(ex, k, "entry")
+    if gap:
+        raise O.NotMeasured("Exec", gap)
+    return None
 
 
-def _api_c_notin(r, _o, c):
+def _h_c_in(r, _o, c, _k):
+    ex = O.exec_(r, c, request=True)
+    if ex.sink:
+        return None
+    _unknown(ex, "sink", "root_cause")
+    return "no sink executed during the request" + P.unresolved_note(ex, "sink", "root_cause")
+
+
+def _h_c_notin(r, _o, c, k):
     ex = O.exec_(r, c)
-    return None if ex.entry is None else f"api_c ({c.entry}) called at t={ex.entry}"
+    if ex.sink:
+        return f"sink executed: {min(ex.sink, key=ex.sink.get)}"
+    gap = P.not_located(ex, k, "sink", "root_cause")
+    if gap:
+        raise O.NotMeasured("Exec", gap)
+    return None
 
 
-def _h_c_in(r, _o, c):
-    ex = O.exec_(r, c)
-    return None if ex.sink else "no sink executed" + P.unresolved_note(ex, "sink", "root_cause")
-
-
-def _h_c_notin(r, _o, c):
-    ex = O.exec_(r, c)
-    return f"sink executed: {min(ex.sink, key=ex.sink.get)}" if ex.sink else None
-
-
-def _f_c_before_sink(r, _o, c):
-    ex = O.exec_(r, c)
+def _f_c_before_sink(r, _o, c, _k):
+    ex = O.exec_(r, c, request=True)
     if not ex.root_cause:
-        return "no root-cause function entered" + P.unresolved_note(ex, "root_cause")
+        _unknown(ex, "root_cause")
+        return "no root-cause function entered during the request" + P.unresolved_note(ex, "root_cause")
     if ex.first_sink_t is None:
-        return "no sink executed" + P.unresolved_note(ex, "sink", "root_cause")
+        _unknown(ex, "sink", "root_cause")
+        return "no sink executed during the request" + P.unresolved_note(ex, "sink", "root_cause")
     if ex.first_root_cause_t > ex.first_sink_t:
+        _unknown(ex, "root_cause")
         return (f"the first root-cause entry (t={ex.first_root_cause_t}) is after the first "
                 f"sink (t={ex.first_sink_t})")
     return None
 
 
-def _lib_absent(r, _o, _c):
+def _lib_absent(r, _o, _c, _k):
     return "Lib's top module was found when P started" if O.env(r) else None
 
 
@@ -192,7 +243,7 @@ def _api_c_args(r: RunRecord) -> tuple[set, bool]:
     return vectors, capped
 
 
-def _args_eq(r, o, _c):
+def _args_eq(r, o, _c, _k):
     mine, mine_capped = _api_c_args(r)
     theirs, theirs_capped = _api_c_args(o)
     if mine_capped or theirs_capped:
@@ -236,15 +287,17 @@ class RowVerdict:
 def check(cls: str, xa: RunRecord, xh: RunRecord, chain: Chain) -> RowVerdict:
     """Check every predicate of `cls`'s row on the attack run `xa` and the harmless run
     `xh` of the seed's `chain`. Every predicate is evaluated (all failures are listed);
-    a not-measured one fails with the reason `not measured: ...`."""
+    a not-measured one fails with the reason `not measured: ...`. Raises `NoRow` for a
+    class with no row (refused before any run, so never reached from V_dyn)."""
     if xa.run != RUN_ATTACK or xh.run != RUN_HARMLESS:
         raise ValueError(f"check takes the x_a run then the x_h run, got {xa.run!r}, {xh.run!r}")
-    row = row_of(cls)
+    key = base_class(cls)
+    row = TABLE2[key]
     failed = []
     for rec, other, names in ((xa, xh, row.x_a), (xh, xa, row.x_h)):
         for name in names:
             try:
-                why = PREDICATES[name](rec, other, chain)
+                why = PREDICATES[name](rec, other, chain, key)
             except O.NotMeasured as nm:
                 why = f"not measured: {nm}"
             if why is not None:

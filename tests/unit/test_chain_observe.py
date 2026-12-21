@@ -112,7 +112,7 @@ def test_exec_keeps_each_points_first_time():
     assert x.root_cause == {"Environment.from_string": 310} and x.first_root_cause_t == 310
     assert x.sink == {"/l/jinja2/env.py:50": 320} and x.first_sink_t == 320
     assert x.sites == {"/app/app.py:7": 330}
-    assert x.unresolved == ("sink Other.f: no such def",)
+    assert [str(u) for u in x.unresolved] == ["sink Other.f: no such def"]
 
 
 def test_exec_with_sink_entry_takes_the_root_cause_entries():

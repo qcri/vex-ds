@@ -41,23 +41,49 @@ class NotMeasured(Exception):
 
 
 @dataclass(frozen=True)
+class Unlocated:
+    """A chain point the tracer could not locate: the last `resolve` event of its (role, fn)
+    has `found: false`. `stub`: a sink the VCNP mutation removed (its root cause is a
+    feature-off stub); `holds_none`: a sink of a root cause that was found but holds no
+    call of `harmful_calls` (mlflow's storing function; H_c is located elsewhere)."""
+    role: str
+    fn: str
+    reason: str
+    stub: bool = False
+    holds_none: bool = False
+
+    def __str__(self) -> str:
+        return f"{self.role} {self.fn}: {self.reason}"
+
+
+@dataclass(frozen=True)
 class Exec:
     """Exec(P,x): the chain points that executed, each with the time it first executed.
 
     entry       api_c's first call, None when never called
     root_cause  each root-cause function (`fn` as the tracer names it) -> first call
     sink        each sink point -> first execution: `file:line` of a sink line, or, when
-                the seed's sink is `entry`, each root-cause function entered
+                the seed's sink is `entry`, each root-cause function entered (not a VCNP
+                stub, which the tracer reports as `stub`: a site, not a sink)
     sites       each site of t (`file:line`) -> first execution
-    unresolved  the chain points the tracer could not locate (`resolve` events), as
-                `role fn: reason`; such a point cannot execute (a CNP image has no Lib, a
-                VCNP image no F_c body), and is named when an "in Exec" predicate fails
+    since       None: the whole run; else only what ran from this time on (the request)
+    unresolved  the chain points the tracer could not locate (`Unlocated`)
+    sites_unmeasured  the site files the tracer could not read: Sites_t is not known
+    blind       the points whose recorded hits ended (the tracer's cap) before `since`:
+                whether they ran from `since` on is not known
+    lib_found   Lib's top module was found when P started (Env)
+    sink_located  some sink line (or, with the sink `entry`, a root cause) was located
     """
     entry: int | None
     root_cause: dict[str, int]
     sink: dict[str, int]
     sites: dict[str, int]
-    unresolved: tuple[str, ...] = ()
+    since: int | None = None
+    unresolved: tuple[Unlocated, ...] = ()
+    sites_unmeasured: tuple[str, ...] = ()
+    blind: tuple[str, ...] = ()
+    lib_found: bool = True
+    sink_located: bool = True
 
     @property
     def first_root_cause_t(self) -> int | None:
@@ -66,6 +92,7 @@ class Exec:
     @property
     def first_sink_t(self) -> int | None:
         return min(self.sink.values()) if self.sink else None
+
 
 
 @dataclass(frozen=True)
@@ -161,36 +188,94 @@ def eff(r: RunRecord) -> list[EffectEvent]:
     return sorted(r.effects, key=lambda e: e.t)
 
 
-def exec_(r: RunRecord, chain: Chain) -> Exec:
+def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
     """Exec(P,x): api_c, each root-cause function, each sink point and each site of t that
-    executed, with its first time. The whole run counts (P's startup included). With the
-    seed's sink `entry`, the sink points are the root-cause functions entered."""
+    executed, with its first time. With the seed's sink `entry`, the sink points are the
+    root-cause functions entered.
+
+    `request=False`: the whole run, P's startup included (the "∉ Exec" and "H_c ∩ Exec = ∅"
+    predicates). `request=True`: only what ran from the driver's `request_t` on (the "∈ Exec"
+    predicates, Exploit, "F_c before the sink"; decision page, "What ran during the
+    request"); the whole run for cli, where `request_t` is None. A `cap` event is a hit at
+    its own time (the tracer writes it at the first hit past the cap); a point whose cap
+    came before `request_t` with no hit after it is `blind`."""
     events = _chain(r, "Exec")
+    since = r.driver.request_t if (request and r.driver is not None) else None
     entry: int | None = None
     root: dict[str, int] = {}
     sink: dict[str, int] = {}
     sites: dict[str, int] = {}
-    unresolved = []
+    capped_before: set[tuple[str, str]] = set()
+    last_resolve: dict[tuple, dict] = {}
+    sink_found = False
+    start = next(e for e in events if e.get("ev") == "start")
 
     def first(d: dict, key: str, t: int) -> None:
         if key not in d or t < d[key]:
             d[key] = t
 
+    def key_of(e: dict) -> tuple[str, str] | None:
+        """(kind, key) of a hit: ("entry", ""), ("root_cause", fn), ("sink", point),
+        ("site", point); None for any other event."""
+        kind, role = e.get("ev"), e.get("role")
+        if kind in ("call", "cap") and role == "entry" and "file" not in e:
+            return "entry", ""
+        if kind in ("call", "cap") and role == "root_cause" and "file" not in e:
+            return "root_cause", str(e.get("fn"))
+        if kind in ("line", "cap") and role in ("sink", "site") and "file" in e:
+            return role, point(e.get("file", ""), e.get("line", 0))
+        return None
+
     for e in events:
-        kind, role, t = e.get("ev"), e.get("role"), _t(e)
-        if kind == "call" and role == "entry":
+        kind, t = e.get("ev"), _t(e)
+        if kind == "resolve":
+            last_resolve[(e.get("role"), str(e.get("fn")))] = e
+            sink_found = sink_found or (e.get("role") == "sink" and bool(e.get("found")))
+            continue
+        hit = key_of(e)
+        if hit is None:
+            continue
+        what, key = hit
+        if what == "sink" and chain.sink_is_entry:
+            continue                       # the sink is the root cause's entry, read above
+        if since is not None and t < since:
+            if kind == "cap":
+                capped_before.add(hit)
+            continue
+        if what == "entry":
             entry = t if entry is None else min(entry, t)
-        elif kind == "call" and role == "root_cause":
-            first(root, str(e.get("fn")), t)
-            if chain.sink_is_entry:
-                first(sink, str(e.get("fn")), t)
-        elif kind == "line" and role == "sink" and not chain.sink_is_entry:
-            first(sink, point(e.get("file", ""), e.get("line", 0)), t)
-        elif kind == "line" and role == "site":
-            first(sites, point(e.get("file", ""), e.get("line", 0)), t)
-        elif kind == "resolve" and not e.get("found", True):
-            unresolved.append(f"{role} {e.get('fn')}: {e.get('reason', 'not found')}")
-    return Exec(entry=entry, root_cause=root, sink=sink, sites=sites, unresolved=tuple(unresolved))
+        elif what == "root_cause":
+            first(root, key, t)
+        elif what == "sink" and not chain.sink_is_entry:
+            first(sink, key, t)
+        elif what == "site":
+            first(sites, key, t)
+
+    if chain.sink_is_entry:
+        # Entering a root cause is the sink, except a VCNP stub's (a site, not a sink).
+        stubs = {fn for (role, fn), e in last_resolve.items() if role == "sink" and e.get("stub")}
+        sink = {fn: t for fn, t in root.items() if fn not in stubs}
+    seen = {"entry": {""} if entry is not None else set(), "root_cause": set(root),
+            "sink": set(sink), "site": set(sites)}
+    blind = tuple(sorted(f"{what} {key}".strip() for what, key in capped_before
+                         if key not in seen[what]))
+    found_roots = {fn for (role, fn), e in last_resolve.items() if role == "root_cause" and e.get("found")}
+    unresolved = []
+    sites_unmeasured = []
+    for (role, fn), e in last_resolve.items():
+        if e.get("found"):
+            continue
+        if role == "site_file":
+            sites_unmeasured.append(f"{fn}: {e.get('reason', 'not found')}")
+            continue
+        unresolved.append(Unlocated(role=str(role), fn=fn, reason=str(e.get("reason", "not found")),
+                                    stub=bool(e.get("stub")),
+                                    holds_none=(role == "sink" and fn in found_roots
+                                                and not e.get("stub"))))
+    return Exec(entry=entry, root_cause=root, sink=sink, sites=sites, since=since,
+                unresolved=tuple(unresolved), sites_unmeasured=tuple(sites_unmeasured),
+                blind=blind, lib_found=bool(start.get("lib_found", True)),
+                sink_located=sink_found)
 
 
 def err(r: RunRecord) -> list[ErrorPoint]:

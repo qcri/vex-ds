@@ -28,11 +28,29 @@ CHAIN = Chain(entry="yaml.load", lib_top="yaml",
 class Trace:
     """Builds a `_vexds_chain.jsonl` event list; `t` advances by 10 per event."""
 
-    def __init__(self, lib_found: bool = True):
+    def __init__(self, lib_found: bool = True, stub: bool = False):
+        """The `start` event and the `resolve` events the tracer writes for CHAIN: every
+        point located (Lib absent: none; `stub`: F_c is VCNP's feature-off stub, no sink)."""
         self.events: list[dict] = []
         self.t = 0
         self._id = 0
         self._add("start", py="3.11.9", lib_found=lib_found)
+        if not lib_found:
+            gone = "Lib (yaml) is not installed"
+            self._add("resolve", role="root_cause", fn="C.construct", found=False, reason=gone)
+            self._add("resolve", role="sink", fn="C.construct", found=False, reason="root cause not found")
+            self._add("resolve", role="entry", fn="yaml.load", found=False, reason=gone)
+        else:
+            self._add("resolve", role="root_cause", fn="C.construct", found=True, file=LIB, line=10)
+            if stub:
+                self._add("resolve", role="sink", fn="C.construct", found=False, stub=True,
+                          reason="the root cause is a feature-off stub")
+            else:
+                self._add("resolve", role="sink", fn="C.construct", found=True, callee="eval",
+                          file=SINK[0], line=SINK[1])
+            self._add("resolve", role="entry", fn="yaml.load", found=True, how="static",
+                      kind="function", file=LIB, line=2, target="yaml.load")
+        self._add("resolve", role="site_file", fn=APP, found=True, file=APP, sites=1)
 
     def _add(self, ev: str, **fields) -> "Trace":
         self.t += 10
@@ -85,8 +103,8 @@ def cnp_pair():
 
 def vcnp_pair():
     # api_c is active and enters the stubbed F_c, whose raise is the site; no sink line.
-    xa = Trace().call("entry", "yaml.load").call("root_cause", "C.construct").line("site", STUB).error(STUB)
-    xh = Trace().call("entry", "yaml.load").call("root_cause", "C.construct").line("site", STUB).error(STUB)
+    xa = Trace(stub=True).call("entry", "yaml.load").call("root_cause", "C.construct").line("site", STUB).error(STUB)
+    xh = Trace(stub=True).call("entry", "yaml.load").call("root_cause", "C.construct").line("site", STUB).error(STUB)
     return run("x_a", xa, statuses=(500,)), run("x_h", xh, statuses=(500,))
 
 
@@ -293,7 +311,7 @@ def test_not_eff_stays_strict_an_effect_with_no_sink_fails_it():
     # A not_affected run with an effect event and no sink at all: notEff fails anyway (Exploit's
     # time and client conditions are not read for not_affected rows).
     xa, xh = vcnp_pair()
-    assert not any(e.get("role") == "sink" for e in xa.chain)
+    assert not any(e.get("role") == "sink" and e["ev"] == "line" for e in xa.chain)
     v = R.check("VCNP", replace(xa, effects=[effect_at(1)], poc_actions=[{"event": "open", "target": "x"}]),
                 xh, CHAIN)
     assert v.causes == ["x_a:notEff"]
@@ -303,17 +321,87 @@ def test_vcnp_site_with_api_c_active_and_no_sink_passes():
     xa, xh = vcnp_pair()
     for r in (xa, xh):
         assert any(e.get("role") == "entry" for e in r.chain)
-        assert not any(e.get("role") == "sink" for e in r.chain)
+        assert not any(e.get("role") == "sink" and e["ev"] == "line" for e in r.chain)
     assert R.check("VCNP", xa, xh, CHAIN).holds
 
 
-def test_vcnp_unlocated_sink_lines_mean_no_sink():
-    # The stubbed F_c has no harmful call left: the tracer reports it unresolved; H_c ∩ Exec = ∅.
+def test_vcnp_stubbed_sink_lines_mean_no_sink():
+    # The stubbed F_c has no harmful call left: the tracer reports its sink `stub`, removed by
+    # the mutation, so H_c ∩ Exec = ∅ holds.
     xa, xh = vcnp_pair()
-    unresolved = {"ev": "resolve", "role": "sink", "fn": "C.construct", "found": False,
-                  "reason": "no call of eval in C.construct"}
-    v = R.check("VCNP", _with_events(xa, unresolved), _with_events(xh, unresolved), CHAIN)
+    assert any(e.get("stub") for e in xa.chain)
+    v = R.check("VCNP", xa, xh, CHAIN)
     assert v.holds, v.detail
+
+
+def _resolve_instead(r: RunRecord, role: str, **fields) -> RunRecord:
+    """The run with the resolve event(s) of `role` replaced by one with `fields`."""
+    out, done = [], False
+    for e in r.chain:
+        if e["ev"] == "resolve" and e["role"] == role:
+            if not done:
+                out.append({k: v for k, v in e.items() if k in ("seq", "t", "ev", "role", "fn")} | fields)
+                done = True
+            continue
+        out.append(e)
+    return replace(r, chain=out)
+
+
+def test_vcnp_sink_not_located_otherwise_is_not_measured():
+    # A sink line that cannot be found in a root cause that is not a stub (a wrong
+    # harmful_calls) is not removed by the mutation: H_c ∩ Exec = ∅ is not measured.
+    xa, xh = vcnp_pair()
+    missing = {"found": False, "reason": "no call to ['eval'] in C.construct"}
+    xa = _resolve_instead(xa, "sink", **missing)
+    xa = _resolve_instead(xa, "root_cause", found=False, reason="yaml/constructor.py not found under site-packages")
+    v = R.check("VCNP", xa, xh, CHAIN)
+    assert v.causes == ["x_a:H_c_notin_Exec"]
+    assert "not measured" in v.detail and "not located: root_cause C.construct" in v.detail
+
+
+def test_no_sink_line_found_anywhere_is_not_measured():
+    # The root cause was found but holds no call of harmful_calls, and no other root cause
+    # does: H_c was never located.
+    xa, xh = vcnp_pair()
+    xh = _resolve_instead(xh, "sink", found=False, reason="no call to ['eval'] in C.construct")
+    v = R.check("VCNP", xa, xh, CHAIN)
+    assert v.causes == ["x_h:H_c_notin_Exec"] and "no sink line" in v.detail
+
+
+@pytest.mark.parametrize("entry", [
+    {"found": False, "reason": "no module yaml.lod"},
+    {"found": False, "pending": True, "reason": "lazy; resolved at run time when first called"},
+    {"found": False, "reason": "lazy; not seen at run time"},
+])
+def test_vcniep_with_an_unresolvable_fq_call_is_rejected(entry):
+    # A wrong fq_call can no longer make api_c ∉ Exec hold (decision page, 12-21 review).
+    xa, xh = vcniep_pair()
+    v = R.check("VCNIEP", _resolve_instead(xa, "entry", **entry), _resolve_instead(xh, "entry", **entry),
+                CHAIN)
+    assert v.causes == ["x_a:api_c_notin_Exec", "x_h:api_c_notin_Exec"]
+    assert all(why.startswith("not measured: Exec not measured: not located: entry yaml.load")
+               for _, _, why in v.failed)
+
+
+def test_entry_resolved_at_run_time_counts_the_last_resolve():
+    xa, xh = vcniep_pair()
+    pending = _resolve_instead(xa, "entry", found=False, pending=True, reason="lazy")
+    later = _with_events(pending, {"ev": "resolve", "role": "entry", "fn": "yaml.load", "found": True,
+                                   "how": "runtime"})
+    assert R.check("VCNIEP", later, xh, CHAIN).holds
+
+
+def test_cnp_lib_absent_removes_every_point_in_lib():
+    xa, xh = cnp_pair()
+    assert any(e["ev"] == "resolve" and not e["found"] for e in xa.chain)
+    assert R.check("CNP", xa, xh, CHAIN).holds
+
+
+def test_site_file_not_read_makes_the_clean_branch_not_measured():
+    xa, xh = vcniep_pair()
+    xh = _resolve_instead(xh, "site_file", found=False, reason="cannot read or parse /app/app.py")
+    v = R.check("VCNIEP", xa, xh, CHAIN)
+    assert v.causes == ["x_h:Blocked_t_or_noSite_and_Ok"] and "Sites_t not located" in v.detail
 
 
 def test_affected_names_the_unlocated_sink_when_it_fails():
@@ -331,8 +419,11 @@ def test_sink_entry_entering_f_c_is_the_sink():
     _, xh = affected_pair()
     assert R.check("affected", run("x_a", xa, effects=[effect_at(xa.t + 1)]), xh, chain).holds
     vca, vch = vcnp_pair()
-    v = R.check("VCNP", vca, vch, chain)          # entering the stubbed F_c is a sink: not VCNP
-    assert v.causes == ["x_a:H_c_notin_Exec", "x_h:H_c_notin_Exec"]
+    assert R.check("VCNP", vca, vch, chain).holds          # a stub's entry is a site, not a sink
+    unstubbed = [{**e, "found": True, "stub": False} if e["ev"] == "resolve" and e["role"] == "sink" else e
+                 for e in vca.chain]
+    v = R.check("VCNP", replace(vca, chain=unstubbed), vch, chain)   # entering F_c is the sink
+    assert v.causes == ["x_a:H_c_notin_Exec"]
 
 
 @pytest.mark.parametrize("field,predicates", [
@@ -434,3 +525,70 @@ def test_complete_chain_reads_the_seed_fields():
     assert c.root_cause == (ChainFunction("yaml/__init__.py", "load"),)
     assert c.sink == tuple(seed.cve.location.harmful_calls)
     assert seed_chain(_seed_with(harmful_calls="entry")).sink_is_entry
+
+
+# ---- what ran during the request (decision page, 12-21 review) -------------------------
+
+def _at(r: RunRecord, request_t: int) -> RunRecord:
+    return replace(r, driver=replace(r.driver, request_t=request_t))
+
+
+def test_in_exec_and_exploit_count_only_the_request():
+    xa, xh = affected_pair()
+    first_call = min(e["t"] for e in xa.chain if e["ev"] == "call")
+    late = max(e["t"] for e in xa.chain) + 1
+    v = R.check("affected", _at(xa, late), xh, CHAIN)      # everything ran before the request
+    assert v.causes == ["x_a:Exploit", "x_a:api_c_in_Exec", "x_a:F_c_before_sink"]
+    assert "during the request" in v.detail
+    assert R.check("affected", _at(xa, first_call), xh, CHAIN).holds
+
+
+def test_exploit_takes_a_sink_hit_of_the_request_before_the_effect():
+    # The sink line ran at startup and again in the request; the effect follows the second.
+    xa = Trace().call("root_cause", "C.construct").line("sink", SINK)
+    request_t = xa.t + 1
+    xa.call("entry", "yaml.load").call("root_cause", "C.construct").line("sink", SINK)
+    _, xh = affected_pair()
+    attack = run("x_a", xa, effects=[effect_at(xa.t + 5)], request_t=request_t)
+    assert R.check("affected", attack, xh, CHAIN).holds
+    # An effect between the startup hit and the request's: not after a sink of the request.
+    early = replace(attack, effects=[effect_at(request_t)])
+    assert R.check("affected", early, xh, CHAIN).causes == ["x_a:Exploit"]
+
+
+def test_notin_exec_counts_the_whole_run_startup_included():
+    xa, xh = vcniep_pair()
+    startup = Trace().call("entry", "yaml.load")
+    xh2 = run("x_h", startup, request_t=startup.t + 100)
+    v = R.check("VCNIEP", xa, xh2, CHAIN)
+    assert v.causes == ["x_h:api_c_notin_Exec"]
+
+
+def test_a_point_capped_before_the_request_is_not_measured_during_it():
+    xa, xh = affected_pair()
+    cap = {"ev": "cap", "role": "entry", "fn": "yaml.load", "limit": 50}
+    xa = _with_events(_without(xa, "entry"), cap)
+    v = R.check("affected", _at(xa, max(e["t"] for e in xa.chain) + 1), xh, CHAIN)
+    assert ("x_a", "api_c_in_Exec") in [(r, n) for r, n, _ in v.failed]
+    why = next(w for r, n, w in v.failed if n == "api_c_in_Exec")
+    assert why.startswith("not measured") and "cap was reached before the request" in why
+
+
+def test_a_cap_event_in_the_request_is_a_hit():
+    xa, xh = affected_pair()
+    late = max(e["t"] for e in xa.chain) + 1
+    cap = {"ev": "cap", "role": "entry", "fn": "yaml.load", "limit": 50}
+    xa = _with_events(_at(xa, late), cap)
+    v = R.check("affected", xa, xh, CHAIN)
+    assert "x_a:api_c_in_Exec" not in v.causes
+
+
+# ---- a class with no row ---------------------------------------------------------------
+
+def test_a_class_with_no_row_is_no_row():
+    with pytest.raises(R.NoRow) as exc:
+        R.class_key("not_affected", "inline_mitigations_already_exist")
+    assert exc.value.cause == R.NO_ROW == "no_row"
+    xa, xh = vcca_pair()
+    with pytest.raises(R.NoRow):
+        R.check("IMAE", xa, xh, CHAIN)
