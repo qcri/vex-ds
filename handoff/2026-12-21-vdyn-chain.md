@@ -66,6 +66,52 @@ root-cause files for VCNP).
 Unreadable or missing file = the chain was not measured (the row's predicates that need ① cannot be evaluated:
 reject, naming the predicate).
 
+**As implemented by WP1** (`src/vexds/verify/chain/tracer.py`, 2026-12-21). The table above holds; these are
+the additions and precisions, each with its reason. The module docstring is the reference.
+
+- Config, optional `read_canary` (list of paths): the file-read witness's files. Its opens for reading are
+  `audit` events with `canary: true` and their own cap. Reason: the canary is an effect event the tracer must
+  see (spec, "Effect events"), and the config above had no field for it.
+- Config `site_files`: an absolute path as is; a relative one is looked up under site-packages (the VCNP
+  stubbed root-cause files, as `root_cause.file`), else relative to the cwd.
+- Every event also has `pid`; `seq` counts from 0 per process. A forked child keeps tracing into the same file:
+  its first event is `fork` (`ppid`), then its own seq. Reason: prefork servers handle requests in children.
+  The tracer appends and never truncates: the driver removes an old file before the run.
+- `start` also has `backend` (`settrace` up to 3.11, `monitoring` from 3.12) and `lib_dirs`; `error` instead of
+  the chain when install failed.
+- `resolve` is written for every configured item, found or not (`found: true` with `file`, `line`), roles
+  `entry`, `root_cause`, `sink`, `site_file` (one per configured file: `found`, `sites` count) and `site` (one
+  per site found: `file`, `line`, `fn` = enclosing def or `<module>`). Sites_t is the set of `(file, line)` of
+  the `site` resolves; a `site_file` with `found: false` means Sites_t was not measured. Sink: one `resolve` per
+  sink line found (`callee`, `file`, `line`); a root cause holding no sink line gets one `found: false` (mlflow's
+  storing function has none: H_c is located when any sink resolve is found). A root cause whose whole body is
+  the feature-off raise (a VCNP stub) gets sink `found: false, stub: true`: it is a site, not a sink, also with
+  `sink: "entry"`.
+- Entry `resolve` also has `how` (`static` / `runtime`), `kind` (`function` / `method` / `constructor`),
+  `target` (the def found, e.g. `jinja2.environment.Template.__new__`; a class gives one resolve per
+  constructor def, `__new__` and/or `__init__`), `owner` when the def is inherited (it then counts only when
+  `self`/`cls` is an instance of the named class), `note` when `class_ctor` disagrees with what fq_call names
+  (the tracer follows what fq_call names). When fq_call cannot be resolved from the source (a PEP 562
+  `__getattr__`, a lazy module), the first entry resolve is `found: false, pending: true`; a later one is
+  `found: true, how: runtime` (when a code object of that name is first called and is the object at fq_call in
+  sys.modules) or, at exit, `found: false` "not seen at run time". **Per (role, fn) the last resolve decides.**
+  A killed server can end on `pending: true`: WP2 decides what that means for api_c ∉ Exec.
+- `call` / `return` / `raise`: `id` is per activation; a function that is both api_c and in F_c writes one event
+  per role with the same `id`. `args` leaves out `self` and `cls` (their default repr carries an address, so
+  Args would differ between runs). A generator or coroutine is one call, from first start to end (resumes and
+  yields are no events). Calls past `calls_per_function` write one `cap` event (`role`, `fn`, `limit`), and
+  `end` counts them.
+- `line`: a sink line has `callee` (the matched `harmful_calls` text, or `"entry"` for `sink: "entry"`, where
+  `line` is the def line, written at the first call of that root cause). H_c ∩ Exec ≠ ∅ ⇔ some `line` with role
+  `sink`.
+- `error.via`: `excepthook`, `thread`, or `handler` (from `record_error(exc)`, for WP3 to call from a framework's
+  error handler).
+- `audit`: `args` is a short target string (the path, the argv repr, `module.name` for pickle, the address).
+  Events: opens of `read_canary` files, Lib's own opens (not imports), process spawns, `socket.connect`,
+  `pickle.find_class`; caps 100 (app), 50 more for via_lib, 10 for the canary.
+- `end` (`dropped`: {"role fn": n}) at atexit only: absent after os._exit or a kill, which lose nothing else
+  (each event is written when it happens).
+
 **Run record** (WP2 defines it in `chain/record.py`, WP3 builds it):
 `RunRecord(run: "x_a"|"x_h", image: "vuln"|"fix", driver: DriverRecord(started, delivered, status, exit_code,
 answer), chain: list[dict] | None, effects: list[EffectEvent(channel, t, detail)] | None,

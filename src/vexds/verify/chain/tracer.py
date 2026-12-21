@@ -1151,12 +1151,16 @@ def _opens_for_reading(mode, flags):
 
 
 def _is_canary(path):
+    # By identity (device and inode) for the canaries that existed at start, so a relative
+    # name after a chdir, a symlink or a hard link counts as well as a traversal; by real
+    # path for one created later.
     if _CANARY["ids"]:
         try:
             st = os.stat(path)
+            if (st.st_dev, st.st_ino) in _CANARY["ids"]:
+                return True
         except (OSError, ValueError, TypeError):
-            return False
-        return (st.st_dev, st.st_ino) in _CANARY["ids"]
+            pass
     return _realpath(path) in _CANARY["paths"]
 
 
