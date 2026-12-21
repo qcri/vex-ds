@@ -1,0 +1,150 @@
+---
+title: V_dyn reads the paper's observations from one chain trace
+type: decision
+status: stable
+sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/resources/probes.yaml, ../../src/vexds/verify/audit.py, 2026-12-17-fixed-run-audit.md, ../suggestions/vdyn-attribution-f4-f5.md]
+updated: 2026-12-21
+updated_by: claude (vex-ds-v4-hs)
+---
+
+V_dyn stops being a list of 20 probes. One tracer inside the program records the vulnerability chain
+(**entry point → root cause → sink → effect**) in time order, and V_dyn computes from it the **observations of
+the paper's Def. "Run"** (`formalization.tex`, `def:run`), one function per observation. The class rules are
+the rows of the paper's Table `tab:roles`, written over those observations, with two derived predicates:
+`Blocked_t` (as in the paper) and `Exploit` (new). Decided by Jawed on 2026-12-20 and 2026-12-21 while working
+through the "V_dyn Chain Redesign" whiteboard (https://claude.ai/artifact/YZYHtjTjTizxfCYmWi7XWb). Implemented
+on branch `vex-ds-v4-hs/vdyn-chain`, stacked on PR #188 (issue #186). Replaces the open probe clean-up handoff
+`handoff/2026-12-20-probe-cleanup.md`.
+
+## Decisions (Jawed)
+
+| Date | Decision |
+|---|---|
+| 12-20 | The probe system is cleaned in its own PR, stacked on #188; new instrumentation is allowed. |
+| 12-21 | One chain trace per run. Each check is a function of the paper's observations; no reading beside them. |
+| 12-21 | Args stays at the entry point api_c (VCCA changes the consumer's argument there). Args is recorded at every chain level, with the result, for RQ4. |
+| 12-21 | Recv on every run of every class, the affected one included. |
+| 12-21 | The effect must come after the sink and not from the PoC: both go *under the effect*, as the derived predicate Exploit. ¬Eff stays strict (no effect event at all). |
+| 12-21 | Blocked_t is kept exactly as the paper defines it; "the chain up to the site" is written as Exec predicates in the class row. |
+| 12-21 | Root cause not executed on an affected sample's attack run → the sample is rejected; RQ4 discusses those cases. |
+| 12-21 | No per-seed exception for any predicate (the `library_reach` exception for utcp-cli goes). A seed whose chain cannot be checked is fixed or rejected. |
+| 12-21 | No dead code: every probe, hook and table that the observations replace is removed in the same PR. |
+| 12-21 | The nonce check is dropped (it proves nothing the trace does not). `VEXDS_NONCE` was added on 2026-09-30 (`73865cb3`) and was never read back. |
+| 12-21 | Transform dispatch is out of scope. The #188 harmless audit stays as it is; the chain input/output is a record for RQ4. |
+| 12-21 | The audit's attack on Lib@vuln (the reference run) decides Exploit, so the reference checks the chain too. |
+
+## The chain of a seed
+
+Read from the existing seed fields through one accessor (no seed format change in this PR; the rename is
+`handoff/2026-12-14-seed-format-cleanup-185.md`'s):
+
+| Chain role | Paper | Seed field today |
+|---|---|---|
+| entry point | api_c | `sink.fq_call` (only its own qualname counts; the constructor only when api_c is a class, as #188 settled) |
+| root cause | F_c | `sink.vulnerable_functions` (`{file, function}` in site-packages) |
+| sink | H_c | `sink.harmful_calls`: the call lines inside F_c whose callee text is listed; `entry` = entering F_c is the sink |
+| effect | ε_c | the seed's witness (`fs_region`, `ssrf_canary`, `file_read_canary`) |
+
+A seed with no `vulnerable_functions` or no `harmful_calls` has an incomplete chain and is refused before any
+run (cause `chain_incomplete`). Today this includes PyYAML CVE-2017-18342 (only `fq_call: yaml.load`); its
+chain is entry = root cause (`yaml.load`), and the seed has to say so. A sink in a caller of F_c (Def. 3.1
+puts H_c inside F_c) stays an open question.
+
+## Observations: paper definition, how V_dyn computes it, what changes
+
+Collectors: ① the chain tracer in P, ② the effect channels outside P, ③ the PoC tracer, ④ the driver.
+
+| Observation | Paper (Def. run) | Function: what it combines | New definition |
+|---|---|---|---|
+| Recv(P,x) | P starts and receives x | `recv` (④): http, the accepted-connection count rose while the PoC ran; CLI, P started with the PoC's payload. Replaces `runnable`, `poc_delivered` | unchanged |
+| Ok(P,x) | P moreover answers x with no error escaping it and no failure signalled in its answer | `ok` (① ④): no escaping error, no 5xx, exit 0; the answer is returned beside it as a record (#188's `answer_differs`). Replaces `benign_handled`, `feature_off_handled`, `benign_answer` | unchanged; the answer is a record, not part of Ok |
+| Eff(P,x) | ε_c occurs during the run (an event outside P, seen without relying on the PoC) | `eff` (②): the witness's events, each with its time. Replaces `fs_region`, `ssrf_canary_hit`, `file_read_canary`, `benign_no_effect`, `fixed_no_effect` | ε_c occurs during the run, **with the time it occurs** |
+| Exec(P,x) | the program points of P and E(P) that execute | `exec` (①): the chain functions entered, the sink lines and the sites of t executed, each with its first time. Replaces `library_reach`, `library_not_reached`, `vulnerable_function_reached`, the reach half of `feature_off_reached` | the points that execute, **each with the time it first executes** |
+| Err(P,x) | the points where the errors that escape P are raised | `err` (①): the excepthooks, with the raising frame (file, line). Replaces the error half of `feature_off_reached` | unchanged |
+| Args(P,x) | the arguments with which api_c is called | `args` (①): arguments and result of every call of a chain function, repr capped. Replaces `poc_sink_args`, `benign_sink_args`, `sink_args_constant` | **Args(P,x,f)** for f in {api_c} ∪ F_c (and the sink calls); Table 2 uses f = api_c only, the rest is the RQ4 record |
+| Client(PoC) | the PoC acts only by delivering its inputs through the channel | `client` (③): the PoC wrote no file, started no process, touched no canary itself. Replaces `poc_client` | unchanged; used inside Exploit |
+| Lib ∉ E(P) | absence of Lib, observed as a failed import | `env` (①): Lib's top module cannot be found when P starts. Replaces `component_absent` | unchanged |
+
+Derived predicates, no function of their own:
+
+- **Blocked_t(P,x) ⇔ Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t** (the paper's, unchanged).
+- **Exploit(P,x) ⇔ Eff ∧ H_c ∩ Exec ≠ ∅ ∧ t(first ε_c event) > t(first sink) ∧ Client(PoC)** (new). The paper's
+  prose already says it: "an exploit succeeds only when P, not the PoC, causes ε_c".
+
+Dropped with no replacement: `app_audit` (diagnostic; the raw events stay in the trace file), the nonce check,
+`effect_after_sink` and `poc_client` as separate readings (inside Exploit).
+
+## Table 2: the rows V_dyn checks
+
+Bold = new compared with the paper (head e148422). "before" is time order, not call nesting (mlflow's root cause
+runs in an earlier request than its sink).
+
+| Class | Attack run x_a | Harmless run x_h |
+|---|---|---|
+| affected | **Recv**; **Exploit**; api_c ∈ Exec; **F_c ∩ Exec ≠ ∅, first entered before the first sink** | **Recv**; Ok; ¬Eff; **api_c ∈ Exec** |
+| CNP | Recv; ¬Eff; Blocked_t; api_c ∉ Exec | **Recv**; Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; Lib ∉ E(P); **¬Eff** |
+| VCNP | Recv; ¬Eff; Blocked_t; **api_c ∈ Exec; H_c ∩ Exec = ∅** | **Recv**; Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; **¬Eff; H_c ∩ Exec = ∅** |
+| VCNIEP | Recv; ¬Eff; Blocked_t; api_c ∉ Exec | **Recv**; Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; **¬Eff; api_c ∉ Exec** |
+| VCCA | Recv; ¬Eff; api_c ∈ Exec | **Recv**; Ok; **¬Eff**; Args = Args(P,x_a); H_c ∩ Exec ≠ ∅ |
+| OBF variant | its parent class's row | its parent class's row |
+
+Not written because implied: api_c ∉ Exec for CNP (Lib is not installed); api_c ∈ Exec on VCCA's x_h (Args equals
+x_a's, which is not empty). Every predicate in a row is required; a predicate that cannot be evaluated rejects
+the sample and the rejection names the class, the run and the predicate.
+
+Sites_t, by mutation (unchanged from today: `raise NotImplementedError("feature disabled")`): VCNIEP, under
+`if False:` around each call of api_c; CNP, under `if lib is not None:` or in `except ImportError:` at each use of
+Lib; VCNP, the stubbed functions of F_c (the `door` case when api_c is itself in F_c); VCCA, none.
+
+## The #188 audit with the observations
+
+| Run | Decides | Recorded only |
+|---|---|---|
+| Lib@vuln, x_h | Ok, else `affected_run_failed` | Args at every level |
+| Lib@vuln, x_a (reference) | **Exploit**, else `effect_not_reproduced` | Args at every level |
+| Lib@fix, x_h | Ok, else `program_broken`; the answer comparison and its flags as #188 | Args at every level; Exec on both images; F_c ∩ Exec on Lib@fix |
+| Lib@fix, x_a | Eff → `effect_persists`; ¬Eff with Recv and api_c ∈ Exec → `blocked`; else as #188 (`attack_not_delivered`, `delivery_not_recorded`, `no_reading`) | Args at every level: how the fix stopped it (the root cause raised or returned safely, the sink not reached) |
+
+## The tracer (collector ①)
+
+Own module, Python standard library only, so nothing is added to E(P) (seeds run Python 3.8 to 3.12; VizTracer
+1.x needs 3.10+, python-hunter 3.9+). Measured on five draft chain seeds on 2026-12-21
+(https://claude.ai/artifact/6G6z4auX3YodrH54mZBDmW): setprofile, settrace and sys.monitoring give the same call
+tree; 1.1 to 2.6 times the run time when tracing every call, and this tracer follows only a few functions.
+
+- Python 3.8 to 3.11: `sys.setprofile` for calls and returns of the chain functions; `sys.settrace` returning a
+  local tracer only for the code objects that hold a sink line or a site (line events there, nowhere else).
+- Python 3.12+: `sys.monitoring` (`PY_START`, `PY_RETURN`, `PY_UNWIND`; `LINE` set locally on the code objects that
+  hold a sink line or a site; `DISABLE` returned for every other code object).
+- Functions are matched by file and def line, resolved from the library's source with `ast` at start, without
+  importing anything (co_qualname exists only from 3.11).
+- `sys.addaudithook` for the file-read canary and for the PoC's own actions (③, kept); `sys.excepthook` and
+  `threading.excepthook` (and the framework's error handler where the runner already hooks it) for Err.
+- One output, `_vexds_chain.jsonl`: one JSON object per line with `seq` and `t` (`time.time_ns()`); events
+  `start` (python version, Lib's top module found or not), `call` / `return` / `raise` (role, function, args or
+  result as capped repr), `line` (role `sink` or `site`, file, line; first hit), `error` (escaping error, raising
+  frame), `audit` (canary and app events).
+- Effect events carry their own time: the watched file's `st_mtime_ns`, the canary service's receive time, the
+  file-read canary's audit event. Container and host share the kernel clock.
+- The driver (④) merges ①②③ and its own records into one run record; every observation is a pure function of
+  that record, unit-tested without Docker.
+
+## Removed in the same PR
+
+The 20 probe classes and `resources/probes.yaml`; coverage.py in the runner and the harness exclusions for it
+(`build/manifests.py` `HARNESS_DISTS`, `sandbox/docker.py`); the setprofile sink hook and `_SinkImportWatch`; the
+runner's own copy of the raise-line scan (the tracer finds the sites with one stdlib scan); the per-seed probe exceptions; `BENIGN_ROLES`,
+`JUSTIFICATION_BENIGN_ROLES`, `FIXED_ROLES` and `must_measure`; the nonce check (the variable stays unread until a
+later PR removes it with the PoC prompt text that mentions it, if any). Stored builds made before this PR are
+not read by the new code: they are rebuilt (the PyYAML rebuild was planned anyway).
+
+## For the paper (to send Mohannad)
+
+1. Def. run: Exec and Eff carry the time of first occurrence; Args is defined per chain function.
+2. A derived predicate Exploit next to Blocked_t.
+3. Table `tab:roles`: the bold cells above.
+4. Def. 3.1 defines H_c as calls within F_c; a sink in a caller is still open.
+
+## See also
+- [[2026-12-17-fixed-run-audit]] - the audit this PR keeps and re-expresses
+- [[vdyn-attribution-f4-f5]] - the 2026-10-07 draft (effect with Lib on the stack, a nonce) this grows from

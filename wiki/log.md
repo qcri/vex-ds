@@ -984,3 +984,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-20] decision | #186 open questions decided | claude (vex-ds-v4-hs)
 - decisions/2026-12-17-fixed-run-audit, section "Decided" (Jawed): dropped calls give `delivery_not_recorded` even with an api_c call; only api_c's own calls count (the Head class's constructor only when api_c is the class); a container with no reading is `no_reading` with `no_reading_image`; `harmless_not_measured`, `no_reading` and the old-build report rows stay; RQ4 checks every `attack_not_delivered` row by hand.
+
+## [2026-12-21] decision | V_dyn chain trace and the paper's observations | claude (vex-ds-v4-hs)
+- Added decisions/2026-12-21-vdyn-chain-observations (Jawed's 12-20/12-21 decisions from the "V_dyn Chain Redesign" whiteboard): one function per observation of Def. run, Blocked_t kept, Exploit new, Table 2 rows in full, the #188 audit re-expressed, the stdlib tracer, the list of what is removed, the paper changes for Mohannad.
