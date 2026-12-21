@@ -7,7 +7,6 @@ The apps are trimmed copies of titiler-multidim at 1f31282 (`titiler/xarray/read
 direct, fsspec) and dtale at 650a746 (`dtale/views.py`, `dtale/cli/loaders/
 parquet_loader.py`, transitive through pandas to pyarrow)."""
 
-import ast
 from vdyn_fakes import v_dyn as fake_v_dyn
 from pathlib import Path
 from types import SimpleNamespace

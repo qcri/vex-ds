@@ -465,7 +465,6 @@ def test_cnp_of_a_transitive_app_whose_m_imports_l_only_when_called():
     ns["parse_config"] = lazy_m.parse_config                       # M imported fine; L missing at call
     with pytest.raises(NotImplementedError, match=MESSAGE):
         ns["ingest"]("a: 1")
-    import ast
     from vdyn_fakes import site_lines
     assert len(site_lines(src)) == 2                             # the else, and the except at the call
     direct, _ = _apply_uninstall_from_image(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
