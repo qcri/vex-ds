@@ -124,6 +124,21 @@ the additions and precisions, each with its reason. The module docstring is the 
   `delete: true`); caps 100 (app), 50 more for via_lib, 10 each for P's own and Lib's canary opens, 10 for removals.
 - (WP3) `status` (`code`) and `run` (`app`, `transport`) events, from the bootstrap (`record_status`,
   `record_run`): the http statuses P sent, and the moment P's code starts (Recv's `started` for a CLI).
+- (WP3 review) `call` events also carry `arg_sha` ({name: sha256 of the whole repr, by reprlib with no
+  limits and sorted sets; null when that repr raises}) and `args_short` (the names whose capped repr was
+  shortened): Args = Args(P,x_a) compares the hashes; a shortened argument is never a VCCA literal.
+- (WP3 review) Config `lib_dist`: Lib's files for `via_lib` are its distribution's RECORD (#105, namespace
+  packages); with no RECORD, its top package's folders, and a `resolve` (role `lib`, `found: false`) says so.
+- (WP3 review) Sites_t follow today's structural rule (one copy, `tracer.off_raises`): the single
+  statement of a guard's `else:` (`if False` / `if x is not None`), of an `except ImportError:`, or a def's
+  whole body (a VCNP stub).
+- (WP3 review) A sink call inside a list/set/dict comprehension is registered on the comprehension's own
+  code up to 3.11, whose entry line event is no hit (`gens=[]` gives none). Limit: from 3.12 comprehensions
+  are inlined and a one-line comprehension is hit once it starts, whether it iterates or not.
+- (WP3 review) Forks: events are read in (`t`, `pid`, `seq`) order; calls end by (`pid`, `id`); the last
+  resolve per (role, fn) decides in each process, P's own (the `start` process) over a child's.
+- (WP3 review) The bootstrap also writes an error escaping the app's module (all but SystemExit) with
+  `via: excepthook`, so an app that replaced `sys.excepthook` keeps Err; each exception is written once.
 - `end` (`dropped`: {"role fn": n}) at atexit only: absent after os._exit or a kill, which lose nothing else
   (each event is written when it happens).
 
