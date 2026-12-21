@@ -16,23 +16,21 @@ import pytest
 
 from vexds.build import run
 from vexds.build.synth import SynthResult, TargetProvenance
+from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
 
 def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
-               effect=False, admitted=False, poc_client=None):
-    """`poc_client`: None = no reading, "clean", "violated" or "unmeasured"."""
-    readings = {
-        None: None,
-        "clean": SimpleNamespace(measured=True, triggered=True),
-        "violated": SimpleNamespace(measured=True, triggered=False),
-        "unmeasured": SimpleNamespace(measured=False, triggered=False),
-    }
+               effect=False, admitted=False, poc_client=None, failed=()):
+    """`poc_client`: None = no reading, "clean", "violated" (the script acted itself) or
+    "unmeasured"; `failed`: the row's failed predicates, [(run, predicate)]."""
+    client = {None: None, "clean": True, "violated": False, "unmeasured": None}[poc_client]
+    actions = [{"event": "open", "target": "/tmp/vexds_watch/x"}] if poc_client == "violated" else []
+    x_a = run_obs("x_a", started=runnable, eff=["fs_region"] if effect else [], client=client,
+                  poc_actions=actions)
     return SimpleNamespace(
         v_spec=SimpleNamespace(ok=spec), v_stat=SimpleNamespace(ok=stat),
         v_stat_required=stat_required,
-        v_dyn=SimpleNamespace(
-            runnable=runnable, side_effect_observed=effect,
-            probe=lambda name: readings[poc_client] if name == "poc_client" else None),
+        v_dyn=fake_v_dyn(ok=admitted, failed=failed, x_a=x_a),
         admitted=admitted)
 
 
@@ -47,24 +45,25 @@ def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
     (dict(stat=False), "app"),                        # static analysis never saw it
     (dict(stat=False, stat_required=False), "poc"),   # ...unless V_stat is advisory
     (dict(runnable=False), "app"),                    # never started
-    (dict(effect=True), "app"),                       # effect without the library running
-    (dict(poc_client="violated"), "poc"),             # the script broke the client rule
+    (dict(effect=True), "app"),                       # effect without the sink before it
+    (dict(poc_client="violated"), "poc"),             # the script acted itself
     (dict(poc_client="violated", effect=True), "poc"),  # ...even though an effect was seen
-    (dict(poc_client="clean", effect=True), "app"),   # clean script, effect without the library
-    (dict(poc_client="unmeasured"), "poc"),           # no reading: falls through to the old rule
+    (dict(poc_client="clean", effect=True), "app"),   # clean script, effect not from the sink
+    (dict(poc_client="unmeasured"), "poc"),           # no reading: falls through
     (dict(poc_client="violated", runnable=False), "app"),  # an app that never ran comes first
+    (dict(failed=[("x_h", "notEff")]), "poc"),        # the harmless input was an exploit
+    (dict(failed=[("x_h", "Ok")]), "app"),            # the app fails the harmless input
+    (dict(failed=[("x_h", "notEff")], effect=True), "poc"),
 ])
 def test_blame(kwargs, expected):
     assert run.blame(_breakdown(**kwargs)) == expected
 
 
 def test_a_pocs_failure_to_deliver_does_not_blame_a_running_app():
-    """PR #33 review: the app started (`runnable` is the APP's liveness, `poc_delivered`
-    is not part of it) and the PoC delivered nothing, so no effect: the PoC's fault, and
+    """PR #33 review: the app started (`runnable` is the APP's liveness, Recv's delivery is
+    not part of it) and the PoC delivered nothing, so no effect: the PoC's fault, and
     the app is kept while only the PoC is regenerated."""
-    v = _breakdown(runnable=True)
-    v.v_dyn.probe = lambda name: (SimpleNamespace(measured=True, triggered=False)
-                                  if name == "poc_delivered" else None)
+    v = _breakdown(runnable=True, failed=[("x_a", "Recv"), ("x_a", "Exploit")])
     assert run.blame(v) == "poc"
 
 

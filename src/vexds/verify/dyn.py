@@ -926,13 +926,19 @@ def run_program(sandbox: Sandbox, seed: Seed, chain: Chain, *, run: str, image: 
                             delivered=delivered, statuses=O.statuses(events), exit_code=exit_code,
                             answer=answer or None, request_t=request_t),
         chain=events, effects=channel.events(events), poc_actions=_poc_actions(poc_trace))
-    reported = {"stderr": output_tail(app_stderr, workdir=wd),
-                "answer": output_tail(printed, workdir=wd)}
-    actions = [{"event": a["event"], "target": output_tail(a["target"], workdir=wd)}
-               for a in record.poc_actions or () if "event" in a]
+    return record, reported_output(wd, app_stderr, printed, record.poc_actions)
+
+
+def reported_output(workdir: Path, stderr: str, printed: str, poc_actions: list[dict] | None) -> dict:
+    """What a run reported, for SYNTH's retry feedback (#80; `VDynResult.app_output`): P's
+    stderr and its answer (`output_tail`), and the PoC's own actions (`poc_actions`, only
+    when it acted), each with the workdir removed. The run record keeps the raw targets."""
+    out = {"stderr": output_tail(stderr, workdir=workdir), "answer": output_tail(printed, workdir=workdir)}
+    actions = [{"event": a["event"], "target": output_tail(a["target"], workdir=workdir)}
+               for a in poc_actions or () if "event" in a]
     if actions:
-        reported["poc_actions"] = actions
-    return record, reported
+        out["poc_actions"] = actions
+    return out
 
 
 def harmless_run(sandbox: Sandbox, seed: Seed, chain: Chain, *, image: str = "vuln",

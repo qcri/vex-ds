@@ -18,8 +18,7 @@ from __future__ import annotations
 import re
 
 from vexds.build.prompt import TARGET_APP
-from vexds.verify.chain.record import RUN_ATTACK, RUN_HARMLESS
-from vexds.verify.chain.rows import NOT_EFF, OK, RECV
+from vexds.verify.chain import record, rows
 
 #: How many rejected attempts a prompt carries, the most recent ones (#80, Jawed).
 KEEP = 3
@@ -77,7 +76,7 @@ def _forbidden() -> list[str]:
     """Names that would tell the model how the checks work: the predicates of Table 2's
     rows (`rows.PREDICATES`, `Exploit`, `Blocked_t`, `api_c_in_Exec`, ...), the effect
     channels and the runs' names. `Ok` is left out: the plain word must stay readable."""
-    from vexds.verify.chain import effects, rows
+    from vexds.verify.chain import effects
     words = {n for n in rows.PREDICATES if n != rows.OK}
     words |= {effects.FS_REGION, effects.SSRF_CANARY, effects.FILE_READ_CANARY, "x_a", "x_h"}
     return sorted(words, key=len, reverse=True)
@@ -112,7 +111,7 @@ def poc_acted_itself(v_dyn) -> bool:
     judged like any run without the effect (featurebyte, #150). With an effect, native
     code in the script could have written it without an audit event (decision
     2026-11-05-poc-native-lib), so it stays the script's."""
-    attack = v_dyn.run(RUN_ATTACK) or {}
+    attack = v_dyn.run(record.RUN_ATTACK) or {}
     if attack.get("client") is not False:
         return False
     acted = any("event" in a for a in attack.get("poc_actions") or ())
@@ -132,7 +131,7 @@ def retry_feedback(v, target: str, seed) -> str:
             return FLOW_NOT_SEEN.format(fq_call=fq_call)
         if not v.v_dyn.runnable:
             return _join(APP_DID_NOT_RUN, _reported(out, "stderr"))
-        if v.v_dyn.failed_on(RUN_HARMLESS, OK):
+        if v.v_dyn.failed_on(record.RUN_HARMLESS, rows.OK):
             return _join(APP_FAILED_HARMLESS, _reported(out, "benign_stderr", "benign_answer"))
         if v.v_dyn.side_effect_observed:
             return EFFECT_NOT_FROM_LIBRARY.format(fq_call=fq_call)
@@ -140,9 +139,9 @@ def retry_feedback(v, target: str, seed) -> str:
     if poc_acted_itself(v.v_dyn):
         cli = getattr(getattr(getattr(seed, "synth", None), "poc", None), "transport", "http") != "http"
         return _join(POC_CAUSED_EFFECT, _what_the_script_did(out.get("poc_actions"), cli=cli))
-    if v.v_dyn.failed_on(RUN_HARMLESS, NOT_EFF):
+    if v.v_dyn.failed_on(record.RUN_HARMLESS, rows.NOT_EFF):
         return POC_BENIGN_HAD_EFFECT
-    if v.v_dyn.failed_on(RUN_ATTACK, RECV):
+    if v.v_dyn.failed_on(record.RUN_ATTACK, rows.RECV):
         return POC_NOT_DELIVERED
     return _join(EFFECT_DID_NOT_APPEAR, _reported(out, "stderr", "answer"))
 

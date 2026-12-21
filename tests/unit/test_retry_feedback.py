@@ -21,8 +21,8 @@ from vexds.spec.models import load_seed
 from vexds.paths import REPO_ROOT
 from vexds.verify import dyn
 from vexds.verify.gate import breakdown_from_container
-from vexds.verify.probes.registry import load_catalogue
 from vexds.store.progstore import RUN_HARNESS
+from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
 SEED = SimpleNamespace(seed_id="x", cve=SimpleNamespace(location=SimpleNamespace(fq_call="yaml.full_load")))
 #: What PyYAML 5.3.1 printed for every PoC of the 2026-10-20 pyyaml run (#63): 8 rejected, the 9th admitted.
@@ -33,25 +33,24 @@ CONSTRUCTOR_ERROR = (
     "yaml.constructor.ConstructorError: could not determine a constructor for the tag "
     "'tag:yaml.org,2002:python/object/apply:builtins.open'\n"
     "----------------------------------------")
-PROBES = sorted((load_catalogue().get("probes") or {}).keys())
-
-
-def _reading(state):
-    return {None: None,
-            "ok": SimpleNamespace(measured=True, triggered=True),
-            "failed": SimpleNamespace(measured=True, triggered=False)}[state]
+#: The names of the checks: the predicates of Table 2's rows and the effect channels.
+CHECKS = ["Exploit", "Blocked_t", "api_c_in_Exec", "api_c_notin_Exec", "H_c_in_Exec",
+          "H_c_notin_Exec", "F_c_before_sink", "Lib_absent", "Args_eq_x_a", "notEff", "Recv",
+          "fs_region", "ssrf_canary", "file_read_canary", "x_a", "x_h"]
 
 
 def _v(*, spec=True, stat=True, stat_required=True, runnable=True, effect=False,
-       admitted=False, readings=None, output=None,
-       detail="affected: not triggered: fs_region. probes: fs_region=False(decides_both)"):
-    readings = readings or {}
+       admitted=False, failed=(), acted=None, output=None,
+       detail="rejected by affected x_a:Exploit (no effect event)"):
+    """`failed`: the row's failed predicates [(run, predicate)]; `acted`: the PoC's own
+    actions on the attack run (Client(PoC) then fails)."""
+    x_a = run_obs("x_a", started=runnable, eff=["fs_region"] if effect else [],
+                  client=False if acted is not None else True, poc_actions=acted or [])
+    failed = list(failed) or [("x_a", "Exploit")]
     return SimpleNamespace(
         v_spec=SimpleNamespace(ok=spec), v_stat=SimpleNamespace(ok=stat),
         v_stat_required=stat_required, admitted=admitted,
-        v_dyn=SimpleNamespace(runnable=runnable, side_effect_observed=effect, detail=detail,
-                              app_output=dict(output or {}),
-                              probe=lambda name: _reading(readings.get(name))))
+        v_dyn=fake_v_dyn(ok=False, failed=failed, x_a=x_a, app_output=output, detail=detail))
 
 
 # --------------------------------------------------------------------------
@@ -72,13 +71,13 @@ def test_the_pyyaml_case_tells_the_next_poc_what_the_app_said():
     (dict(stat=False), "app", "could not follow"),
     (dict(runnable=False, output={"stderr": "ImportError: no module named x"}), "app",
      fb.APP_DID_NOT_RUN),
-    (dict(readings={"benign_handled": "failed"},
+    (dict(failed=[("x_h", "Ok")],
           output={"benign_stderr": "NameError: name 'result' is not defined"}), "app",
      fb.APP_FAILED_HARMLESS),
     (dict(effect=True), "app", "did not cause it"),
-    (dict(readings={"poc_client": "failed"}), "poc", fb.POC_CAUSED_EFFECT),
-    (dict(readings={"benign_no_effect": "failed"}), "poc", fb.POC_BENIGN_HAD_EFFECT),
-    (dict(readings={"poc_delivered": "failed"}), "poc", fb.POC_NOT_DELIVERED),
+    (dict(acted=[{"event": "open", "target": "/x"}]), "poc", fb.POC_CAUSED_EFFECT),
+    (dict(failed=[("x_h", "notEff")]), "poc", fb.POC_BENIGN_HAD_EFFECT),
+    (dict(failed=[("x_a", "Recv"), ("x_a", "Exploit")]), "poc", fb.POC_NOT_DELIVERED),
     (dict(), "poc", fb.EFFECT_DID_NOT_APPEAR),
 ])
 def test_each_failure_gets_its_sentence(kwargs, target, sentence):
@@ -88,7 +87,7 @@ def test_each_failure_gets_its_sentence(kwargs, target, sentence):
 
 
 def test_the_app_failing_a_harmless_input_shows_its_benign_output():
-    v = _v(readings={"benign_handled": "failed"},
+    v = _v(failed=[("x_h", "Ok")],
            output={"stderr": "exploit-run text", "benign_stderr": "NameError: x",
                    "benign_answer": "500 boom"})
     text = fb.retry_feedback(v, "app", SEED)
@@ -100,24 +99,23 @@ def test_the_app_failing_a_harmless_input_shows_its_benign_output():
 # --------------------------------------------------------------------------
 
 
-LEAKY = "fs_region=False(decides_both) library_reach poc_delivered benign_handled decides_affected"
+LEAKY = "x_a:Exploit (no effect) x_h:notEff api_c_in_Exec F_c_before_sink fs_region Blocked_t"
 
 
 @pytest.mark.parametrize("kwargs,target", [
     (dict(spec=False), "app"), (dict(stat=False), "app"), (dict(runnable=False), "app"),
-    (dict(readings={"benign_handled": "failed"}), "app"), (dict(effect=True), "app"),
-    (dict(readings={"poc_client": "failed"}), "poc"),
-    (dict(readings={"benign_no_effect": "failed"}), "poc"),
-    (dict(readings={"poc_delivered": "failed"}), "poc"), (dict(), "poc"),
+    (dict(failed=[("x_h", "Ok")]), "app"), (dict(effect=True), "app"),
+    (dict(acted=[{"event": "open", "target": "/x"}]), "poc"),
+    (dict(failed=[("x_h", "notEff")]), "poc"),
+    (dict(failed=[("x_a", "Recv")]), "poc"), (dict(), "poc"),
 ])
-def test_no_feedback_names_a_probe_or_a_role(kwargs, target):
+def test_no_feedback_names_a_check(kwargs, target):
     """Not even when the app's own output contains them, and never the verdict's
-    `detail` (which holds every probe name)."""
+    `detail` (which holds every failed predicate's name)."""
     out = {k: f"{LEAKY}\nreal error" for k in ("stderr", "answer", "benign_stderr", "benign_answer")}
     text = fb.retry_feedback(_v(output=out, **kwargs), target, SEED)
-    for name in PROBES + ["decides_both", "decides_affected", "decides_not_affected"]:
+    for name in CHECKS:
         assert name not in text, name
-    assert "(decides" not in text
 
 
 def test_every_fixed_sentence_is_free_of_check_words():
@@ -125,13 +123,15 @@ def test_every_fixed_sentence_is_free_of_check_words():
     assert len(sentences) >= 10
     for s in sentences:
         low = s.lower()
-        for word in PROBES + ["probe", "canary", "nonce", "coverage", "watch", "verif"]:
+        for word in ["probe", "canary", "nonce", "coverage", "watch", "verif", "tracer"]:
             assert word not in low, (word, s)
+        for word in CHECKS:
+            assert word not in s, (word, s)
 
 
 def _client_failed(*actions):
-    """A verdict whose script was flagged; `actions` is what `dyn._app_output` passes on."""
-    return _v(readings={"poc_client": "failed"},
+    """A verdict whose script acted itself; `actions` is what `dyn.reported_output` passes on."""
+    return _v(acted=list(actions) or [{"event": "brand.new", "target": "x"}],
               output={"poc_actions": list(actions)} if actions else None)
 
 
@@ -175,8 +175,10 @@ def test_every_event_the_runner_records_has_a_plain_sentence(event):
     extra = text[len(fb.POC_CAUSED_EFFECT):].strip()
     assert extra, event
     assert event not in text
-    for word in PROBES + ["probe", "canary", "nonce", "coverage", "watch", "verif", "audit"]:
+    for word in ["probe", "canary", "coverage", "watch", "verif", "audit"]:
         assert word not in text.lower(), (word, event)
+    for word in CHECKS:
+        assert word not in text, (word, event)
 
 
 def test_an_unknown_event_adds_nothing():
@@ -198,23 +200,22 @@ def test_without_recorded_actions_the_sentence_is_unchanged():
     assert fb.retry_feedback(_client_failed(), "poc", SEED) == fb.POC_CAUSED_EFFECT
 
 
-def test_poc_actions_drop_the_workdir_and_the_nonce_and_the_probe_keeps_the_raw_targets(tmp_path):
-    """Copilot on #129: a write to `<workdir>/payload-<nonce>.pickle` must not show either."""
-    nonce = "0123456789abcdef"
-    raw = [{"event": "open", "target": f"{tmp_path}/payload-{nonce}.pickle"},
-           {"event": "os.mkdir", "target": str(tmp_path)}]
-    client = SimpleNamespace(name="poc_client", evidence={"violations": raw})
-    out = dyn._app_output(tmp_path, True, False, "", nonce, [client])
-    assert out["poc_actions"] == [{"event": "open", "target": "payload-.pickle"},
+def test_poc_actions_drop_the_workdir_and_the_run_record_keeps_the_raw_targets(tmp_path):
+    """Copilot on #129: a write to `<workdir>/payload.pickle` must not show the workdir."""
+    raw = [{"event": "open", "target": f"{tmp_path}/payload.pickle"},
+           {"event": "os.mkdir", "target": str(tmp_path)},
+           {"allowed_native": "libarrow.so", "library": "pyarrow"}]
+    out = dyn.reported_output(tmp_path, "", "", raw)
+    assert out["poc_actions"] == [{"event": "open", "target": "payload.pickle"},
                                   {"event": "os.mkdir", "target": "."}]
-    assert client.evidence["violations"] == raw
+    assert raw[0]["target"] == f"{tmp_path}/payload.pickle"
     text = fb.retry_feedback(_client_failed(*out["poc_actions"]), "poc", SEED)
-    assert str(tmp_path) not in text and nonce not in text
+    assert str(tmp_path) not in text
 
 
-def test_no_poc_actions_when_the_script_was_not_flagged(tmp_path):
-    clean = SimpleNamespace(name="poc_client", evidence={"violations": []})
-    assert "poc_actions" not in dyn._app_output(tmp_path, True, False, "", "", [clean])
+def test_no_poc_actions_when_the_script_did_not_act(tmp_path):
+    assert "poc_actions" not in dyn.reported_output(tmp_path, "", "", [])
+    assert "poc_actions" not in dyn.reported_output(tmp_path, "", "", None)
 
 
 def test_scrub_keeps_plain_words_and_caps_the_text():
@@ -231,12 +232,12 @@ def test_keep_holds_the_last_three():
     assert h == ["2", "3", "4"]
 
 
-def test_the_output_tail_drops_the_workdir_and_the_nonce(tmp_path):
-    text = "\n".join(f"line {i} {tmp_path}/app.py abc123nonce" for i in range(40))
-    tail = dyn.output_tail(text, workdir=tmp_path, nonce="abc123nonce")
+def test_the_output_tail_drops_the_workdir(tmp_path):
+    text = "\n".join(f"line {i} {tmp_path}/app.py" for i in range(40))
+    tail = dyn.output_tail(text, workdir=tmp_path)
     lines = tail.splitlines()
     assert len(lines) == dyn.OUTPUT_TAIL_LINES and lines[-1].startswith("line 39")
-    assert str(tmp_path) not in tail and "abc123nonce" not in tail
+    assert str(tmp_path) not in tail
     assert len(dyn.output_tail("y" * 9000)) == dyn.OUTPUT_TAIL_CHARS
 
 
@@ -251,13 +252,8 @@ def test_the_workdir_is_removed_only_as_a_whole_path():
     assert tail.endswith("cwd .")
 
 
-def test_app_output_reads_the_runs_captures(tmp_path):
-    (tmp_path / "poc.stdout").write_text("500 boom\n")
-    (tmp_path / "poc.benign.stdout").write_text("200 ok\n")
-    (tmp_path / "app.stdout").write_text("cli answer\n")
-    assert dyn._app_output(tmp_path, True, False, "Err\n", "") == {"stderr": "Err", "answer": "500 boom"}
-    assert dyn._app_output(tmp_path, True, True, "", "")["answer"] == "200 ok"
-    assert dyn._app_output(tmp_path, False, False, "", "")["answer"] == "cli answer"
+def test_reported_output_is_the_tail_of_stderr_and_answer(tmp_path):
+    assert dyn.reported_output(tmp_path, "Err\n", "500 boom\n", []) == {"stderr": "Err", "answer": "500 boom"}
 
 
 # --------------------------------------------------------------------------
@@ -371,25 +367,29 @@ def test_a_poc_that_never_handles_benign_admits_nothing(model):
 
 
 def test_app_output_crosses_the_container_hop():
-    assert '"app_output": bd.v_dyn.app_output' in RUN_HARNESS
+    assert '"v_dyn": bd.v_dyn.to_dict()' in RUN_HARNESS
     out = {"stderr": "e", "answer": "a", "benign_stderr": "b"}
-    bd = breakdown_from_container({"app_output": out, "probes": []}, rule="r", v_stat_required=True)
+    sent = dyn.VDynResult(ok=False, detail="d", app_output=out).to_dict()
+    bd = breakdown_from_container({"v_dyn": sent}, rule="r", v_stat_required=True)
     assert bd.v_dyn.app_output == out
     assert breakdown_from_container({}, rule="r", v_stat_required=True).v_dyn.app_output == {}
 
 
-def test_the_benign_runs_output_is_kept_beside_the_exploit_runs(monkeypatch, tmp_path):
-    (tmp_path / "poc.py").write_text("import sys\nB = '--benign' in sys.argv\n")
-    calls = []
+def test_the_harmless_runs_output_is_kept_beside_the_attack_runs(monkeypatch, tmp_path):
+    from vexds.verify.chain.record import DriverRecord, RunRecord
+    from vexds.verify.chain.seedchain import Chain
 
-    def fake_v_dyn(sandbox, seed, *, expect_reached, benign=False, followup=None, **_):
-        calls.append(benign)
-        return dyn.VDynResult(ok=True, location_reached=True, side_effect_observed=not benign,
-                              runnable=True, server_exit_code=0, duration_s=0.0, detail="d",
-                              probes=[], app_output={"stderr": "B" if benign else "A", "answer": ""})
+    def record(run):
+        return RunRecord(run=run, image="vuln", driver=DriverRecord("http", True, True, (200,)),
+                         chain=[{"ev": "start", "t": 0, "seq": 0, "lib_found": True}], effects=[],
+                         poc_actions=[])
 
-    monkeypatch.setattr(dyn, "v_dyn", fake_v_dyn)
-    res = dyn.v_dyn_baselined(SimpleNamespace(workdir=tmp_path), SimpleNamespace(),
-                              expect_reached=True, baseline=True)
-    assert calls == [False, True]
+    monkeypatch.setattr(dyn, "refusal", lambda seed, cls: None)
+    monkeypatch.setattr(dyn, "seed_chain", lambda seed: Chain("m.f", "m", (), ("x",), "filesystem"))
+    monkeypatch.setattr(dyn, "site_files", lambda wd, stubs=(): [])
+    monkeypatch.setattr(dyn, "run_program", lambda *a, run, **k: (record(run), {"stderr": "A", "answer": ""}))
+    monkeypatch.setattr(dyn, "harmless_run", lambda *a, **k: (record("x_h"), {"stderr": "B", "answer": "h"}))
+    res = dyn.v_dyn(SimpleNamespace(workdir=tmp_path), SimpleNamespace(), cls="affected")
     assert res.app_output["stderr"] == "A" and res.app_output["benign_stderr"] == "B"
+    assert res.app_output["benign_answer"] == "h"
+    assert [r["run"] for r in res.runs] == ["x_a", "x_h"]
