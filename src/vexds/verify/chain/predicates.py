@@ -147,5 +147,10 @@ def fixed_attack(xa_fix: RunRecord, chain: Chain) -> FixedAttack:
     if ran is False and blind(ex, "entry"):
         missing["Exec"] = blind(ex, "entry")
         ran = None
+    elif ran is False and any(u.role == "entry" for u in ex.unresolved):
+        # api_c not located on Lib@fix (a fix that moved or renamed it): "not called" is not
+        # measured, so the outcome is delivery_not_recorded, never attack_not_delivered.
+        missing["Exec"] = "not located: " + "; ".join(str(u) for u in ex.unresolved if u.role == "entry")
+        ran = None
     return FixedAttack(eff=None if effects is None else bool(effects), recv=got,
                        api_c_executed=ran, not_measured=missing)

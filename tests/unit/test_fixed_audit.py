@@ -512,3 +512,14 @@ def test_a_seed_that_errors_is_a_row_and_the_others_go_on(dataset, docker, tmp_p
     res = _audit(dataset, tmp_path)
     assert res["errors"] == 1 and res["summary"]["seeds"] == 2
     assert "docker went away" in res["by_seed"][TD]["error"]
+
+
+def test_api_c_not_located_on_lib_at_fix_is_delivery_not_recorded(tmp_path, docker):
+    """A fix that moved or renamed api_c: the tracer cannot locate it on Lib@fix, so "api_c
+    not called" is not measured (review 12-21)."""
+    att = attack(False, entry_t=None)
+    att["chain"].append({"ev": "resolve", "t": 1, "seq": 99, "role": "entry", "fn": "api_c",
+                         "found": False, "reason": "no def load in yaml/__init__.py"})
+    row = _one(tmp_path, docker, PY, harmless_run(), {**harmless_run(), "x_a": att})
+    assert (row["outcome"], row["cause"]) == (None, "delivery_not_recorded")
+    assert "not located" in row["evidence"]["attack"]["not_measured"]["Exec"]
