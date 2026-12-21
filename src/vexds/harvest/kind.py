@@ -83,6 +83,25 @@ def _last(expr: ast.AST) -> str:
     return ""
 
 
+def _statements(body):
+    """The statements of a module or class body, including those under a top-level
+    `if` / `try` / `with` (`try: import x` / `except ImportError: def f(): ...`, `if
+    sys.version_info >= ...: def f(): ...`); not those inside a def or a nested class."""
+    for node in body:
+        yield node
+        if isinstance(node, ast.If):
+            yield from _statements(node.body)
+            yield from _statements(node.orelse)
+        elif isinstance(node, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+            yield from _statements(node.body)
+            for h in node.handlers:
+                yield from _statements(h.body)
+            yield from _statements(node.orelse)
+            yield from _statements(node.finalbody)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            yield from _statements(node.body)
+
+
 def build_index(files: dict[str, str], skip=lambda path: False) -> Index:
     """Parse `files` ({installed path: source}); unparseable files are skipped."""
     ix = Index()
@@ -99,12 +118,12 @@ def build_index(files: dict[str, str], skip=lambda path: False) -> Index:
             tree = ast.parse(src)
         except (SyntaxError, ValueError):
             continue
-        for node in tree.body:
+        for node in _statements(tree.body):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 ix.funcs.setdefault(node.name, []).append((node, path))
             elif isinstance(node, ast.ClassDef):
                 c = _Class(node, path, [_last(b) for b in node.bases])
-                for item in node.body:
+                for item in _statements(node.body):
                     if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                         c.methods[item.name] = item
                 ix.classes.setdefault(node.name, []).append(c)

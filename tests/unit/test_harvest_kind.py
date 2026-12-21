@@ -1,7 +1,7 @@
 """harvest/kind.py: what a c.api candidate is in the pinned wheel (harvest scale review, 2026-12-16)."""
 import pytest
 
-from vexds.harvest import facts, kind, vulnfuncs
+from vexds.harvest import facts, kind, sources, vulnfuncs
 from vexds.harvest.kind import build_index, symbol_kind
 
 FILES = {
@@ -207,3 +207,95 @@ def test_a_read_gets_the_file_read_witness_and_a_guess_is_marked(offline):
     assert "reads -> file_read" in v["provenance"]["v_dyn.witness"]["source"]
     g = emit_v2.build(guess)["verification"]
     assert g["v_dyn"]["witness"] == "filesystem" and "v_dyn.witness" in g["unverified"]
+
+
+# ------------------------------------------------------------------ #187 review (Jawed, 2026-12-21)
+
+def test_a_name_not_found_statically_is_kept_and_flagged_not_dropped(offline, monkeypatch):
+    # The check is static: a name made at run time (a module __getattr__) reads as missing.
+    wheel = {"demolib/__init__.py": "def __getattr__(name):\n    from . import loader\n    return loader.load_config\n",
+             "demolib/loader.py": "import pickle\ndef _impl(data):\n    return pickle.loads(data)\n"}
+    monkeypatch.setattr(vulnfuncs, "release_files", lambda name, version: wheel)
+    h = facts.harvest(CVE, use_cache=False, check_kind=True)
+    assert "load_config" in [c.name for c in h.capi]
+    assert "load_config" not in {r["name"] for r in h.kind_rejected}
+    assert {d["name"] for d in h.kind_flagged} >= {"load_config"}
+
+
+def test_dropping_the_top_candidate_is_a_gap_and_keeps_the_cve_from_the_build():
+    from vexds.harvest.capi import Cand
+    m = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib", cwe_ids=["CWE-502"])
+    pick = Cand("demolib.loader.load_config", in_prose_dotted=True, in_fix=True)
+    assert facts._disposition(m, "deserialization", pick, None, own=["demolib"])[0] == "eligible"
+    dropped = [{"name": "demolib.Loader", "kind": "inert_class", "reason": "stores only", "top": True,
+                "named": True, "in_fix": False}]
+    gap = facts._dropped_gap(dropped, pick.name, ["demolib"])
+    assert "demolib.Loader (the top candidate, named in the advisory)" in gap and pick.name in gap
+    d, gaps = facts._disposition(m, "deserialization", pick, None, own=["demolib"], kind_dropped=gap)
+    assert d == "rejected_buildable" and gaps == [gap]
+
+
+def test_dropping_a_raw_stdlib_sink_or_an_unremarkable_name_is_no_gap():
+    raw = [{"name": "pickle.loads", "kind": "outside_package", "reason": "stdlib", "top": True,
+            "named": True, "in_fix": False}]
+    quiet = [{"name": "demolib.util.Thing", "kind": "inert_class", "reason": "x", "top": False,
+              "named": False, "in_fix": False}]
+    assert facts._dropped_gap(raw, "demolib.load", ["demolib"]) is None
+    assert facts._dropped_gap(quiet, "demolib.load", ["demolib"]) is None
+
+
+def test_an_abstained_cve_gets_one_gap_for_one_cause():
+    from vexds.harvest.capi import Cand
+    m = sources.MultiAdvisory(vuln_id=CVE, pypi_name="demolib", cwe_ids=["CWE-502"])
+    pick = Cand("demolib.loader.load_config", in_prose_dotted=True, in_fix=True)
+    d, gaps = facts._disposition(m, "deserialization", pick, None, own=["demolib"], abstained="no entry point")
+    assert d == "rejected_buildable" and len(gaps) == 1 and "found no candidate" in gaps[0]
+
+
+def test_defs_under_a_top_level_if_or_try_are_indexed():
+    files = {"demo/__init__.py": '''
+import sys
+try:
+    from _speedups import render
+except ImportError:
+    def render(template, ctx):
+        return open(template).read()
+if sys.version_info >= (3, 8):
+    class Loader:
+        def __init__(self, path):
+            self.data = open(path).read()
+else:
+    class Loader:
+        pass
+'''}
+    ix = build_index(files)
+    assert symbol_kind("render", ix).keep
+    assert symbol_kind("Loader", ix).kind == "constructor"
+
+
+def test_no_wheel_at_all_is_told_apart_from_a_wheel_without_code(offline, monkeypatch):
+    monkeypatch.setattr(vulnfuncs, "release_files", lambda name, version: {})
+    monkeypatch.setattr(vulnfuncs, "wheel_programs", lambda name, version: [])
+    h = facts.harvest(CVE, use_cache=False, check_kind=True)
+    assert h.kind_check.startswith("not run: no wheel of") and "sdist only" in h.kind_check
+
+
+def test_the_guess_is_a_flag_on_the_harvest_not_a_word_in_its_text(offline):
+    h = facts.harvest(CVE, use_cache=False)
+    guess = dataclasses.replace(h, cwe=["CWE-22"], file_effect=None, file_effect_from="the advisory does not say")
+    plain = dataclasses.replace(h, cwe=["CWE-502"], file_effect=None, file_effect_from="not a path CWE")
+    ssrf = dataclasses.replace(guess, cwe=["CWE-918"])
+    assert (guess.witness_guessed, plain.witness_guessed, ssrf.witness_guessed) == (True, False, False)
+
+
+def test_a_path_cwe_that_says_neither_has_no_effect_and_the_inferred_cwe_counts(offline, monkeypatch):
+    seen = []
+    def fake(text, cwes):
+        seen.append(list(cwes))
+        return (None, "the advisory does not say read or write (read 0 [], write 0 [])")
+    monkeypatch.setattr(facts, "file_effect", fake)
+    real_infer = facts.infer
+    monkeypatch.setattr(facts, "infer", lambda text, cwes: {**real_infer(text, cwes), "inferred_cwe": "CWE-22"})
+    h = facts.harvest(CVE, use_cache=False)
+    assert "CWE-22" in seen[-1]                      # the inferred CWE reaches file_effect
+    assert h.effect is None and h.witness == "filesystem" and h.witness_guessed

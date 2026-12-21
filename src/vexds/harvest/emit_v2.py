@@ -69,6 +69,10 @@ def _capi_provenance(h: Harvest) -> dict:
         return {"by": "auto", "source": "no candidate found"}
     p = {"confidence": top.confidence, "candidates": [c.name for c in h.capi]}
     form = f"; written as Head.name, head = {h.fq_call_head_from}" if h.fq_call else ""
+    if h.kind_rejected:      # what the kind check removed before the pick, so a reviewer sees it
+        form += "; kind check dropped " + ", ".join(f"{d['name']} ({d['kind']})" for d in h.kind_rejected[:5])
+    if h.kind_flagged:
+        form += "; not found statically, kept: " + ", ".join(d["name"] for d in h.kind_flagged[:5])
     j = h.judge
     if j and j.get("abstained"):
         # The name is the heuristic pick: the judge said no candidate is the entry point.
@@ -199,14 +203,14 @@ def build(h: Harvest) -> dict[str, dict]:
         **hdr,
         "v_dyn": {"witness": h.witness, "library_reach_function": h.library_reach_function},
         "v_stat": v_stat,
-        "provenance": {"v_dyn.witness": {"by": "auto" if "GUESSED" in h.witness_from else "derived",
+        "provenance": {"v_dyn.witness": {"by": "auto" if h.witness_guessed else "derived",
                                           "source": h.witness_from},
                        "v_dyn.library_reach_function": {"by": "auto", "source": (
             f"qualname of '{call}' in the installed library" if (h.resolved or {}).get("found")
             else f"last segment of the c.api pick '{call}'")}},
         # A path CWE whose advisory says neither read nor write: the witness is a guess.
         "unverified": ["v_dyn.library_reach_function"]
-                      + (["v_dyn.witness"] if "GUESSED" in h.witness_from else []),
+                      + (["v_dyn.witness"] if h.witness_guessed else []),
     }
     mutation = {**hdr}
     skip = _skips(h)
