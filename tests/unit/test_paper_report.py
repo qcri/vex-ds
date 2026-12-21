@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from vexds.evaluate.metrics import paper, rq1
+from vexds.evaluate.metrics import paper
 from vexds.paths import REPO_ROOT
 
 
