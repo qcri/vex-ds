@@ -2,10 +2,12 @@
 
 The value the harmless request delivered to the sink (`benign_sink_args`) replaces
 the attacker's input, as a literal. No value, a value that is not a plain literal,
-or a file path (D6, not built) makes the mutation refuse, with the reason.
+or a file path makes the mutation refuse, with the reason.
 """
 
 from __future__ import annotations
+
+from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -186,82 +188,16 @@ def test_the_terminal_controller_paper_app_gets_its_benign_command():
                                   "source": "parent benign run"}]
 
 
-def _verdict(reading):
-    return SimpleNamespace(v_dyn=SimpleNamespace(probe=lambda n: reading if n == "benign_sink_args" else None))
+# ---- a sink that takes a file path: the chain trace keeps the path, not the file ----
 
 
-def test_parent_sink_calls_reads_the_measured_reading_only():
-    calls = [{"qualname": "load", "args": []}]
-    assert parent_sink_calls(_verdict(SimpleNamespace(measured=True, evidence={"calls": calls}))) == calls
-    assert parent_sink_calls(_verdict(SimpleNamespace(measured=False, evidence={}))) == []
-    assert parent_sink_calls(_verdict(None)) == []
-
-
-# ---- D6: a sink that takes a file path ships the parent's benign file ----
-
-PKL = b"\x80\x04benign"
-SAVED = "_vexds_sink_0123456789abcdef.pkl"
-FILE_REC = {"saved_as": SAVED, "size": len(PKL), "sha256": "0123456789abcdef" + "0" * 48, "ext": ".pkl"}
-
-
-@pytest.mark.skipif(not PAPER.exists(), reason="paper10-direct is not in this checkout")
-def test_the_monai_paper_app_ships_the_parents_benign_file():
-    # The committed monai app was built for the file-path sink algo_from_pickle; the
-    # seed spec moved to pickle_operations on 2026-10-19 (#34). D6 is checked on that
-    # real app with the sink it was built for, until the seed is rebuilt.
-    data = load_seed(PAPER / "spec/seeds/monai-cve-2025-58757").model_dump()
-    data["cve"]["location"].update(module="monai.auto3dseg.utils", symbol="utils.algo_from_pickle",
-                                   fq_call="utils.algo_from_pickle")
-    seed = type(load_seed(PAPER / "spec/seeds/monai-cve-2025-58757")).model_validate(data)
-    app = (PAPER / "monai-cve-2025-58757/synth/code/app.py").read_text()
-    spec = MutationSpec(id="vcca_file", description="a shipped benign file", target_justification=VCCA)
-    calls = [{"qualname": "algo_from_pickle",
-              "args": [_arg("pkl_filename", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
-    mut = apply_mutation(app, spec, seed, sink_calls=calls, sink_files={SAVED: PKL})
-    name = "data_0123456789ab.pkl"
-    assert f"algo_from_pickle({name!r})" in mut.new_source
-    assert mut.file_overrides == {name: PKL}
-    assert mut.benign_values[0]["file_sha256"] == FILE_REC["sha256"]
-
-
-#: Words that name a form or the label (NAT's leak scan, nat3/images.py FORM_TOKENS, plus
-#: "benign"). None may appear in a shipped file's name or in the constant (rule 9).
-LABEL_WORDS = ("mut-", "obf-", "cnp_", "vcnp", "vcniep", "vccnbca", "vcca", "benign",
-               "component_not_present", "vulnerable_code_", "not_affected", "dead_guard")
-
-
-def test_a_shipped_files_name_does_not_give_the_label_away():
-    src = "import yaml\ndef h(path):\n    return yaml.load(path)\n"
-    calls = [{"qualname": "load", "args": [_arg("stream", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
-    ctx = MutationContext(sink_calls=calls, sink_files={SAVED: PKL})
-    out, n = _apply_constant_arg(src, YAML, ctx)
-    assert n == 1 and list(ctx.shipped) == ["data_0123456789ab.pkl"]
-    for word in LABEL_WORDS:
-        assert word not in out.lower() and not any(word in f.lower() for f in ctx.shipped)
 
 
 def test_a_path_sink_without_a_saved_file_refuses():
     src = "import yaml\ndef h(path):\n    return yaml.load(path)\n"
-    calls = [{"qualname": "load", "args": [_arg("stream", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
+    calls = [{"qualname": "load", "args": [_arg("stream", "'/tmp/tmpx1.pkl'")]}]
     with pytest.raises(NotImplementedError, match="no file to ship"):
         _mutate(src, YAML, calls)
-
-
-def test_parent_sink_files_reads_the_saved_files(tmp_path):
-    from vexds.build.run import parent_sink_files
-    (tmp_path / SAVED).write_bytes(PKL)
-    calls = [{"qualname": "load", "args": [{"name": "p", "file": FILE_REC},
-                                           {"name": "q", "file": {"saved_as": "../escape.pkl"}},
-                                           {"name": "r", "file": {"saved_as": "_vexds_sink_gone.pkl"}}]}]
-    assert parent_sink_files(calls, tmp_path) == {SAVED: PKL}
-
-
-def test_progstore_archives_a_shipped_binary_file(tmp_path):
-    from vexds.store import progstore
-    seed = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
-    pdir = progstore.materialize(tmp_path / "mut-vcca", source="print(1)\n", seed=seed,
-                                 extra_file_overrides={"data_ab.pkl": PKL})
-    assert (progstore.code_dir(pdir) / "data_ab.pkl").read_bytes() == PKL
 
 
 @pytest.mark.parametrize("call", ["yaml.load(*parts)", "yaml.load(**opts)"])
@@ -286,7 +222,7 @@ def test_only_a_filesystem_path_counts_as_a_file(value, refused):
         assert n == 1 and f"yaml.load({value})" in out
 
 
-# ---- P8 (#126 item 7): a loopback URL the PoC serves is shipped as a file ----
+# ---- P8 (#126 item 7): a loopback URL the PoC serves is no constant ----
 
 FSSPEC = VulnLocation(module="fsspec", symbol="filesystem", fq_call="fsspec.filesystem")
 #: titiler-multidim's shape: the request's URL rides a `**` dict entry.
@@ -299,54 +235,32 @@ def get_filesystem(src_path: str, protocol: str, anon: bool = True):
     return None
 '''
 URL = "http://127.0.0.1:9876/reference.json"
-REF = b'{"version": 1, "refs": {".zgroup": "{\\"zarr_format\\": 2}"}}'
-REF_SHA = "3fa1c2d9e8b7" + "0" * 52
-REF_SAVED = f"_vexds_sink_{REF_SHA[:16]}.json"
-URL_REC = {"url": True, "source_url": URL, "saved_as": REF_SAVED, "size": len(REF),
-           "sha256": REF_SHA, "ext": ".json"}
 
 
-def _titiler_calls(entry_files):
+def _titiler_calls():
     storage = _arg("storage_options", repr({"fo": URL, "remote_options": {"anon": True}}))
-    if entry_files is not None:
-        storage["entry_files"] = entry_files
     return [{"qualname": "filesystem", "args": [_arg("protocol", "'reference'"), storage]}]
 
 
-def test_a_loopback_url_in_a_star_entry_ships_the_file_the_benign_run_downloaded():
-    """titiler-multidim: the harmless run passed `fo=<the PoC's own URL>`; the mutant
-    ships the bytes the runner downloaded there and `fo` names that file."""
-    ctx = MutationContext(sink_calls=_titiler_calls({"fo": URL_REC}), sink_files={REF_SAVED: REF})
-    out, n = _apply_constant_arg(TITILER_APP, FSSPEC, ctx)
-    name = "data_3fa1c2d9e8b7.json"
-    assert n >= 1 and f'"fo": {name!r}' in out and URL not in out
-    assert ctx.shipped == {name: REF}
-    used = next(v for v in ctx.benign_values if v["argument"] == "fo")
-    assert used["value"] == repr(name) and used["source_url"] == URL
-    assert used["file_sha256"] == REF_SHA
-    for word in LABEL_WORDS:
-        assert word not in out.lower() and not any(word in f.lower() for f in ctx.shipped)
-        assert word.encode() not in REF.lower()
+def test_a_loopback_url_is_refused():
+    """titiler-multidim: the harmless run passed `fo=<the PoC's own URL>`, whose content the
+    PoC serves: no constant."""
+    with pytest.raises(NotImplementedError, match=r"URL on the run's own machine .*the PoC serves"):
+        _apply_constant_arg(TITILER_APP, FSSPEC, MutationContext(sink_calls=_titiler_calls()))
 
 
-def test_a_loopback_url_argument_ships_the_downloaded_file():
-    src = "import yaml\ndef h(url):\n    return yaml.load(url)\n"
-    calls = [{"qualname": "load", "args": [_arg("stream", repr(URL)) | {"file": URL_REC}]}]
-    ctx = MutationContext(sink_calls=calls, sink_files={REF_SAVED: REF})
-    out, n = _apply_constant_arg(src, YAML, ctx)
-    assert n == 1 and "yaml.load('data_3fa1c2d9e8b7.json')" in out
-    assert ctx.benign_values[0]["source_url"] == URL
-
-
-@pytest.mark.parametrize("entry_files,why", [
-    (None, r"URL on the run's own machine .*no copy of it to ship"),
-    ({"fo": {"url": True, "source_url": URL, "fetch_failed": "URLError"}}, r"\(URLError\)"),
-    ({"fo": {"url": True, "source_url": URL, "size": 2 << 20, "too_big": True}}, r"\(too big\)"),
-    ({"fo": URL_REC}, "no copy of it to ship"),         # recorded, but the file is gone
-])
-def test_a_loopback_url_without_a_copy_is_refused(entry_files, why):
-    with pytest.raises(NotImplementedError, match=why):
-        _apply_constant_arg(TITILER_APP, FSSPEC, MutationContext(sink_calls=_titiler_calls(entry_files)))
+def test_parent_sink_calls_are_api_cs_calls_in_the_harmless_run():
+    """Args(P, x_h, api_c) as the VCCA mutator reads it: under the seed's fq_call, each
+    argument with its repr and whether the repr reads back as a literal."""
+    harmless = run_obs("x_h", args={
+        "yaml.load": {"role": "entry", "capped": False, "calls": [
+            {"t": 1, "args": {"stream": "'a: 1'", "Loader": "<class 'yaml.loader.Loader'>"}}]},
+        "load_inner": {"role": "root_cause", "capped": False, "calls": [{"t": 2, "args": {"x": "1"}}]}})
+    v = SimpleNamespace(v_dyn=fake_v_dyn(x_h=harmless))
+    assert parent_sink_calls(v, "yaml.load") == [{"qualname": "yaml.load", "args": [
+        {"name": "stream", "repr": "'a: 1'", "literal": True},
+        {"name": "Loader", "repr": "<class 'yaml.loader.Loader'>", "literal": False}]}]
+    assert parent_sink_calls(SimpleNamespace(v_dyn=fake_v_dyn()), "yaml.load") == []
 
 
 @pytest.mark.parametrize("url", ["http://localhost:8000/a.json", "https://[::1]/a", "http://127.8.0.1/a"])
@@ -366,11 +280,3 @@ def test_a_url_on_another_host_stays_the_constant(url):
     assert n == 1 and f"yaml.load({url!r})" in out and "source_url" not in used[0]
 
 
-def test_parent_sink_files_reads_url_copies_and_entry_files(tmp_path):
-    from vexds.build.run import parent_sink_files
-    (tmp_path / REF_SAVED).write_bytes(REF)
-    (tmp_path / SAVED).write_bytes(PKL)
-    calls = _titiler_calls({"fo": URL_REC, "x": {"saved_as": "../escape.json"}})
-    calls.append({"qualname": "load", "args": [{"name": "stream", "file": FILE_REC},
-                                               {"name": "u", "file": {"url": True, "fetch_failed": "URLError"}}]})
-    assert parent_sink_files(calls, tmp_path) == {REF_SAVED: REF, SAVED: PKL}

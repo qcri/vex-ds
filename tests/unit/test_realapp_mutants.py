@@ -8,6 +8,7 @@ direct, fsspec) and dtale at 650a746 (`dtale/views.py`, `dtale/cli/loaders/
 parquet_loader.py`, transitive through pandas to pyarrow)."""
 
 import ast
+from vdyn_fakes import v_dyn as fake_v_dyn
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -739,15 +740,14 @@ def test_an_obfuscation_archives_its_own_app_py_not_the_mutants(tmp_path, monkey
     still go with each obfuscation."""
     from vexds.build import run
     from vexds.spec.models import VexStatus
-    from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+    from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
     monkeypatch.setattr(run, "supported_obfuscators", lambda: ["rename_locals"])
     monkeypatch.setattr(run, "apply_obfuscator", lambda src, oid, **kw: SimpleNamespace(
         new_source=src + "# obf\n", obfuscator_id=oid, description="d"))
     monkeypatch.setattr(run, "verify", lambda *a, **kw: VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=True, location_reached=False, side_effect_observed=False, runnable=True,
-                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[])))
+        v_dyn=fake_v_dyn(ok=True, detail="dyn")))
     archived = {}
     monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: archived.update(kw))
     synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}}, poc_py=None)
@@ -765,7 +765,6 @@ def test_a_real_transitive_mutants_result_keeps_via_and_its_witness_names_the_wr
     instead of the app's call to `pandas.read_parquet`. A direct app has none."""
     from vexds.build.writer import _build_witness
     from vexds.spec.models import VexStatus
-    from vexds.verify.dyn import VDynResult
     from vexds.verify.gate import VerdictBreakdown
     from vexds.verify.stat import VStatResult
     j = VexJustification.vulnerable_code_not_in_execute_path
@@ -775,8 +774,7 @@ def test_a_real_transitive_mutants_result_keeps_via_and_its_witness_names_the_wr
     assert r.ok and r.via == ("pandas.read_parquet",), r.detail
     bd = VerdictBreakdown(
         v_spec=r, v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=True, location_reached=False, side_effect_observed=False, runnable=True,
-                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+        v_dyn=fake_v_dyn(ok=True, detail="dyn"))
     w = _build_witness(VexStatus.not_affected, bd, location_symbol=seed.cve.location.fq_call,
                        justification=j)
     assert "`pandas.read_parquet`" in w.struct["rule"] and w.struct["via"] == ["pandas.read_parquet"]

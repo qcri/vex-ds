@@ -18,6 +18,8 @@ the default `make test`. They cover:
 
 from __future__ import annotations
 
+from vdyn_fakes import v_dyn as fake_v_dyn
+
 import hashlib
 import json
 import sys
@@ -65,12 +67,11 @@ def _make_frozen(root: Path, seed_id: str = SEED_ID, poc_py: str | None = FROZEN
 
 def _verdict(admitted: bool):
     """A verdict with every oracle `admitted` (a rejected one is archived with its summary)."""
-    from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+    from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=admitted, location_reached=True, side_effect_observed=admitted,
-                         runnable=True, server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+        v_dyn=fake_v_dyn(ok=admitted, failed=() if admitted else [("x_a", "Exploit")], detail="dyn"))
 
 
 def _stub_sandbox_and_verify(monkeypatch, tmp_path: Path, admitted: bool):
@@ -83,10 +84,9 @@ def _stub_sandbox_and_verify(monkeypatch, tmp_path: Path, admitted: bool):
         calls["app_spec"] = kwargs.get("app_spec")
         yield SimpleNamespace(workdir=wd)
 
-    def fake_verify(sandbox, seed, app_py, expect_affected, baseline=False):
+    def fake_verify(sandbox, seed, app_py, expect_affected):
         calls["verified_seed"] = seed
         calls["expect_affected"] = expect_affected
-        calls["baseline"] = baseline
         return _verdict(admitted)
 
     monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
@@ -134,7 +134,6 @@ def test_reuse_stages_copy_and_marks_both_targets_reused(tmp_path, monkeypatch, 
     # the re-verify ran against the retargeted seed under the current gate
     assert calls["expect_affected"] is True
     # admitting a candidate takes the benign baseline (recorded-only)
-    assert calls["baseline"] is True
     assert calls["verified_seed"] is tseed
     rec = sr["attempts"][0]
     assert rec["admitted"] is True
@@ -245,7 +244,7 @@ def test_a_direct_parent_is_restaged_and_reverified(tmp_path, monkeypatch, admit
         sr = run_rq1.reuse_affected(seed, sb, tmp_path / "frozen")
     assert (sb.workdir / "app.py").read_text() == DIRECT_APP
     assert (sb.workdir / "poc.py").read_text() == FROZEN_POC
-    assert calls["expect_affected"] is True and calls["baseline"] is True
+    assert calls["expect_affected"] is True
     assert sr["attempts"][0]["prompt_tokens"] == 0
     assert sr["attempts"][0]["reused_from"] == f"frozen/{DIRECT_ID}/synth/code"
     if admitted:
@@ -291,7 +290,7 @@ def test_a_staged_app_takes_its_poc_from_the_reused_build(tmp_path, monkeypatch,
 
     assert (sb.workdir / "poc.py").read_text() == FROZEN_POC
     assert (sb.workdir / "app.py").read_text() == STAGED_APP
-    assert calls["expect_affected"] is True and calls["baseline"] is True
+    assert calls["expect_affected"] is True
     assert sr["synth"].poc_py == FROZEN_POC
     assert sr["synth"].provenance() == {
         "app": {"prompt_id": "staged", "model": None},
