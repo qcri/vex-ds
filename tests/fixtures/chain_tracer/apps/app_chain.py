@@ -1,0 +1,89 @@
+"""The chain tracer's test app: `app_chain.py SCENARIO [PATH]` (tests/unit/test_chain_tracer.py)."""
+import os
+import sys
+import threading
+
+import chainlib
+
+
+class BadRepr(object):
+    def __repr__(self):
+        raise RuntimeError("no repr")
+
+    def __str__(self):
+        return "bad"
+
+
+def main(scenario, path):
+    if scenario == "entry":
+        print(chainlib.entry(path))
+    elif scenario == "ctor":
+        t = chainlib.Template("tpl")
+        t.render()
+        chainlib.Base("not a template")
+    elif scenario == "own_ctor":
+        chainlib.Loader("text")
+    elif scenario == "gen":
+        print(list(chainlib.gen_lines(path)))
+        g = chainlib.gen_lines(path)
+        next(g)
+        g.close()
+    elif scenario == "thread":
+        t = threading.Thread(target=chainlib.entry, args=(path,))
+        t.start()
+        t.join()
+    elif scenario == "lambda":
+        run = chainlib.make_runner("id")
+        print("made")
+        if path == "call":
+            run()
+    elif scenario == "mlflow":
+        chainlib.register(path)
+        print("registered")
+        print(chainlib.fetch())
+    elif scenario == "lazy":
+        print(chainlib.lazy_entry(1))
+    elif scenario == "star":
+        print(chainlib.starred(2))
+    elif scenario == "repr":
+        chainlib.render_source(BadRepr())
+        chainlib.render_source("x" * 5000)
+    elif scenario == "cap":
+        for i in range(60):
+            chainlib.starred(i)
+    elif scenario == "raise":
+        try:
+            chainlib.core.boom(1)
+        except ValueError:
+            print("caught")
+    elif scenario == "uncaught":
+        chainlib.core.boom(2)
+    elif scenario == "fork":
+        pid = os.fork()
+        if pid == 0:
+            chainlib.entry(path)
+            os._exit(0)
+        os.waitpid(pid, 0)
+    elif scenario == "osexit":
+        chainlib.entry(path)
+        os._exit(3)
+    elif scenario == "canary":
+        chainlib.entry(path)
+        with open(path) as fh:
+            fh.read()
+        import subprocess
+        subprocess.run(["true"])
+    elif scenario == "stub":
+        chainlib.stubbed.danger(1)
+    elif scenario == "handler":
+        import tracer
+        try:
+            chainlib.core.boom(3)
+        except ValueError as e:
+            tracer.record_error(e)
+    else:
+        raise SystemExit("unknown scenario " + scenario)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "")
