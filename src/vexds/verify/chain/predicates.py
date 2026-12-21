@@ -116,7 +116,7 @@ class FixedAttack:
     when not measured (`not_measured` names why). The decision page's mapping:
 
         eff                                      effect_persists
-        not eff, recv and api_c_executed         blocked
+        not eff, recv and api_c_executed         blocked  (api_c ∈ Exec during the request)
         otherwise                                as #188 (no_reading when eff is None,
                                                  attack_not_delivered, delivery_not_recorded)
     Args at every level is recorded (`observe.args`), never decided on."""
@@ -140,6 +140,9 @@ def fixed_attack(xa_fix: RunRecord, chain: Chain) -> FixedAttack:
     effects = read("Eff", lambda: O.eff(xa_fix))
     got = read("Recv", lambda: O.recv(xa_fix))
     ex = read("Exec", lambda: O.exec_(xa_fix, chain, request=True))
+    ran = None if ex is None else ex.entry is not None
+    if ran is False and blind(ex, "entry"):
+        missing["Exec"] = blind(ex, "entry")
+        ran = None
     return FixedAttack(eff=None if effects is None else bool(effects), recv=got,
-                       api_c_executed=None if ex is None else ex.entry is not None,
-                       not_measured=missing)
+                       api_c_executed=ran, not_measured=missing)

@@ -7,10 +7,11 @@ in its folder. They are set where the candidate is rejected (build/run.py, `vexd
 run`) or, for a dataset built before them, by `vexds migrate-stores`.
 
     rej_kind   synth_rejected | mut_rejected | obf_rejected | obf_refused
-    rej_cause  synth: the first failed check of V (`SYNTH_CHECKS` order), or
-                      comment_strip, unverified, other; fixed_run in a build made
-                      before #186 (the fixed-release run no longer rejects)
-               mut, obf_rejected: the failed roles, e.g. `v_dyn` or `v_stat+v_dyn`
+    rej_cause  synth: the first failed check of V (`SYNTH_CHECKS` order: v_spec, V_dyn's
+                      `<run>:<predicate>`, v_stat), or comment_strip, unverified,
+                      other; fixed_run in a build made before #186
+               mut, obf_rejected: the failed roles, e.g. `v_dyn` or `v_stat+v_dyn`, or
+                      V_dyn's refusal before any run (`chain_incomplete`, `no_row`)
                obf_refused: reversal_failed | not_runnable
     rej_blamed synth only: consumer | poc | seed (the attempt's blame), NULL when unknown;
                the comment strip blames the consumer, a pre-#186 fixed run the seed
@@ -26,7 +27,6 @@ verify run failed twice) is not (`is_infra_error`).
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 SYNTH_REJECTED = "synth_rejected"
@@ -38,16 +38,18 @@ KINDS = (SYNTH_REJECTED, MUT_REJECTED, OBF_REJECTED, OBF_REFUSED)
 KIND_OF_STEP = {"synth": SYNTH_REJECTED, "mutate": MUT_REJECTED, "obfuscate": OBF_REJECTED}
 
 #: V's checks a SYNTH attempt is rejected by, first deciding one first (the order of
-#: `report paper`'s CAUSES). V_dyn's are in the order of SYNTH's own blame (build/run.py
-#: `blame`): the PoC acting itself before the harmless input, and no effect (`fs_region`,
-#: the PoC's) before `library_reach`, so a failed library_reach is named only once the
-#: effect appeared, without the library's code: the consumer's. V_stat is named only
-#: when V_dyn passed: then it decided.
-#: `fixed_no_effect` (the fixed-release run) is not one of them since #186 (Jawed,
-#: 2026-12-17): that run is recorded only, an audit of the admitted PoCs.
-SYNTH_CHECKS = ("v_spec", "poc_client", "benign_handled", "fs_region", "library_reach", "v_stat")
-#: The checks read from V_dyn's probes (V_spec and V_stat are their own fields).
-V_DYN_CHECKS = ("poc_client", "benign_handled", "fs_region", "library_reach")
+#: `report paper`'s CAUSES). V_dyn's are the causes `VDynResult.causes` names: a refusal
+#: before any run (the seed's chain is incomplete), then the predicates of the affected
+#: row of Table 2 as `<run>:<predicate>`, in the row's order (wiki/decisions/2026-12-21-
+#: vdyn-chain-observations.md). V_stat is named only when V_dyn passed: then it decided.
+#: The fixed-release run is not one of them since #186 (Jawed, 2026-12-17): that run is
+#: recorded only, an audit of the admitted PoCs.
+CHAIN_INCOMPLETE = "chain_incomplete"
+NO_ROW = "no_row"
+_AFFECTED = (("x_a", ("Recv", "Exploit", "api_c_in_Exec", "F_c_before_sink")),
+             ("x_h", ("Recv", "Ok", "notEff", "api_c_in_Exec")))
+V_DYN_CHECKS = (CHAIN_INCOMPLETE,) + tuple(f"{run}:{p}" for run, preds in _AFFECTED for p in preds)
+SYNTH_CHECKS = ("v_spec",) + V_DYN_CHECKS + ("v_stat",)
 #: SYNTH causes outside V's checks: the comment strip (P12), a PoC without --benign
 #: (never verified). FIXED_RUN is read only: a parent the fixed run rejected (#34) in a
 #: build made before #186; no build writes it now.
@@ -69,15 +71,19 @@ BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
 #: strip (the consumer's code does not survive it; the PoC is not stripped), and, for a
 #: --reuse-app parent recorded before its blame was kept, its failed check as `blame`
 #: decides it (`report paper`'s CAUSES table). `other` names no one.
-BLAMED_BY_CAUSE = {"v_spec": "consumer", "poc_client": "poc",
-                   "benign_handled": "consumer", "fs_region": "poc", "library_reach": "consumer",
+BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed",
+                   # the attack: not delivered, no effect from P after the sink (or the PoC
+                   # acted itself): the PoC's; api_c or F_c not run during it: the consumer's
+                   "x_a:Recv": "poc", "x_a:Exploit": "poc", "x_a:api_c_in_Exec": "consumer",
+                   "x_a:F_c_before_sink": "consumer",
+                   # the harmless input: not delivered or an exploit: the PoC's; P not Ok on
+                   # it, or api_c not run for it: the consumer's
+                   "x_h:Recv": "poc", "x_h:Ok": "consumer", "x_h:notEff": "poc",
+                   "x_h:api_c_in_Exec": "consumer",
                    "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
                    COMMENT_STRIP: "consumer"}
 
 FILE = "rejection.json"
-#: A probe in V_dyn's detail line: `name=False(role)`. A pre-#77 role (`required`,
-#: `attribution`, ...) is read as its new name (`LEGACY_ROLES`, as `report rejections` does).
-_PROBE = re.compile(r"(\w+)=(False|\?)\((\w+)\)")
 
 
 def record(kind: str, cause: str, blamed: str | None = None, reused: bool = False) -> dict:
@@ -107,24 +113,32 @@ def is_infra_error(stored: dict) -> bool:
 
 def synth_cause(verdict: dict | None, error: str | None = None) -> str:
     """The cause of a rejected SYNTH attempt from its stored verdict (`db.verdict_summary`):
-    the first check of `SYNTH_CHECKS` that failed; `unverified` with no verdict."""
+    the first check of `SYNTH_CHECKS` that failed; `unverified` with no verdict. A verdict
+    stored before V_dyn's chain trace (probe readings) is not read: `dyn.OldVerdict`."""
     if verdict is None:
         return UNVERIFIED if is_unverified(error) else OTHER
-    if verdict.get("v_spec_ok") is False:
+    if verdict.get("v_spec_ok") is False and not _v_dyn(verdict).get("refused"):
         return "v_spec"
-    ev = verdict.get("evidence") or {}
-    if isinstance(ev, str):
-        ev = json.loads(ev)
-    from vexds.verify.probes.base import LEGACY_ROLES      # here: vexds.verify imports the store
-    failed = {m.group(1) for m in _PROBE.finditer((ev.get("v_dyn") or {}).get("detail", ""))
-              if m.group(2) == "False"
-              and LEGACY_ROLES.get(m.group(3), m.group(3)).startswith("decides_")}
+    failed = set(_v_dyn(verdict).get("causes") or ())
     for check in V_DYN_CHECKS:
         if check in failed:
             return check
     if verdict.get("v_stat_ok") is False and verdict.get("v_dyn_ok"):
         return "v_stat"
     return OTHER
+
+
+def _v_dyn(verdict: dict) -> dict:
+    """V_dyn's stored record in a verdict's evidence; raises OldVerdict for one stored
+    before the chain trace."""
+    from vexds.verify.dyn import OldVerdict, is_old_v_dyn   # here: vexds.verify imports the store
+    ev = verdict.get("evidence") or {}
+    if isinstance(ev, str):
+        ev = json.loads(ev)
+    v_dyn = ev.get("v_dyn") or {}
+    if is_old_v_dyn(v_dyn):
+        raise OldVerdict("a stored verdict")
+    return v_dyn
 
 
 def failed_roles(v_spec_ok, v_stat_ok, v_dyn_ok, v_stat_required: bool = True) -> str:
@@ -136,7 +150,11 @@ def failed_roles(v_spec_ok, v_stat_ok, v_dyn_ok, v_stat_required: bool = True) -
 
 
 def roles_of(breakdown) -> str:
-    """`failed_roles` of a VerdictBreakdown."""
+    """`failed_roles` of a VerdictBreakdown; a sample V_dyn refused before any run (its
+    chain incomplete, its class with no row) has V_dyn's cause instead (nothing ran)."""
+    refused = getattr(breakdown.v_dyn, "refused", None)
+    if refused:
+        return refused
     return failed_roles(breakdown.v_spec.ok, breakdown.v_stat.ok, breakdown.v_dyn.ok,
                         getattr(breakdown, "v_stat_required", True))
 

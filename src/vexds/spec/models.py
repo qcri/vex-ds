@@ -398,19 +398,18 @@ class SynthSpec(BaseModel):
 
 
 class VDynSpec(BaseModel):
-    # Where V_dyn checks the location was reached. Defaults: the generated app's
-    # handler (P5 of the alignment review); seeds that point into the library
-    # (pyyaml: `load` in `yaml/__init__.py`) keep setting them.
-    location_filename_substring: str = "app.py"
-    location_function_name: str = "do_POST"
+    # What V_dyn traces is the seed's chain (`cve.location`: fq_call, vulnerable_functions,
+    # harmful_calls; verify/chain/seedchain.py). Keys older seed files still carry
+    # (`location_filename_substring`, `location_function_name`, `library_reach_file`,
+    # `side_effect_path`, `canary_port`) are ignored.
     timeout_seconds: int = 10
     # How long V_dyn waits for an http app to bind its port (the wait ends at once if
     # the app exits). 8 s fits every generated seed; a staged real app that imports
-    # torch/transformers/gradio under coverage sets more (#104 review). The container
+    # torch/transformers/gradio sets more (#104 review). The container
     # envelopes grow by the excess, per launch (gate.start_wait_extra_s).
     start_timeout_seconds: float = 8.0
-    # Which KIND of effect the exploit has. Where it is looked for is the probe
-    # catalogue's (resources/probes.yaml), the same for every seed (P5 of the
+    # Which KIND of effect the exploit has. Where it is looked for is V_dyn's effect
+    # channel's (verify/chain/effects.py), the same for every seed (P5 of the
     # alignment review): the seed names no path and no port.
     #   "filesystem"  (default): a new file in the watched directory (`fs_region`).
     #   "ssrf_canary": an outbound request to an internal-only service (CWE-918),
@@ -419,27 +418,13 @@ class VDynSpec(BaseModel):
     #                 isolated netns is what makes it a sound internal-only
     #                 witness (nothing else can reach it).
     #   "file_read":  the app reads a file it should not (a path traversal or a URI
-    #                 scheme that reads, #98). V_dyn creates the catalogue's file
-    #                 before launch; the app's audit hook records an `open` of it
-    #                 made from inside the seed library (`file_read_canary`).
-    # The old per-seed `side_effect_path` and `canary_port` keys are ignored when
-    # a seed file still carries them.
+    #                 scheme that reads, #98). V_dyn creates the file before launch;
+    #                 the tracer's audit hook records an `open` of it made from
+    #                 inside the seed library (`file_read_canary`).
     witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
-    # Where the CVE'd package's OWN vulnerable code is, so V_dyn can tell whether
-    # the run executed it (vs. the app re-implementing the sink locally): the
-    # `library_reach` probe. That probe is decisive for the affected direction of
-    # every seed except those the probe catalogue lists under
-    # `exceptions: library_reach:` (resources/probes.yaml), which keep it recorded
-    # only. The probe menu decides, not the seed (Jawed, 2026-10-14).
-    #   library_reach_file:     path substring identifying the package source
-    #                           (e.g. "docling_core", "yaml/__init__.py").
-    #   library_reach_function: the real in-library vulnerable function name
-    #                           inside that file (e.g. "load_from_yaml").
-    # A seed may load without them (a harvester draft must load), but
-    # `vexds build` refuses a seed that needs them and names neither
-    # (`registry.library_reach_missing`): every affected run would read "not
-    # reached" and be rejected.
-    library_reach_file: str | None = None
+    # The real in-library function the sink leads to (e.g. "load_from_yaml"): the PoC
+    # prompt's library context shows its source (build/context.py). V_dyn does not
+    # read it.
     library_reach_function: str | None = None
 
     @model_validator(mode="before")
@@ -452,8 +437,8 @@ class VDynSpec(BaseModel):
             data = {k: v for k, v in data.items() if k != "require_library_reach"}
             if not (info.context or {}).get("stored"):
                 warnings.warn(
-                    "verification.v_dyn.require_library_reach is ignored: the probe "
-                    "catalogue decides (resources/probes.yaml `exceptions:`)",
+                    "verification.v_dyn.require_library_reach is ignored: V_dyn checks the "
+                    "seed's chain (cve.location)",
                     FutureWarning, stacklevel=2)
         return data
 

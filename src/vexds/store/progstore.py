@@ -62,7 +62,7 @@ from vexds.store import rejection
 
 
 # In-container driver. Reuses the *actual* `vexds.verify` oracle (the base image
-# carries the vexds package + libcst/bandit/coverage), so the replay verdict is
+# carries the vexds package + libcst/bandit), so the replay verdict is
 # the same code path as generation-time V -- no reimplementation, no drift. The
 # only stubbed-out piece at generation time was the LLM; here nothing is stubbed.
 RUN_HARNESS = '''\
@@ -106,8 +106,6 @@ def main():
         sandbox, seed, source,
         expect_affected=expect_affected,
         justification=justification,
-        baseline=bool(spec.get("baseline", False)),
-        parent_output=spec.get("parent_output"),
         vcnp=spec.get("vcnp"),
     )
 
@@ -118,20 +116,10 @@ def main():
         "v_stat_ok": bd.v_stat.ok,
         "v_dyn_ok": bd.v_dyn.ok,
         "admitted": bd.admitted,
-        "location_reached": bd.v_dyn.location_reached,
+        # Eff on the attack run, for the replay table's column.
         "side_effect_observed": bd.v_dyn.side_effect_observed,
-        # BUG FIX (2026-09-30): library_file_reached was computed in the
-        # container and then dropped here, so every value the host ever
-        # recorded for it was a constant False -- impossible by the runner's own
-        # logic, which sets the file flag before the function flag. It gates
-        # nothing, but the library_reach probe reports it as evidence, so it has
-        # to be real before anyone reads it.
-        "library_file_reached": bd.v_dyn.library_file_reached,
-        "library_function_reached": bd.v_dyn.library_function_reached,
-        "runnable": bd.v_dyn.runnable,
-        # Per-probe results, so the host can say WHICH property broke rather
-        # than only pass/fail. See vexds/verify/probes/.
-        "probes": [p.to_dict() for p in bd.v_dyn.probes],
+        # V_dyn whole: the row's verdict and every run's observations (dyn.VDynResult).
+        "v_dyn": bd.v_dyn.to_dict(),
         "v_stat_issues": bd.v_stat.issues_for_rule,
         "v_spec_calls_found": bd.v_spec.location_calls_found,
         "v_spec_detail": bd.v_spec.detail,
@@ -140,9 +128,6 @@ def main():
         "v_stat_detail": bd.v_stat.detail,
         # Each engine's verdict (codeql_ok, pysa_ok, engines_agree, ...), #78.
         "v_stat_raw": engine_verdicts(bd.v_stat.raw),
-        "v_dyn_detail": bd.v_dyn.detail,
-        # What the app reported (stderr, answer), for SYNTH's retry feedback (#80).
-        "app_output": bd.v_dyn.app_output,
     }))
 
 
@@ -175,14 +160,12 @@ def _direct_dockerfile(base_image: str, uninstall: str | None = None, *, deps: s
     alone, as at build time. A sample built before the lock keeps the old install."""
     if lock is None:
         install = ("COPY requirements.txt .\n"
-                   # coverage for the app's interpreter: the coverage runner runs there,
-                   # apart from the pipeline's venv (docker/harness.Dockerfile).
-                   f"RUN {pip_cache(deps)} pip install -r requirements.txt 'coverage>=7.4'\n")
+                   f"RUN {pip_cache(deps)} pip install -r requirements.txt\n")
         chown = f"RUN chown -R {REPLAY_USER} /app\n"
     else:
         install = (f"COPY {REPLAY_LOCK_CONTEXT_DIR}/{LOCK_FILE} /tmp/{LOCK_FILE}\n"
                    f"RUN {pip_cache(lock)} pip install --disable-pip-version-check --no-deps "
-                   f"-r /tmp/{LOCK_FILE} 'coverage>=7.4' && rm /tmp/{LOCK_FILE}\n")
+                   f"-r /tmp/{LOCK_FILE} && rm /tmp/{LOCK_FILE}\n")
         chown = f"RUN rm -rf /app/{REPLAY_LOCK_CONTEXT_DIR} && chown -R {REPLAY_USER} /app\n"
     return (
         f"FROM {base_image}\n"
@@ -227,7 +210,7 @@ def _transitive_dockerfile(
     lines += [
         "COPY requirements.lock .",
         f"RUN {cache} pip install --disable-pip-version-check --no-deps "
-        "-r requirements.lock 'coverage>=7.4'",
+        "-r requirements.lock",
     ]
     if library_pin:
         lines.append(
@@ -275,8 +258,6 @@ def build_harness_spec(
     *,
     expect_affected: bool,
     justification: VexJustification | None,
-    baseline: bool = False,
-    parent_output: str | None = None,
     vcnp: dict | None = None,
 ) -> dict:
     """The replay contract for a program derived from `seed`.
@@ -312,11 +293,6 @@ def build_harness_spec(
         "app_closure": closure,
         "expect_affected": expect_affected,
         "justification": justification.value if justification else None,
-        # Also take the benign run in the container (admitting a parent or a
-        # mutant; a replay re-checks a stored label and leaves it off), and the
-        # parent's answer a mutant's is compared with.
-        "baseline": baseline,
-        "parent_output": parent_output,
         # A VCNP mutant's record (verify.vcnp.VCNP_KEYS): where the dummies are
         # in the installed library. Only present for VCNP.
         **({"vcnp": vcnp} if vcnp else {}),
@@ -493,10 +469,7 @@ def materialize(
     for rel, content in (extra_file_overrides or {}).items():
         dst = code / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(content, bytes):           # a VCCA mutant's shipped benign file (D6)
-            dst.write_bytes(content)
-        else:
-            dst.write_text(content)
+        dst.write_text(content)
     return program_dir
 
 

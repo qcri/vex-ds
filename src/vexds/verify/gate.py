@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from vexds.spec.models import Seed, VSpecSpec, VexJustification, is_provided_app, is_transitive
 from vexds.sandbox import Sandbox
 
-from vexds.verify.dyn import VDynResult, v_dyn_baselined
-from vexds.verify.probes import ProbeResult
+from vexds.verify.chain import rows as R
+from vexds.verify.dyn import VDynResult, refusal, refused_result, v_dyn
 from vexds.verify.spec import (VSpecResult, _purl_project, cnp_call_only, cnp_import_module,
                                resolve_wrapper_file, staged_app_files, v_spec, v_spec_files,
                                v_spec_mutant_files, v_spec_through_m, wrapper_package)
@@ -93,8 +93,6 @@ def _verify_docker(
     *,
     expect_affected: bool,
     justification: VexJustification | None,
-    baseline: bool = False,
-    parent_output: str | None = None,
     vcnp: dict | None = None,
 ) -> VerdictBreakdown:
     """Docker backend: stage the candidate and run the *whole* oracle inside a
@@ -120,8 +118,6 @@ def _verify_docker(
         seed,
         expect_affected=expect_affected,
         justification=None if expect_affected else justification,
-        baseline=baseline,
-        parent_output=parent_output,
         vcnp=vcnp,
     )
     (wd / "harness.json").write_text(json.dumps(harness, indent=2))
@@ -136,12 +132,12 @@ def _verify_docker(
     v = dockersandbox.run_verify_container(
         sandbox.docker_image or "",
         wd,
-        # The baseline is a second launch of the app inside the same container; each
-        # launch may wait longer than the default for its port (#104 review).
+        # V_dyn launches the app twice in the container (x_a, x_h); each launch may wait
+        # longer than the default for its port (#104 review).
         run_timeout_s=(seed.verification.v_dyn.timeout_seconds
                        + (900 if is_reach else 60)
-                       + (seed.verification.v_dyn.timeout_seconds + 30 if baseline else 0)
-                       + start_wait_extra_s(seed) * (2 if baseline else 1)),
+                       + seed.verification.v_dyn.timeout_seconds + 30
+                       + start_wait_extra_s(seed) * 2),
         **dockersandbox.isolation_limits(seed.verification.v_stat.engine),
     )
 
@@ -153,11 +149,7 @@ def _verify_docker(
         fail = VerdictBreakdown(
             v_spec=VSpecResult(ok=False, location_calls_found=0, detail=detail),
             v_stat=VStatResult(ok=False, rule=rule, issues_for_rule=0, raw={}, detail=detail),
-            v_dyn=VDynResult(
-                ok=False, location_reached=False, side_effect_observed=False,
-                runnable=False, server_exit_code=v.get("exit_code"),
-                duration_s=0.0, detail=detail,
-            ),
+            v_dyn=VDynResult(ok=False, detail=detail),
             v_stat_required=(seed.verification.v_stat.mode == "hard"),
             infra_error=None if _is_oom_kill(v) else detail[:200],
         )
@@ -180,11 +172,9 @@ def breakdown_from_container(
     """Rebuild a VerdictBreakdown from run_harness.py's one JSON line.
 
     THE receiving half of the container hop; `store/progstore.RUN_HARNESS` is
-    the sending half. Anything the two disagree about is silently lost, which
-    is exactly how `library_file_reached` came to be a constant False on the
-    only backend there is: the runner computed it, the sender never wrote it,
-    and this reader never asked. Extracted from `_verify_docker` so the hop can
-    be tested without Docker -- see tests/unit/test_vdyn_probes.py.
+    the sending half. V_dyn crosses it whole (`VDynResult.to_dict`): the row's
+    verdict and every run's observations. Extracted from `_verify_docker` so the
+    hop can be tested without Docker (tests/unit/test_vdyn_hop.py).
     """
     return VerdictBreakdown(
         v_spec=VSpecResult(
@@ -200,27 +190,34 @@ def breakdown_from_container(
             raw=dict(v.get("v_stat_raw") or {}),
             detail=v.get("v_stat_detail", ""),
         ),
-        v_dyn=VDynResult(
-            ok=bool(v.get("v_dyn_ok")),
-            location_reached=bool(v.get("location_reached")),
-            side_effect_observed=bool(v.get("side_effect_observed")),
-            runnable=bool(v.get("runnable")),
-            server_exit_code=v.get("exit_code"),
-            duration_s=float(v.get("duration_s", 0.0) or 0.0),
-            detail=v.get("v_dyn_detail", ""),
-            # Needed by the transitive admission profile; container emits it.
-            library_function_reached=bool(v.get("library_function_reached")),
-            # Was silently dropped here (and not serialised the other side), so
-            # every recorded value on the Docker path -- the only backend -- was
-            # a constant False. Measurement-only, but the library_reach probe
-            # reports it, so it has to survive the hop.
-            library_file_reached=bool(v.get("library_file_reached")),
-            probes=[ProbeResult.from_dict(p) for p in (v.get("probes") or [])],
-            # SYNTH's retry feedback reads it (#80); a harness from before it has none.
-            app_output=dict(v.get("app_output") or {}),
-        ),
+        v_dyn=VDynResult.from_dict(v.get("v_dyn") or {}),
         v_stat_required=v_stat_required,
     )
+
+
+def class_of(expect_affected: bool, justification: VexJustification | str | None) -> str:
+    """The Table 2 class a verify checks: `affected`, or the class of a not_affected
+    label's justification (`CNP`, `VCNP`, `VCNIEP`, `VCCA`); a justification with no row
+    (IMAE) stays its own name, which V_dyn refuses (`no_row`). An OBF variant carries its
+    parent's label, so it takes its parent's row."""
+    if expect_affected:
+        return R.AFFECTED
+    j = getattr(justification, "value", justification)
+    return R.CLASS_OF_JUSTIFICATION.get(j, str(j))
+
+
+def refused_breakdown(seed: Seed, cause: str, why: str, cls: str) -> VerdictBreakdown:
+    """The verdict of a sample refused before any run (`dyn.refusal`): nothing ran, no
+    oracle judged it, and V_dyn names the cause."""
+    detail = f"not run: refused before any run ({cause})"
+    return VerdictBreakdown(
+        v_spec=VSpecResult(ok=False, location_calls_found=0, detail=detail),
+        v_stat=VStatResult(ok=False, rule=rule_label(seed.verification.v_stat.engine,
+                                                     seed.verification.v_stat.bandit_rule,
+                                                     seed.cve.location.fq_call),
+                           issues_for_rule=0, raw={}, detail=detail),
+        v_dyn=refused_result(cause, why, cls),
+        v_stat_required=(seed.verification.v_stat.mode == "hard"))
 
 
 def verify(
@@ -230,17 +227,14 @@ def verify(
     *,
     expect_affected: bool,
     justification: VexJustification | None = None,
-    baseline: bool = False,
-    parent_output: str | None = None,
     vcnp: dict | None = None,
 ) -> VerdictBreakdown:
     """Run V_spec, V_stat, V_dyn and return the conjunction.
 
-    `baseline=True` adds the benign run (V_dyn fires the PoC once more with
-    `--benign`; probes `benign_no_effect`, `benign_handled`, `benign_answer`):
-    for an affected parent being admitted, and for a not_affected mutant, with
-    `parent_output` = the parent's answer to the same benign input. Leave it off
-    for obfuscations, which preserve a parent that was already checked.
+    V_dyn runs the PoC twice (the attack x_a, and `poc.py --benign`, the harmless input
+    x_h) and checks the row of Table 2 of the label's class (`class_of`). A seed whose
+    chain is incomplete, or a label whose class has no row (IMAE), is refused before any
+    run (`refused_breakdown`).
 
     `justification` parameterizes V_spec (and V_stat's expected polarity)
     when the proposed label is not_affected; it is ignored when
@@ -248,13 +242,17 @@ def verify(
 
     `vcnp` is a VCNP mutant's record (`verify.vcnp.VCNP_KEYS`: the dummies in the
     installed library). V_spec then checks the library first, then the app
-    (`verify.vcnp.check_installed`), and V_dyn's runner finds the feature-off
-    raises in the library functions it names.
+    (`verify.vcnp.check_installed`), and the tracer finds the feature-off raises
+    (sites of t) in the library files it names.
 
     On the docker backend the three oracles run *inside* a per-CVE container
     (see `_verify_docker`); on the default host backend they run in-process /
     as host subprocesses, exactly as before.
     """
+    cls = class_of(expect_affected, justification)
+    refused = refusal(seed, cls)
+    if refused is not None:
+        return refused_breakdown(seed, *refused, cls)
     if is_transitive(seed) and not seed.cve.location.reach_via:
         # Cathrine's rule on #37: the build names the wrapper first (`build.run.run_seed`).
         raise ValueError(f"{seed.seed_id}: a transitive seed is verified only once its wrapper "
@@ -262,8 +260,7 @@ def verify(
     if getattr(sandbox, "backend", "host") == "docker":
         return _verify_docker(
             sandbox, seed, source,
-            expect_affected=expect_affected, justification=justification,
-            baseline=baseline, parent_output=parent_output, vcnp=vcnp,
+            expect_affected=expect_affected, justification=justification, vcnp=vcnp,
         )
     src_path = sandbox.workdir / "app.py"
     src_path.write_text(source)
@@ -384,11 +381,8 @@ def verify(
         site_packages=_sandbox_site_packages(sandbox) if stat_venv else None,
         python=sandbox.python if stat_venv else None,
     )
-    dyn_res = v_dyn_baselined(
-        sandbox, seed, expect_reached=expect_affected, baseline=baseline,
-        parent_output=parent_output,
-        justification=justification.value if justification and not expect_affected else None,
-        feature_off_defs=(list(vcnp["dummies"]) if vcnp_check else None))
+    dyn_res = v_dyn(sandbox, seed, cls=cls,
+                    stubs=[d["file"] for d in vcnp["dummies"]] if vcnp_check else ())
     return VerdictBreakdown(
         v_spec=spec_res, v_stat=stat_res, v_dyn=dyn_res,
         v_stat_required=(seed.verification.v_stat.mode == "hard"),
@@ -400,9 +394,9 @@ def verify(
 # --------------------------------------------------------------------------
 
 #: In-container driver for the fixed run: V_dyn only (V_spec and V_stat read the
-#: code, which does not change with the library version), with the fixed run's
-#: probe as a follow-up, then the harmless input (`poc.py --benign`, V_dyn's own
-#: benign run) for its `benign_handled` reading; printed as one JSON line.
+#: code, which does not change with the library version), the attack and then the harmless
+#: input, on the image with the library at its fixed version; both run records printed as
+#: one JSON line.
 FIXED_DRIVER_FILE = "run_fixed.py"
 FIXED_DRIVER = '''\
 """Auto-generated in-container driver for the fixed run. Do not edit by hand."""
@@ -411,17 +405,18 @@ from pathlib import Path
 
 from vexds.sandbox import Sandbox
 from vexds.spec.models import Seed
-from vexds.verify.dyn import _benign_run, v_dyn
-from vexds.verify.probes import FIXED_PROBE, HANDLED_PROBE, fixed_probes_for
+from vexds.verify.chain.record import RUN_ATTACK
+from vexds.verify.chain.seedchain import seed_chain
+from vexds.verify.dyn import harmless_run, run_program, site_files
 
 seed = Seed.model_validate_json(Path("seed.json").read_text())
 sandbox = Sandbox(library_purl=seed.library.purl, library_version=seed.library.version,
                   venv_dir=Path("/usr/local"), workdir=Path("/app"))
-run = v_dyn(sandbox, seed, expect_reached=True, followup=fixed_probes_for())
-readings, _ = _benign_run(sandbox, seed, expect_affected=True, parent_output=None)
-handled = next((r for r in readings if r.name == HANDLED_PROBE), None)
-print(json.dumps({"fixed": run.probe(FIXED_PROBE).to_dict(), "detail": run.detail[:400],
-                  "harmless": handled.to_dict() if handled is not None else None}))
+chain = seed_chain(seed)
+sites = site_files(sandbox.workdir)
+xa, _ = run_program(sandbox, seed, chain, run=RUN_ATTACK, image="fix", sites=sites)
+xh, _ = harmless_run(sandbox, seed, chain, image="fix", sites=sites)
+print(json.dumps({"x_a": xa.to_dict(), "x_h": xh.to_dict()}))
 '''
 
 
@@ -438,21 +433,24 @@ def _fixed_seed(seed: Seed, fixed: str) -> Seed:
     return seed.model_copy(update=update)
 
 
-#: Why a fixed run gave no reading: the start of its probe's evidence.reason, and the
-#: kind the build summary and `vexds report paper` count it under.
+#: Why a fixed run gave no reading: the start of its reading's reason, and the kind the
+#: build summary and `vexds report paper` count it under.
 NO_FIXED_VERSION = "no fixed version"
 FIXED_NOT_DOCKER = "the fixed run needs the docker backend"
 FIXED_IMAGE_FAILED = "the fixed image did not build"
 FIXED_NO_READING = "the fixed run gave no reading"
 FIXED_APP_FAILS = "the app fails on the fixed version (harmless input)"
+FIXED_NOT_RECEIVED = "the app did not run"
 UNAVAILABLE_KINDS = (
     (NO_FIXED_VERSION, "no fixed version"),
     (FIXED_APP_FAILS, "app fails on the fixed version"),
     (FIXED_IMAGE_FAILED, "image did not build"),
     (FIXED_NO_READING, "no reading"),
-    ("the app did not run", "no reading"),        # NoEffectProbe, unmeasured in the fixed container
+    (FIXED_NOT_RECEIVED, "no reading"),
     (FIXED_NOT_DOCKER, "not docker"),
 )
+#: The states of a fixed run's reading.
+FIXED_CLEAN, FIXED_FIRES, FIXED_UNAVAILABLE = "clean", "fires", "unavailable"
 
 
 def unavailable_kind(reason: str | None) -> str:
@@ -465,36 +463,38 @@ def unavailable_kind(reason: str | None) -> str:
     return "unknown"
 
 
-def with_harmless(reading: ProbeResult, harmless: ProbeResult | dict | None) -> ProbeResult:
-    """The fixed run's reading, judged with the harmless input's `benign_handled` on the
-    fixed version (Jawed, 2026-12-10). The PoC run's own `app_ran` only says the process
-    started: with linuxfabrik-lib at 5.0.0 the handler raised TypeError, the PoC saw a
-    dropped connection, and "no effect" read as a pass.
+def fixed_reading(xa, xh, chain, fixed_version: str) -> dict:
+    """The fixed run's reading from its two run records on Lib@fix (recorded only, #186):
+    `{state, reason, fixed_version, eff, harmless_ok}`.
 
-    - harmless input handled: the reading as it is (effect or no effect, even if the
-      PoC's own request raised: a fix may block the attack by raising);
-    - harmless input measured and NOT handled: unavailable, FIXED_APP_FAILS, never a
-      "no effect";
-    - no harmless reading (unmeasured, a PoC without --benign, an older container):
-      the reading as it is, with the harmless check recorded as not measured.
-
-    The harmless reading goes into `evidence["harmless"]` either way.
+    - the harmless input not Ok there (measured): unavailable, FIXED_APP_FAILS (Jawed,
+      2026-12-10: with linuxfabrik-lib at 5.0.0 the handler raised, and "no effect" read as
+      a pass);
+    - the attack not received, or its Eff not measured: unavailable;
+    - else `fires` when Eff holds on the attack, `clean` when it does not.
     """
-    if isinstance(harmless, dict):
-        harmless = ProbeResult.from_dict(harmless)
-    if harmless is None:
-        rec = {"measured": False, "reason": "no harmless reading"}
-    else:
-        ev = harmless.evidence or {}
-        rec = {"measured": harmless.measured, "triggered": harmless.triggered,
-               **{k: ev[k] for k in ("errors", "statuses", "exit_code", "reason") if k in ev}}
-    reading.evidence["harmless"] = rec
-    if harmless is not None and harmless.measured and not harmless.triggered:
-        return ProbeResult(reading.name, reading.family, False, reading.role, measured=False,
-                           evidence={**reading.evidence, "reason": FIXED_APP_FAILS,
-                                     "poc_reading": {"measured": reading.measured,
-                                                     "triggered": reading.triggered}})
-    return reading
+    from vexds.verify.chain import observe as O
+
+    def read(fn):
+        try:
+            return fn()
+        except O.NotMeasured:
+            return None
+
+    harmless_ok = read(lambda: O.ok(xh)[0])
+    recv = read(lambda: O.recv(xa))
+    effects = read(lambda: O.eff(xa))
+    out = {"fixed_version": fixed_version, "eff": None if effects is None else bool(effects),
+           "harmless_ok": harmless_ok}
+    if harmless_ok is False:
+        return {**out, "state": FIXED_UNAVAILABLE, "reason": FIXED_APP_FAILS}
+    if not recv:
+        return {**out, "state": FIXED_UNAVAILABLE,
+                "reason": FIXED_NOT_RECEIVED + " for the attack" + ("" if recv is False else
+                                                                     " (not measured)")}
+    if effects is None:
+        return {**out, "state": FIXED_UNAVAILABLE, "reason": FIXED_NO_READING + ": no effect reading"}
+    return {**out, "state": FIXED_FIRES if effects else FIXED_CLEAN, "reason": None}
 
 
 def fixed_run_summary(parents: list[tuple[str, str | None, str | None]]) -> dict:
@@ -521,31 +521,29 @@ def fixed_run_summary(parents: list[tuple[str, str | None, str | None]]) -> dict
                       for sid in sorted(seeds)}}
 
 
-def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
+def fixed_run(sandbox: Sandbox, seed: Seed) -> dict:
     """Fire the parent's PoC at the same app with the library at
     `seed.library.fixed_version` (or, when the fix never reached PyPI, at
-    `library.fixed_commit`), in a second container, and read `fixed_no_effect`.
-    The evidence's `fixed_version` is what was installed: the release, or
+    `library.fixed_commit`), in a second container, then its harmless input, and read
+    the effect (`fixed_reading`). `fixed_version` is what was installed: the release, or
     `git+<repo>@<hash>`.
 
     Off by default in builds (`vexds build --fixed-run`, `vexds run --fixed-run`) and
-    recorded only (`record_fixed_reading`, #186). Unmeasured (recorded as unavailable)
-    when there is no fixed version, the sandbox is not Docker, the fixed image does not build, the
-    container gives no reading, or the app fails the harmless input on the fixed
-    version (`with_harmless`; the container runs `poc.py --benign` after the PoC).
-    The run uses a copy of the workdir, so the parent's own captures are untouched.
+    recorded only (`record_fixed_reading`, #186). Unavailable when there is no fixed
+    version, the sandbox is not Docker, the fixed image does not build, the container
+    gives no reading, or the app fails the harmless input on the fixed version. The run
+    uses a copy of the workdir, so the parent's own captures are untouched.
     """
     import shutil
     import tempfile
     from pathlib import Path
 
     from vexds.sandbox import docker as dockersandbox
-    from vexds.verify.probes import fixed_probes_for
+    from vexds.verify.chain.record import RunRecord
+    from vexds.verify.chain.seedchain import seed_chain
 
-    probe = fixed_probes_for()[0]
-
-    def unavailable(reason: str, **evidence) -> ProbeResult:
-        return probe.result(False, measured=False, reason=reason, **evidence)
+    def unavailable(reason: str, **evidence) -> dict:
+        return {"state": FIXED_UNAVAILABLE, "reason": reason, **evidence}
 
     fixed = seed.library.fixed_install
     if not fixed:
@@ -562,8 +560,7 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
                 seed.library.purl, fixed, extra_reqs=seed.library.extra_reqs,
                 python_version=seed.library.python_version)
     except Exception as exc:  # noqa: BLE001 - a failed build is "unavailable", not a crash
-        return unavailable(f"{FIXED_IMAGE_FAILED}: {type(exc).__name__}",
-                           fixed_version=fixed)
+        return unavailable(f"{FIXED_IMAGE_FAILED}: {type(exc).__name__}", fixed_version=fixed)
 
     wd = Path(tempfile.mkdtemp(prefix="vexds-fixed-"))
     try:
@@ -576,23 +573,21 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
             run_timeout_s=2 * (seed.verification.v_dyn.timeout_seconds + start_wait_extra_s(seed)) + 60)
     finally:
         shutil.rmtree(wd, ignore_errors=True)
-    if "fixed" not in out:
+    if "x_a" not in out:
         return unavailable(FIXED_NO_READING, fixed_version=fixed,
                            error=str(out.get("docker_error") or "")[:200],
                            stderr=str(out.get("stderr") or "")[-300:])
-    reading = ProbeResult.from_dict(out["fixed"])
-    reading.evidence["fixed_version"] = fixed
-    return with_harmless(reading, out.get("harmless"))
+    return fixed_reading(RunRecord.from_dict(out["x_a"]), RunRecord.from_dict(out["x_h"]),
+                         seed_chain(seed), fixed)
 
 
-def record_fixed_reading(verdict: VerdictBreakdown, reading: ProbeResult) -> None:
-    """Append the fixed run's reading to a verdict (an admitted parent's, or its
-    obfuscated variant's), recorded only: it never changes the verdict (#186, Jawed
-    2026-12-17; the fixed-release run is an audit of the admitted PoCs, `vexds audit
-    fixed`). An effect on the fixed version is noted in V_dyn's detail."""
-    verdict.v_dyn.probes.append(reading)
-    state = "?" if not reading.measured else reading.triggered
-    verdict.v_dyn.detail += f"; fixed run (recorded): {reading.name}={state}({reading.role})"
-    if reading.measured and not reading.triggered:
+def record_fixed_reading(verdict: VerdictBreakdown, reading: dict) -> None:
+    """Keep the fixed run's reading on a verdict (an admitted parent's, or its obfuscated
+    variant's), recorded only: it never changes the verdict (#186, Jawed 2026-12-17; the
+    fixed-release run is an audit of the admitted PoCs, `vexds audit fixed`). An effect on
+    the fixed version is noted in V_dyn's detail."""
+    verdict.v_dyn.fixed = reading
+    verdict.v_dyn.detail += f"; fixed run (recorded): {reading.get('state')}"
+    if reading.get("state") == FIXED_FIRES:
         verdict.v_dyn.detail += (f"; the effect also appears with the library at "
-                                 f"{reading.evidence.get('fixed_version')}")
+                                 f"{reading.get('fixed_version')}")

@@ -38,7 +38,7 @@ from vexds.store import rejection as rejmod
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
-from vexds.build.run import (_archive_program, _refuse_variant, blame, parent_output,
+from vexds.build.run import (_archive_program, _refuse_variant, blame,
                              parent_sink_calls, patched_sandbox, uninstalled_sandbox,
                              vcnp_installed, verify_twin)
 from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supported_obfuscators
@@ -47,7 +47,7 @@ from vexds.build.prompt import TARGET_APP, TARGET_POC
 from vexds.build.synth import synthesize
 from vexds.verify import verify
 from vexds.verify.gate import fixed_run, record_fixed_reading
-from vexds.verify.probes import library_reach_missing
+from vexds.verify.chain.seedchain import chain_problem
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample
 
 
@@ -81,14 +81,11 @@ def run(seed_path: Path, out_dir: Path, use_db: bool, fixed_run_on: bool, verbos
     _setup_logging(verbose)
     seed = load_seed(seed_path)
     log.info("loaded seed %s", seed.seed_id)
-    # As `vexds build`: library_reach is decisive unless the probe catalogue
-    # excepts the seed, so a seed that does not say where to look is refused here,
-    # before any sandbox or model call (#42 review).
-    missing = library_reach_missing(seed)
-    if missing:
-        raise click.UsageError(
-            f"cannot measure library reach for {seed.seed_id}: set {', '.join(missing)}, "
-            "or list it under `exceptions: library_reach:` in resources/probes.yaml")
+    # As `vexds build`: V_dyn checks the seed's chain, so a seed whose chain is
+    # incomplete is refused here, before any sandbox or model call (chain_incomplete).
+    problem = chain_problem(seed)
+    if problem:
+        raise click.UsageError(f"the chain cannot be checked (chain_incomplete): {problem}")
 
     recorder = None
     if use_db:
@@ -132,7 +129,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None, fixed_run_on: boo
         run_id = recorder.start_run(seed, synth_model=synth.model, synth_backend=synth.backend)
 
     log.info("verifying as `affected`")
-    aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
+    aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True)
     rejected = None
     if aff_verdict.admitted:
         # The fixed run (#34), as in `vexds build`: off by default, recorded only (#186).
@@ -215,7 +212,6 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None, fixed_run_on: boo
         recorder=recorder,
         run_id=run_id,
         parent_program_id=synth_pid,
-        parent_benign=parent_output(aff_verdict),
         parent_name=synth_dir.name,
         fixed_run_on=fixed_run_on,
     )
@@ -230,7 +226,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None, fixed_run_on: boo
                 installed = vcnp_installed(sandbox, seed)
             mut = apply_mutation(synth.app_py, spec, seed,
                                  manifest=progstore.build_manifest(seed, sandbox.workdir),
-                                 sink_calls=parent_sink_calls(aff_verdict), installed=installed)
+                                 sink_calls=parent_sink_calls(aff_verdict, seed.cve.location.fq_call), installed=installed)
         except (ValueError, NotImplementedError) as exc:     # as build/run.py: a refused form is skipped
             log.warning("mutation %s skipped: %s", spec.id, exc)
             continue
@@ -254,10 +250,6 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None, fixed_run_on: boo
             mut.new_source,
             expect_affected=False,
             justification=spec.target_justification,
-            # The benign run decides for not_affected, as in `vexds build`: a mutant
-            # must handle the harmless input (#42 review).
-            baseline=True,
-            parent_output=parent_output(aff_verdict),
             vcnp=mut.vcnp,
         )
         log.info("V_spec: %s", na_verdict.v_spec.detail)
@@ -320,7 +312,6 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None, fixed_run_on: boo
                 recorder=recorder,
                 run_id=run_id,
                 parent_program_id=mut_pid,
-                parent_benign=parent_output(aff_verdict),
                 parent_name=mut_dir.name,
                 vcnp=mut.vcnp,
                 library=library,
@@ -357,7 +348,6 @@ def _emit_obfuscations(
     parent_name: str = "synth",
     vcnp: dict | None = None,
     library=None,
-    parent_benign: str | None = None,
     fixed_run_on: bool = False,
 ) -> None:
     """Produce a held-out obfuscated variant per registered obfuscator,
@@ -371,8 +361,8 @@ def _emit_obfuscations(
     admitted on faith.
 
     As in `vexds build` (2026-11-25-full-runs-and-vstat-rule): each variant gets the
-    harmless run in its source's roles, its benign answer compared with
-    `parent_benign`, and an affected one also the fixed run.
+    harmless run, checked against its source's row of Table 2, and an affected one
+    also the fixed run.
     """
     expect_affected = status == VexStatus.affected
     refuse = dict(seed=seed, parent_name=parent_name, poc_py=poc_py,
@@ -400,8 +390,6 @@ def _emit_obfuscations(
             obf.new_source,
             expect_affected=expect_affected,
             justification=None if expect_affected else justification,
-            baseline=True,
-            parent_output=parent_benign,
             vcnp=vcnp,
         ), obf_id)
         # As in build/run.py `_emit_obfs` (P11): a refused rewrite (ObfuscationRefused

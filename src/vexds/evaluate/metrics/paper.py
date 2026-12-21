@@ -69,7 +69,7 @@ from vexds.store import db as dbmod
 from vexds.store import progstore
 from vexds.store import rejection as rej
 from vexds.verify.gate import fixed_run_summary
-from vexds.verify.probes import FIXED_PROBE
+from vexds.verify.dyn import OldVerdict, is_old_v_dyn
 
 KINDS = ["synthetic-direct", "synthetic-transitive", "realworld-direct", "realworld-transitive"]
 PROFILES = ["sanitizable_input", "unsafe_parser"]
@@ -81,20 +81,22 @@ LABELS = ["affected"] + [k for _, k in FORMS]
 MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": r"$\circ$"}
 
 # Why a SYNTH attempt was rejected (its rej_cause): the first deciding check of V, in
-# this order (rejection.SYNTH_CHECKS, SYNTH's own blame order), then the checks outside V.
-# A failed library_reach is named only once the effect appeared (fs_region first): the
-# consumer made it without the library's code. With no effect, the PoC is at fault.
-# (cause, blamed on, text for the table)
+# this order (rejection.SYNTH_CHECKS): V_spec, V_dyn's refusal or the affected row of Table
+# 2 (`<run>:<predicate>`, wiki/decisions/2026-12-21-vdyn-chain-observations.md), V_stat,
+# then the checks outside V. (cause, blamed on, text for the table)
 CAUSES = [
     ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
-    ("poc_client", "PoC", "PoC causes the effect itself, not through the consumer"),
-    ("benign_handled", "consumer", "consumer fails on a harmless input"),
-    ("fs_region", "PoC", "no effect observed"),
-    ("library_reach", "consumer", r"effect appears without the code of $L$"),
+    (rej.CHAIN_INCOMPLETE, "seed", "the seed's chain cannot be checked"),
+    ("x_a:Recv", "PoC", "the attack does not reach the consumer"),
+    ("x_a:Exploit", "PoC", r"no effect from the consumer after the sink (or the PoC causes it)"),
+    ("x_a:api_c_in_Exec", "consumer", r"the attack does not call $api_c$"),
+    ("x_a:F_c_before_sink", "consumer", r"the root cause $F_c$ does not run before the sink"),
+    ("x_h:Recv", "PoC", "the harmless input does not reach the consumer"),
+    ("x_h:Ok", "consumer", "consumer fails on a harmless input"),
+    ("x_h:notEff", "PoC", "the harmless input causes the effect"),
+    ("x_h:api_c_in_Exec", "consumer", r"the harmless input does not call $api_c$"),
     ("v_stat", "consumer", r"$V_{\text{stat}}$ finds no path to the sink"),
     (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
-    # A build made before #186 only: the fixed-release run no longer rejects.
-    (rej.FIXED_RUN, "-", "rejected by the fixed-release run (build before \\#186)"),
     (rej.COMMENT_STRIP, "-", "comment strip changes the app"),
     (rej.OTHER, "-", "other"),
 ]
@@ -278,24 +280,15 @@ def _in_d_rej(attempt: dict) -> bool:
                                             or rej.is_unverified(attempt["error"]))
 
 
-def _fixed_probe(sample: dict) -> dict | None:
-    """The fixed run's probe stored in a sample's verdict evidence, else None."""
-    for run in ((sample.get("evidence") or {}).get("v_dyn_runs") or []):
-        for p in run.get("probes") or []:
-            if p.get("name") == FIXED_PROBE:
-                return p
-    return None
-
-
 def fixed_run_facts(m: dict, parent: dict | None) -> tuple[str | None, str | None, str | None]:
-    """(state, reason when unavailable, what the fixed image installed) of a seed's fixed run.
-    The state and reason from metrics.json; a build made before the reason was kept there
-    (2026-12-10) has it only in the affected parent's stored probe."""
-    probe = _fixed_probe(parent) if parent else None
-    ev = (probe or {}).get("evidence") or {}
+    """(state, reason when unavailable, what the fixed image installed) of a seed's fixed
+    run, from metrics.json. `parent`: the affected parent's sample.json, read only to refuse
+    one stored before V_dyn's chain trace (rebuild it)."""
+    for vd in ((parent or {}).get("evidence") or {}).get("v_dyn_runs") or []:
+        if is_old_v_dyn(vd):
+            raise OldVerdict(str((parent or {}).get("sample_id") or "sample.json"))
     state = m.get("fixed_run")
-    reason = m.get("fixed_run_reason") or (ev.get("reason") if state == "unavailable" else None)
-    return state, reason, m.get("fixed_run_installed") or ev.get("fixed_version")
+    return state, m.get("fixed_run_reason") if state == "unavailable" else None, m.get("fixed_run_installed")
 
 
 def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Path] | None = None) -> dict:

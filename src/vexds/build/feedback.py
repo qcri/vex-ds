@@ -8,7 +8,7 @@ its traceback, and no attempt saw it.
 The feedback is built from verdict FIELDS into fixed sentences, plus what the app
 itself printed. It never copies the verdict's `detail` (it holds probe names) and
 never says how a check works (decision 8 of wiki/decisions/2026-09-30-synth-
-targets.md): no probe, role or family name, no nonce, no workdir. `scrub` is the
+targets.md): no predicate or run name, no workdir. `scrub` is the
 last guard over the app's own text. Decision: wiki/decisions/2026-10-28-synth-
 retry-feedback.md.
 """
@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 
 from vexds.build.prompt import TARGET_APP
+from vexds.verify.chain.record import RUN_ATTACK, RUN_HARMLESS
+from vexds.verify.chain.rows import NOT_EFF, OK, RECV
 
 #: How many rejected attempts a prompt carries, the most recent ones (#80, Jawed).
 KEEP = 3
@@ -72,18 +74,17 @@ POC_NO_BENIGN = ("Your script does not handle `--benign`. With `--benign`, it mu
 
 
 def _forbidden() -> list[str]:
-    """Names that would tell the model how the checks work: every probe in the
-    catalogue and the `decides_*` roles. Plain words (the families, the legacy
-    roles "required", "recorded") are not scrubbed: they carry no check on their
-    own, and "missing 1 required positional argument" must stay readable."""
-    from vexds.verify.probes.registry import load_catalogue
-    words = set((load_catalogue().get("probes") or {}).keys())
-    words |= {"decides_both", "decides_affected", "decides_not_affected"}
+    """Names that would tell the model how the checks work: the predicates of Table 2's
+    rows (`rows.PREDICATES`, `Exploit`, `Blocked_t`, `api_c_in_Exec`, ...), the effect
+    channels and the runs' names. `Ok` is left out: the plain word must stay readable."""
+    from vexds.verify.chain import effects, rows
+    words = {n for n in rows.PREDICATES if n != rows.OK}
+    words |= {effects.FS_REGION, effects.SSRF_CANARY, effects.FILE_READ_CANARY, "x_a", "x_h"}
     return sorted(words, key=len, reverse=True)
 
 
 def scrub(text: str) -> str:
-    """The app's own text, made safe to show: probe/role/family names removed,
+    """The app's own text, made safe to show: the checks' names removed,
     capped at TEXT_CAP characters (its end, where a traceback says what failed)."""
     for word in _forbidden():
         text = re.sub(rf"\b{re.escape(word)}\b", "...", text)
@@ -102,32 +103,20 @@ def _reported(out: dict, *keys: str) -> str:
     return "\n".join(parts)
 
 
-def _probe(v, name: str):
-    return getattr(v.v_dyn, "probe", lambda n: None)(name)
-
-
-def _failed(reading) -> bool:
-    return reading is not None and reading.measured and not reading.triggered
-
-
-def poc_acted_itself(reading, effect_observed: bool) -> bool:
-    """A failed `poc_client` reading that shows the script acting itself: a recorded
-    violation (a file it put, a process it started). The probe also fails when the only
-    record is the seed library's native code loaded in the script to build its payload
-    and the app then showed no code execution from that library (`allowed_native`, no
-    `app_exec_events`). With no effect either, that run says the payload never worked in
-    the app, not that the script cheated, so it is judged like any run without the effect
-    (featurebyte, #150). With an effect, native code in the script could have written it
-    without an audit event (decision 2026-11-05-poc-native-lib), so it stays the script's.
-    A reading from before `n_violations` was recorded (missing or null) counts as acting
-    itself, as before; so does one whose app showed execution from the library (that run
-    failed for another reason the probe saw, not for a payload that never worked)."""
-    if not _failed(reading):
+def poc_acted_itself(v_dyn) -> bool:
+    """Client(PoC) failed on the attack run because the script acted itself: a recorded
+    action of its own (a file it put, a process it started). Client also fails when the
+    only record is the seed library's native code loaded in the script to build its
+    payload and P then showed no code execution from that library; with no effect either,
+    that run says the payload never worked in P, not that the script cheated, so it is
+    judged like any run without the effect (featurebyte, #150). With an effect, native
+    code in the script could have written it without an audit event (decision
+    2026-11-05-poc-native-lib), so it stays the script's."""
+    attack = v_dyn.run(RUN_ATTACK) or {}
+    if attack.get("client") is not False:
         return False
-    ev = getattr(reading, "evidence", None) or {}
-    n = ev.get("n_violations")
-    return (effect_observed or (1 if n is None else n) > 0
-            or not ev.get("allowed_native") or bool(ev.get("app_exec_events")))
+    acted = any("event" in a for a in attack.get("poc_actions") or ())
+    return acted or bool(attack.get("eff"))
 
 
 def retry_feedback(v, target: str, seed) -> str:
@@ -143,24 +132,24 @@ def retry_feedback(v, target: str, seed) -> str:
             return FLOW_NOT_SEEN.format(fq_call=fq_call)
         if not v.v_dyn.runnable:
             return _join(APP_DID_NOT_RUN, _reported(out, "stderr"))
-        if _failed(_probe(v, "benign_handled")):
+        if v.v_dyn.failed_on(RUN_HARMLESS, OK):
             return _join(APP_FAILED_HARMLESS, _reported(out, "benign_stderr", "benign_answer"))
         if v.v_dyn.side_effect_observed:
             return EFFECT_NOT_FROM_LIBRARY.format(fq_call=fq_call)
         return _join(APP_DID_NOT_RUN, _reported(out, "stderr"))
-    if poc_acted_itself(_probe(v, "poc_client"), bool(v.v_dyn.side_effect_observed)):
+    if poc_acted_itself(v.v_dyn):
         cli = getattr(getattr(getattr(seed, "synth", None), "poc", None), "transport", "http") != "http"
         return _join(POC_CAUSED_EFFECT, _what_the_script_did(out.get("poc_actions"), cli=cli))
-    if _failed(_probe(v, "benign_no_effect")):
+    if v.v_dyn.failed_on(RUN_HARMLESS, NOT_EFF):
         return POC_BENIGN_HAD_EFFECT
-    if _failed(_probe(v, "poc_delivered")):
+    if v.v_dyn.failed_on(RUN_ATTACK, RECV):
         return POC_NOT_DELIVERED
     return _join(EFFECT_DID_NOT_APPEAR, _reported(out, "stderr", "answer"))
 
 
 def _what_the_script_did(actions, *, cli: bool = False) -> str:
-    """The script's own recorded actions (`app_output["poc_actions"]`, workdir and nonce
-    already removed), one fixed sentence each, at most three. Only the target is quoted,
+    """The script's own recorded actions (`app_output["poc_actions"]`, workdir already
+    removed), one fixed sentence each, at most three. Only the target is quoted,
     scrubbed; the event's name never reaches the prompt."""
     seen, lines = set(), []
     for rec in actions or []:

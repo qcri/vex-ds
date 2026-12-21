@@ -164,7 +164,7 @@ def replay_program(
         stdout=stdout,
         stderr=stderr,
         side_effect_observed=verdict.get("side_effect_observed"),
-        coverage_reached=verdict.get("location_reached"),
+        coverage_reached=_api_c_executed(verdict),
         v_spec_ok=verdict.get("v_spec_ok"),
         v_stat_ok=verdict.get("v_stat_ok"),
         v_dyn_ok=verdict.get("v_dyn_ok"),
@@ -178,6 +178,15 @@ def replay_program(
         "duration_s": round(duration, 2),
         **verdict,
     }
+
+
+def _api_c_executed(verdict: dict) -> bool | None:
+    """The `coverage_reached` column: whether api_c ran while P handled the attack (Exec of
+    the attack run, from the harness's V_dyn record); None when not measured."""
+    runs = (verdict.get("v_dyn") or {}).get("runs") or []
+    attack = next((r for r in runs if r.get("run") == "x_a"), None)
+    ex = (attack or {}).get("exec_request")
+    return None if ex is None else ex.get("entry") is not None
 
 
 def _parse_verdict(stdout: str) -> dict:

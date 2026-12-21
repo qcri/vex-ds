@@ -9,7 +9,7 @@ cannot be evaluated (`observe.NotMeasured`), which is never read as "nothing hap
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -69,6 +69,39 @@ class RunRecord:
     chain: list[dict] | None
     effects: list[EffectEvent] | None
     poc_actions: list[dict] | None
+    #: Why the run did not take place (the PoC does not handle `--benign`, ...): then every
+    #: collector gave nothing, and each observation is not measured with this reason.
+    skipped: str | None = None
+
+    def to_dict(self) -> dict:
+        """The record as JSON (it crosses the container hop whole)."""
+        return {"run": self.run, "image": self.image,
+                "driver": None if self.driver is None else asdict(self.driver),
+                "chain": self.chain,
+                "effects": None if self.effects is None else [asdict(e) for e in self.effects],
+                "poc_actions": self.poc_actions, "skipped": self.skipped}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "RunRecord":
+        drv = d.get("driver")
+        effects = d.get("effects")
+        return cls(run=d["run"], image=d.get("image", "vuln"),
+                   driver=None if drv is None else DriverRecord(
+                       transport=drv["transport"], started=bool(drv["started"]),
+                       delivered=drv.get("delivered"),
+                       statuses=tuple(drv.get("statuses") or ()), exit_code=drv.get("exit_code"),
+                       answer=drv.get("answer"), request_t=drv.get("request_t")),
+                   chain=d.get("chain"),
+                   effects=None if effects is None else [
+                       EffectEvent(e["channel"], int(e["t"]), dict(e.get("detail") or {}))
+                       for e in effects],
+                   poc_actions=d.get("poc_actions"), skipped=d.get("skipped"))
+
+
+def skipped_run(run: str, image: str, why: str) -> RunRecord:
+    """A run that did not take place: no collector gave anything, for the reason `why`."""
+    return RunRecord(run=run, image=image, driver=None, chain=None, effects=None,
+                     poc_actions=None, skipped=why)
 
 
 def load_chain_events(path: str | Path) -> list[dict] | None:

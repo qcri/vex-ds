@@ -8,8 +8,8 @@
 
 A seed holds no exploit: SYNTH writes the PoC (`poc.py`) for each program, so
 there is no poc.yaml, no payload and no canary here. The seed says only which
-kind of effect to expect (`v_dyn.witness`); the probe catalogue says how it is
-checked (wiki/decisions/2026-10-05-schema-v2-alignment.md).
+kind of effect to expect (`v_dyn.witness`); V_dyn's effect channels say how it is
+checked (verify/chain/effects.py; wiki/decisions/2026-10-05-schema-v2-alignment.md).
 
 This is the proposal on issue #12, ported from qcri/vex-ds `tools/seedschema/v2`.
 It sits beside `vexds.spec.models.Seed` (the format `vexds build` reads today);
@@ -395,17 +395,16 @@ class SynthFile(_File):
 
 class VDyn(_Strict):
     # Which kind of effect to expect. Where it is looked for (the watched
-    # directory, the canary port, the file a read must open) is the probe
-    # catalogue's, the same for every seed.
+    # directory, the canary port, the file a read must open) is V_dyn's effect
+    # channels', the same for every seed.
     witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
-    library_reach_function: str | None = None  # [llm]
-    library_reach_file: str | None = None      # [derived] default: library import name
+    library_reach_function: str | None = None  # [llm] the PoC prompt's library context
+    # Read by no stage since V_dyn traces the seed's chain (decision 2026-12-21-vdyn-
+    # chain-observations); kept so the committed seeds that carry them still load (the
+    # format's clean-up is handoff/2026-12-14-seed-format-cleanup-185.md's).
+    library_reach_file: str | None = None
     entry_function: str = "do_POST"
     entry_file: str = "app.py"
-    # No `require_library_reach`: whether `library_reach` decides is the probe
-    # catalogue's (resources/probes.yaml `exceptions:`), not the seed's (#12,
-    # 2026-10-14). A seed without `library_reach_function` lists it in
-    # `unverified`, so it loads but is not buildable.
     timeout_seconds: int = 10
     # The http app's port-bind wait; more only for staged heavy real apps (#104 review).
     start_timeout_seconds: float = 8.0
@@ -512,10 +511,6 @@ class SeedBundle(BaseModel):
     @property
     def must_call(self) -> str | None:
         return self.verification.v_spec.must_call or self.seed.sink.fq_call
-
-    @property
-    def library_reach_file(self) -> str:
-        return self.verification.v_dyn.library_reach_file or self.seed.library.top_import
 
     @property
     def justifications(self) -> list[str]:

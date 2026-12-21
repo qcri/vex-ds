@@ -174,12 +174,9 @@ def build(h: Harvest) -> dict:
         },
         "verification": {
             "v_dyn": {
-                "location_filename_substring": "app.py",
-                "location_function_name": "do_POST",
                 "side_effect_path": DEFAULT_CANARY,
                 "timeout_seconds": 10,
                 "witness": h.witness,
-                "library_reach_file": h.import_name or NeedsHuman("package source path substring", None),
                 "library_reach_function": (_auto(f"real in-library function for '{call}'",
                                                  h.library_reach_function) if top
                                            else NeedsHuman("the real in-library vulnerable function", None)),

@@ -118,12 +118,16 @@ def point(file: str, line: int) -> str:
 # ---- collectors ------------------------------------------------------------------------
 
 def _driver(r: RunRecord, observation: str):
+    if r.skipped:
+        raise NotMeasured(observation, r.skipped)
     if r.driver is None:
         raise NotMeasured(observation, "the driver left no record")
     return r.driver
 
 
 def _chain(r: RunRecord, observation: str) -> list[dict]:
+    if r.skipped:
+        raise NotMeasured(observation, r.skipped)
     if r.chain is None:
         raise NotMeasured(observation, "no chain trace (_vexds_chain.jsonl missing or unreadable)")
     if not any(e.get("ev") == "start" for e in r.chain):
@@ -183,6 +187,8 @@ def ok(r: RunRecord) -> tuple[bool, str | None]:
 def eff(r: RunRecord) -> list[EffectEvent]:
     """Eff(P,x): the witness's events during the run, in time order. Eff holds iff the list
     is not empty; any event at all makes not-Eff false (it stays strict)."""
+    if r.skipped:
+        raise NotMeasured("Eff", r.skipped)
     if r.effects is None:
         raise NotMeasured("Eff", "the effect channel gave no reading")
     return sorted(r.effects, key=lambda e: e.t)
@@ -351,6 +357,8 @@ def client(r: RunRecord) -> bool:
     (decision 2026-11-05-poc-native-lib): a native load the seed library made in the PoC
     (`allowed_native`) is allowed only when P's own trace shows code execution raised from
     inside Lib (an `audit` event with `via_lib`), so this case also reads ①."""
+    if r.skipped:
+        raise NotMeasured("Client", r.skipped)
     if r.poc_actions is None:
         raise NotMeasured("Client", "the PoC tracer left no record")
     if any("event" in a for a in r.poc_actions):
@@ -371,3 +379,60 @@ def env(r: RunRecord) -> bool:
     if "lib_found" not in start:
         raise NotMeasured("Env", "the tracer's start event has no lib_found")
     return bool(start["lib_found"])
+
+
+# ---- the persisted form ----------------------------------------------------------------
+
+def statuses(chain: list[dict] | None) -> tuple[int, ...]:
+    """The http statuses P sent (the bootstrap's `status` events), in time order."""
+    return tuple(int(e["code"]) for e in sorted(chain or (), key=_t)
+                 if e.get("ev") == "status" and isinstance(e.get("code"), int))
+
+
+def _exec_dict(ex: Exec) -> dict:
+    return {"entry": ex.entry, "root_cause": ex.root_cause, "sink": ex.sink, "sites": ex.sites,
+            "since": ex.since, "unresolved": [str(u) for u in ex.unresolved],
+            "sites_unmeasured": list(ex.sites_unmeasured), "blind": list(ex.blind)}
+
+
+def observations(r: RunRecord, chain: Chain) -> dict:
+    """Every observation of one run, as stored in a verdict (sample.json, the database):
+    `{run, image, driver, recv, ok, ok_failure, answer, eff, exec, exec_request, err, args,
+    client, env, poc_actions, not_measured}`. An observation that could not be evaluated is
+    None, and `not_measured` names why. Pure: the same record gives the same dict."""
+    out: dict = {"run": r.run, "image": r.image,
+                 "driver": None if r.driver is None else {
+                     "transport": r.driver.transport, "started": r.driver.started,
+                     "delivered": r.driver.delivered, "statuses": list(r.driver.statuses),
+                     "exit_code": r.driver.exit_code, "request_t": r.driver.request_t},
+                 "answer": None if r.driver is None else r.driver.answer,
+                 "poc_actions": r.poc_actions}
+    missing: dict[str, str] = {}
+
+    def read(name: str, fn):
+        try:
+            return fn()
+        except NotMeasured as nm:
+            missing[name] = nm.reason
+            return None
+
+    out["recv"] = read("Recv", lambda: recv(r))
+    failure = read("Ok", lambda: _ok_failure(r))
+    out["ok"] = None if "Ok" in missing else failure is None
+    out["ok_failure"] = failure
+    effects = read("Eff", lambda: eff(r))
+    out["eff"] = None if effects is None else [{"channel": e.channel, "t": e.t, "detail": e.detail}
+                                               for e in effects]
+    whole = read("Exec", lambda: exec_(r, chain))
+    out["exec"] = None if whole is None else _exec_dict(whole)
+    req = None if whole is None else exec_(r, chain, request=True)
+    out["exec_request"] = None if req is None else _exec_dict(req)
+    errors = read("Err", lambda: err(r))
+    out["err"] = None if errors is None else [
+        {"file": e.file, "line": e.line, "exc": e.exc, "msg": e.msg, "via": e.via, "t": e.t}
+        for e in errors]
+    out["args"] = read("Args", lambda: args(r))
+    out["client"] = read("Client", lambda: client(r))
+    out["env"] = read("Env", lambda: env(r))
+    out["not_measured"] = missing
+    return out

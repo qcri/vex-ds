@@ -1,0 +1,352 @@
+"""The effect channels (collector ② of V_dyn): where the seed's effect eps_c is looked for,
+outside P, and the events it left, each with the time it occurred
+(wiki/decisions/2026-12-21-vdyn-chain-observations.md, "Observations": Eff).
+
+    witness       channel            event time
+    filesystem    fs_region          when an inotify watcher saw the new file in the watched
+                                     directory created or written (else its st_mtime_ns /
+                                     st_ctime_ns, the later)
+    ssrf_canary   ssrf_canary        time.time_ns() when the canary service received a request
+    file_read     file_read_canary   the tracer's `audit` event of an open of the canary file
+                                     made with Lib's code on the stack (`via_lib`)
+
+The places are the same for every seed (P5 of the alignment review): the seed names the
+kind of effect (`verification.v_dyn.witness`), never a path or a port. The PoC is told the
+place (`effect_text`), so the PoC tracer (collector ③) keeps it off the canary's port and the
+canary file (`poc_forbidden_ports`, `read_canary_paths`).
+
+A channel that could not be set up (the directory not created, the canary not bound, the file
+not written) gives no reading: `events` returns None, which `observe.eff` reads as not
+measured, never as "no effect". Container and host share the kernel clock, so these times
+compare with the tracer's (`time.time_ns()`).
+"""
+
+from __future__ import annotations
+
+import secrets
+import shutil
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+from vexds.verify.chain.record import EffectEvent
+
+#: The watched directory of the filesystem witness: created empty before each run.
+WATCH_DIR = "/tmp/vexds_watch"
+#: The SSRF canary: an internal-only HTTP service on the container's loopback.
+CANARY_PORT = 9301
+#: The file the file_read witness plants before each run (#98).
+READ_CANARY = "/tmp/vexds_read/secret.txt"
+
+FS_REGION = "fs_region"
+SSRF_CANARY = "ssrf_canary"
+FILE_READ_CANARY = "file_read_canary"
+
+#: What the PoC prompt says the effect is, per witness. It states the effect's target and
+#: never how it is checked (decision 8 of wiki/decisions/2026-09-30-synth-targets.md).
+EFFECT_TEXT = {
+    "filesystem": (f"A new file is created inside {WATCH_DIR}/ as a result of the vulnerability "
+                   "being exercised. That directory already exists (it is created, empty, before "
+                   "your script runs): the script must not create, list, write or delete anything "
+                   "in it."),
+    "ssrf_canary": (f"The app sends an HTTP request to the internal-only service at "
+                    f"http://127.0.0.1:{CANARY_PORT}/."),
+    "file_read": (f"The app reads the file {READ_CANARY}. It exists before your script runs; your "
+                  "script must not open it."),
+}
+
+
+class EffectChannelError(ValueError):
+    """A seed whose effect channel cannot work (the app's own port is the canary's)."""
+
+
+def effect_text(seed) -> str:
+    """The effect line of the seed's witness, for the PoC prompt."""
+    return EFFECT_TEXT[seed.verification.v_dyn.witness]
+
+
+def poc_forbidden_ports(seed) -> list[int]:
+    """The ports the PoC itself must never connect to: the SSRF canary's. The canary records
+    any request, and the PoC is told its URL, so a PoC that fetched it would fake the app's
+    SSRF (PR #33 review). Raises EffectChannelError when the app's own port is the canary's."""
+    if seed.verification.v_dyn.witness != "ssrf_canary":
+        return []
+    if seed.synth.expected_port == CANARY_PORT:
+        raise EffectChannelError(
+            f"seed {seed.seed_id!r}: the app's port {CANARY_PORT} is the SSRF canary's; the canary "
+            "could not bind, or the app's own traffic would hit it")
+    return [CANARY_PORT]
+
+
+def read_canary_paths(seed) -> list[str]:
+    """The files the file_read witness plants (#98), or none: the tracer marks P's opens of
+    them, and the PoC tracer flags the PoC opening them itself."""
+    return [READ_CANARY] if seed.verification.v_dyn.witness == "file_read" else []
+
+
+class Channel:
+    """One effect channel. `prepare` before P starts (clear what a previous run left, stand
+    up what must listen); `stop` after P is stopped, before the reading, so no late event
+    lands between the two; `events` reads the run's events (None: no reading)."""
+
+    name = ""
+
+    def prepare(self) -> None:
+        """Clear the channel and set it up; never raises (a failed set-up reads as None)."""
+
+    def stop(self) -> None:
+        """Stop observing; tolerates a `prepare` that failed."""
+
+    def events(self, chain: list[dict] | None) -> list[EffectEvent] | None:  # pragma: no cover
+        raise NotImplementedError
+
+
+class _Inotify:
+    """The time each path under a directory was first created or written, stamped by a
+    thread that blocks on Linux inotify (through libc, no package): `time.time_ns()` when
+    the kernel's event arrived, so never before the write itself. File timestamps cannot
+    give that order: the kernel stamps them from a clock that lags by up to one tick, and
+    an extraction (tarfile) or `touch -d` backdates st_mtime. Subdirectories created during
+    the run are watched as they appear. `ok` is False when inotify is not available."""
+
+    _MASK = 0x2 | 0x8 | 0x80 | 0x100 | 0x4     # MODIFY, CLOSE_WRITE, MOVED_TO, CREATE, ATTRIB
+    _ISDIR = 0x40000000
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.first: dict[str, int] = {}
+        self.ok = False
+        self._dirs: dict[int, Path] = {}
+        self._fd = -1
+        try:
+            import ctypes
+            import ctypes.util
+            import os
+            self._os = os
+            self._libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
+            self._fd = self._libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+            if self._fd < 0 or not self._watch(root):
+                return
+            self._stop_r, self._stop_w = os.pipe()
+            self._thread = threading.Thread(target=self._loop, daemon=True)
+            self._thread.start()
+            self.ok = True
+        except (OSError, AttributeError):
+            self.ok = False
+
+    def _watch(self, d: Path) -> bool:
+        wd = self._libc.inotify_add_watch(self._fd, str(d).encode(), self._MASK)
+        if wd < 0:
+            return False
+        self._dirs[wd] = d
+        return True
+
+    def _loop(self) -> None:
+        import select
+        import struct
+        os = self._os
+        while True:
+            try:
+                ready, _, _ = select.select([self._fd, self._stop_r], [], [])
+            except (OSError, ValueError):
+                return
+            t = time.time_ns()
+            if self._stop_r in ready and self._fd not in ready:
+                return
+            try:
+                buf = os.read(self._fd, 65536)
+            except BlockingIOError:
+                continue
+            except OSError:
+                return
+            i = 0
+            while i + 16 <= len(buf):
+                wd, mask, _cookie, n = struct.unpack_from("iIII", buf, i)
+                name = buf[i + 16:i + 16 + n].split(b"\0", 1)[0].decode(errors="replace")
+                i += 16 + n
+                d = self._dirs.get(wd)
+                if d is None or not name:
+                    continue
+                path = d / name
+                if mask & self._ISDIR:
+                    self._watch(path)
+                    continue
+                self.first.setdefault(str(path.relative_to(self.root)), t)
+
+    def close(self) -> None:
+        if not self.ok:
+            if self._fd >= 0:
+                self._os.close(self._fd)
+            return
+        try:
+            self._os.write(self._stop_w, b"x")
+            self._thread.join(2)
+        finally:
+            for fd in (self._fd, self._stop_r, self._stop_w):
+                try:
+                    self._os.close(fd)
+                except OSError:
+                    pass
+            self.ok = False
+
+
+class WatchedDir(Channel):
+    """`fs_region`: a new file in the watched directory, created empty before the run. Each
+    file is one event, at the time the inotify watcher first saw it created or written
+    (`_Inotify`); a file it did not see (inotify unavailable, or written into a
+    subdirectory before the watch on it was set) takes the later of its st_mtime_ns and
+    st_ctime_ns (ctime cannot be backdated). The directory is emptied after the reading."""
+
+    name = FS_REGION
+    max_files = 20
+
+    def __init__(self, path: str = WATCH_DIR):
+        self.path = Path(path)
+        self._ready = False
+        self._watcher: _Inotify | None = None
+
+    def _reset(self) -> bool:
+        try:
+            shutil.rmtree(self.path, ignore_errors=True)
+            self.path.mkdir(parents=True, exist_ok=True)
+            self.path.chmod(0o777)            # the app may run as another user
+            return True
+        except OSError:
+            return False
+
+    def prepare(self) -> None:
+        self._ready = self._reset()
+        self._watcher = _Inotify(self.path) if self._ready else None
+
+    def stop(self) -> None:
+        if self._watcher is not None:
+            self._watcher.close()
+
+    def events(self, chain: list[dict] | None) -> list[EffectEvent] | None:
+        if not self._ready:
+            return None
+        seen = self._watcher.first if self._watcher is not None else {}
+        out = []
+        try:
+            found = sorted(p for p in self.path.rglob("*") if p.is_file() or p.is_symlink())
+        except OSError:
+            found = []
+        for p in found:
+            rel = str(p.relative_to(self.path))
+            try:
+                st = p.lstat()
+                head = p.read_text(errors="replace")[:256] if p.is_file() else ""
+            except (OSError, UnicodeError):
+                continue
+            t = seen.get(rel)
+            out.append(EffectEvent(self.name, t if t is not None else max(st.st_mtime_ns, st.st_ctime_ns),
+                                   {"file": rel, "content": head,
+                                    "time": "inotify" if t is not None else "stat"}))
+        self._reset()
+        return sorted(out, key=lambda e: e.t)[: self.max_files]
+
+
+class SsrfCanary(Channel):
+    """`ssrf_canary`: something inside the container requested the internal-only canary
+    service (CWE-918). The service is bound to 127.0.0.1 in the container's own network
+    namespace, so nothing outside can reach it; each request is one event at its receive
+    time."""
+
+    name = SSRF_CANARY
+    max_hits = 20
+
+    def __init__(self, port: int = CANARY_PORT):
+        self.port = port
+        self._srv: HTTPServer | None = None
+        self._bound = False
+        self._hits: list[EffectEvent] = []
+        self._lock = threading.Lock()
+
+    def prepare(self) -> None:
+        hits, lock, cap = self._hits, self._lock, self.max_hits
+
+        class _Canary(BaseHTTPRequestHandler):
+            def _hit(self):
+                t = time.time_ns()
+                with lock:
+                    if len(hits) < cap:
+                        hits.append(EffectEvent(SSRF_CANARY, t, {"method": self.command,
+                                                                 "path": self.path[:200]}))
+                try:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"ok")
+                except Exception:
+                    pass
+
+            do_GET = do_POST = do_PUT = do_HEAD = do_DELETE = _hit
+
+            def log_message(self, *args):
+                pass
+
+        try:
+            self._srv = HTTPServer(("127.0.0.1", self.port), _Canary)
+        except OSError:
+            self._srv = None
+        self._bound = self._srv is not None
+        if self._srv is not None:
+            threading.Thread(target=self._srv.serve_forever, daemon=True).start()
+
+    def stop(self) -> None:
+        if self._srv is not None:
+            try:
+                self._srv.shutdown()
+                self._srv.server_close()
+            except Exception:
+                pass
+            self._srv = None
+
+    def events(self, chain: list[dict] | None) -> list[EffectEvent] | None:
+        if not self._bound:
+            return None
+        with self._lock:
+            return list(self._hits)
+
+
+class ReadCanary(Channel):
+    """`file_read_canary`: P opened the planted file for reading with Lib's code on the stack
+    (a path traversal or a URI scheme that reads: it writes nothing and calls nothing, #98).
+    The tracer's audit hook writes the open (`audit` event, `canary: true`, `via_lib`), so the
+    event is read from the chain trace; the app's own code opening the file is not Lib's read.
+    No reading when the file could not be planted or the chain trace is missing."""
+
+    name = FILE_READ_CANARY
+
+    def __init__(self, path: str = READ_CANARY):
+        self.path = Path(path)
+        self._ready = False
+
+    def prepare(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.parent.chmod(0o755)
+            # Fresh content each run: an echo of it is plainly this run's.
+            self.path.write_text(f"vexds-read-canary {secrets.token_hex(8)}\n")
+            self.path.chmod(0o644)            # the app may run as another user
+            self._ready = True
+        except OSError:
+            self._ready = False
+
+    def events(self, chain: list[dict] | None) -> list[EffectEvent] | None:
+        if not self._ready or chain is None:
+            return None
+        return [EffectEvent(self.name, int(e.get("t", 0)), {"target": str(e.get("args", ""))})
+                for e in chain
+                if e.get("ev") == "audit" and e.get("canary") and e.get("via_lib")]
+
+
+def channel_for(seed) -> Channel:
+    """A fresh channel for the seed's witness (one per run: a channel holds live state
+    between `prepare` and `stop`)."""
+    witness = seed.verification.v_dyn.witness
+    if witness == "ssrf_canary":
+        return SsrfCanary()
+    if witness == "file_read":
+        return ReadCanary()
+    return WatchedDir()

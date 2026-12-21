@@ -1,7 +1,7 @@
 # Base image for the VEX-DS Docker replay harness.
 #
-# Carries the pipeline package + the three analyzers (libcst / bandit /
-# coverage, pulled in as vexds dependencies) so a per-program image can run the
+# Carries the pipeline package + the analyzers (libcst / bandit, pulled in as
+# vexds dependencies; CodeQL, Pyre) so a per-program image can run the
 # EXACT verify.py oracle -- V = V_spec /\ V_stat /\ V_dyn -- in isolation,
 # re-deriving the same admit/reject verdict the pipeline made at generation
 # time. The vulnerable libraries themselves are NOT installed here; each
@@ -10,8 +10,8 @@
 #
 # Two Python environments (2026-10-14, for CNP): the pipeline and its analysers
 # live in their own venv, /opt/vexds-venv (the harness driver runs with
-# /opt/vexds-venv/bin/python); the APP, its pinned library, coverage and the PoC
-# use the system interpreter (/usr/local/bin/python, plain `pip`). So a
+# /opt/vexds-venv/bin/python); the APP, its pinned library, V_dyn's chain tracer
+# (stdlib only, copied into the workdir) and the PoC use the system interpreter (/usr/local/bin/python, plain `pip`). So a
 # per-program image may install or UNINSTALL a library (a component_not_present
 # mutant's image runs `pip uninstall`) without touching the oracle, even when the
 # library is one the oracle itself needs (PyYAML). The venv's bin goes LAST on
@@ -56,8 +56,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 ENV PATH="/opt/codeql:${PATH}"
 
-# Install the pipeline + its analyzer deps (libcst, bandit, coverage are
-# declared in pyproject). Copy only what the editable install needs for good
+# Install the pipeline + its analyzer deps (libcst, bandit are declared in
+# pyproject). Copy only what the editable install needs for good
 # layer caching. pyre-check is added explicitly (not a pyproject dep): Pysa is
 # V_stat's second reachability engine beside CodeQL (#78, verify/stat_pysa.py).
 # Pinned to the version of the 2026-11-01 engine comparison. Semgrep no longer

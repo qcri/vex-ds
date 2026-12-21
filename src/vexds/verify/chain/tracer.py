@@ -31,7 +31,9 @@ vexds is not installed in E(P): the driver copies this file into the workdir.
    unreadable config: a `start` event with `error` is written when `out` is known).
 
 A framework that catches an error and answers it itself (http.server's handle_error, Flask's
-got_request_exception, ...) can report it with `record_error(exc)` (via `handler`).
+got_request_exception, ...) can report it with `record_error(exc)` (via `handler`). V_dyn's
+bootstrap (`bootstrap.py`, copied beside this file) also writes the http statuses P sends
+(`record_status`) and the moment P's own code starts (`record_run`).
 
 How it traces
 -------------
@@ -71,6 +73,8 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
   audit    event, args, via_lib (+ canary)                  (open of a read canary, processes,
                                                              sockets, unpickling; capped)
   fork     ppid
+  status   code                                             (record_status: an http status P sent)
+  run      app, transport                                   (record_run: P's code starts)
   end      dropped {"role fn": n, "role file:line": n}      (atexit, informational)
 """
 
@@ -1088,6 +1092,27 @@ def record_error(exc=None, via="handler"):
     if exc is None:
         return
     _error(type(exc), exc, exc.__traceback__, via)
+
+
+_STATUS_LEFT = [500]
+
+
+def record_status(code):
+    """Record an http status P sent (the driver's bootstrap hooks http.server's send_response):
+    a `status` event, at most 500 per process."""
+    if _STATUS_LEFT[0] <= 0:
+        return
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        return
+    _STATUS_LEFT[0] -= 1
+    _emit("status", {"code": code})
+
+
+def record_run(app, transport):
+    """Record that the driver's bootstrap is about to run P's code (`run` event): P started."""
+    _emit("run", {"app": str(app), "transport": str(transport)})
 
 
 def _hook_errors():

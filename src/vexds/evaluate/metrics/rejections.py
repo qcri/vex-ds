@@ -25,9 +25,11 @@ Writes, into --out:
 
 A rejected attempt gets the first pattern whose rule holds, in PATTERNS order. Only
 the checks that gate SYNTH count: V_spec, V_stat when the seed's v_stat.mode is
-hard, and probes whose role decides the affected verdict. A probe that was not
-measured, or V_stat on a seed whose mode is unknown, is listed with a `?`; an
-unmeasured probe never decides a pattern.
+hard, and the failed predicates of the affected row of Table 2 V_dyn stored
+(`<run>:<predicate>`, wiki/decisions/2026-12-21-vdyn-chain-observations.md). A
+predicate that was not measured, or V_stat on a seed whose mode is unknown, is listed
+with a `?`. A build made before V_dyn's chain trace (probe readings) is not read: it
+is rebuilt, or reported from a checkout of #188's head.
 Refusal and skip reasons are grouped by the text rules in REFUSALS and SKIPS;
 a reason no rule matches is `other`, its text kept in the CSV.
 
@@ -62,7 +64,7 @@ from vexds.evaluate.metrics.paper import (FORMS, KINDS, _in_d_rej, _kv, app_name
                                           undisclosed_alias)
 from vexds.paths import REPO_ROOT
 from vexds.store import progstore
-from vexds.verify.probes.base import LEGACY_ROLES
+from vexds.verify.dyn import OldVerdict, is_old_v_dyn
 
 GROUPS = [("Synthetic", ("synthetic-direct", "synthetic-transitive")),
           ("Real-world", ("realworld-direct", "realworld-transitive"))]
@@ -73,14 +75,13 @@ FORM_KEY = dict(FORMS + [IMAE])
 # (key, text for the CSV, text for the .tex table), in the order the rules are tried.
 PATTERNS = [
     ("v_spec", "V_spec refused the app", r"$V_{\text{spec}}$ refused the app"),
-    # A build made before #186 only: the fixed-release run decided then, recorded only now.
-    ("fixed_release", "effect also on the fixed release (build before #186)",
-     r"effect also on the fixed release (build before \#186)"),
+    ("chain_incomplete", "the seed's chain cannot be checked", "the seed's chain cannot be checked"),
     ("benign_crash", "app crashes on the harmless input", "app crashes on the harmless input"),
     ("poc_attacks", "PoC carried out the attack itself", "PoC carried out the attack itself"),
     ("poc_not_delivered", "PoC never delivered its input to the app",
      "PoC never delivered its input to the app"),
     ("poc_client_other", "PoC client failed (other)", "PoC client failed (other)"),
+    ("benign_effect", "the harmless input caused the effect", "the harmless input caused the effect"),
     ("not_reached", "vulnerable function not reached", "vulnerable function not reached"),
     ("no_effect", "payload had no effect", "payload had no effect"),
     ("no_path", "V_stat found no path in the app (hard mode)",
@@ -119,9 +120,6 @@ SKIPS = [
 ]
 OTHER = ("other", "", "other")
 
-# Probe roles that gate SYNTH, which admits the affected program.
-AFFECTED_ROLES = ("decides_both", "decides_affected")
-_PROBE = re.compile(r"(\w+)=(True|False|\?)\((\w+)\)")
 _HTTP = re.compile(r'"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) [^"]*" (\d{3})')
 
 
@@ -144,54 +142,52 @@ def _evidence(verdict: dict) -> dict:
     return json.loads(ev) if isinstance(ev, str) else ev
 
 
-def probes(v_dyn: dict) -> dict[str, dict]:
-    """name -> probe; from the stored list, else parsed from the detail line (older verdicts).
-    A pre-#77 role (`required`, `attribution`, ...) is read as its new name."""
-    stored = v_dyn.get("probes")
-    if stored:
-        return {p["name"]: dict(p, role=LEGACY_ROLES.get(p.get("role"), p.get("role")))
-                for p in stored if p.get("name")}
-    out = {}
-    for name, val, role in _PROBE.findall(v_dyn.get("detail") or ""):
-        out.setdefault(name, {"name": name, "role": LEGACY_ROLES.get(role, role), "triggered": val == "True",
-                              "measured": val != "?", "evidence": {}})
-    return out
+def v_dyn_record(verdict: dict) -> dict:
+    """V_dyn's stored record of a verdict.json; raises OldVerdict for one stored before the
+    chain trace (probe readings)."""
+    dyn = _evidence(verdict).get("v_dyn") or {}
+    if is_old_v_dyn(dyn):
+        raise OldVerdict("a rejected attempt's verdict.json")
+    return dyn
 
 
-def _failed(p: dict | None) -> bool:
-    """A measured probe that did not trigger (an unmeasured one decides nothing)."""
-    return bool(p) and p.get("measured", True) is not False and not p.get("triggered")
+def _run(dyn: dict, name: str) -> dict:
+    return next((r for r in dyn.get("runs") or () if r.get("run") == name), {})
 
 
 def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[str]]:
     """(pattern, every failed check that gates SYNTH) of one rejected attempt.
 
-    V_stat gates only when the seed's v_stat.mode is `hard` (`v_stat?` if the mode
-    is unknown); a probe only when its role decides the affected verdict."""
+    V_stat gates only when the seed's v_stat.mode is `hard` (`v_stat?` if the mode is
+    unknown); V_dyn by the failed predicates of its row, `?` when not measured."""
     vd = verdict.get("verdict") or {}
-    ev = _evidence(verdict)
-    ps = {n: p for n, p in probes(ev.get("v_dyn") or {}).items() if p.get("role") in AFFECTED_ROLES}
+    dyn = v_dyn_record(verdict)
+    failed = [(f"{run}:{name}", why) for run, name, why in dyn.get("failed") or ()]
     stat = vd.get("v_stat_ok") is False and v_stat_mode != "advisory"
-    checks = (["v_spec"] if vd.get("v_spec_ok") is False else []) + \
+    checks = (["v_spec"] if vd.get("v_spec_ok") is False and not dyn.get("refused") else []) + \
+             ([dyn["refused"]] if dyn.get("refused") else []) + \
              (["v_stat" if v_stat_mode == "hard" else "v_stat?"] if stat else []) + \
-             [n + ("" if p.get("measured", True) is not False else "?") for n, p in ps.items()
-              if not p.get("triggered")]
-    client = ps.get("poc_client")
-    violations = ((client or {}).get("evidence") or {}).get("violations") or []
-    if vd.get("v_spec_ok") is False:
+             [c + ("?" if why.startswith("not measured") else "") for c, why in failed]
+    causes = {c for c, _ in failed}
+    attack = _run(dyn, "x_a")
+    acted = attack.get("client") is False and any("event" in a for a in attack.get("poc_actions") or ())
+    if dyn.get("refused"):
+        pattern = "chain_incomplete"
+    elif vd.get("v_spec_ok") is False:
         pattern = "v_spec"
-    elif _failed(ps.get("fixed_no_effect")):
-        pattern = "fixed_release"
-    elif _failed(ps.get("benign_handled")):
+    elif "x_h:Ok" in causes:
         pattern = "benign_crash"
-    elif _failed(client):
-        # No file event of its own and the vulnerable function not reached: the PoC
-        # built its payload (e.g. with the library) and never sent it to the app.
-        pattern = "poc_attacks" if violations else \
-            "poc_not_delivered" if _failed(ps.get("library_reach")) else "poc_client_other"
-    elif _failed(ps.get("library_reach")):
+    elif acted:
+        pattern = "poc_attacks"
+    elif "x_a:Recv" in causes:
+        pattern = "poc_not_delivered"
+    elif "x_h:notEff" in causes:
+        pattern = "benign_effect"
+    elif attack.get("client") is False:
+        pattern = "poc_client_other"
+    elif causes & {"x_a:api_c_in_Exec", "x_a:F_c_before_sink"} or ("x_a:Exploit" in causes and attack.get("eff")):
         pattern = "not_reached"
-    elif _failed(ps.get("fs_region")):
+    elif "x_a:Exploit" in causes:
         pattern = "no_effect"
     elif stat:
         # V_dyn saw the attack work, only V_stat failed (e.g. snorkel-T: neither engine follows
@@ -206,34 +202,20 @@ def evidence_summary(verdict: dict) -> dict:
     """The facts behind a pattern, one CSV cell each."""
     vd = verdict.get("verdict") or {}
     ev = _evidence(verdict)
-    dyn = ev.get("v_dyn") or {}
+    dyn = v_dyn_record(verdict)
     detail = dyn.get("detail") or ""
-    ps = probes(dyn)
-
-    def pe(name):
-        return (ps.get(name) or {}).get("evidence") or {}
-
+    attack, harmless = _run(dyn, "x_a"), _run(dyn, "x_h")
     stderr = detail[detail.find("stderr:"):] if "stderr:" in detail else ""
-    reach = ps.get("library_reach")
-    reached = "" if not reach or reach.get("measured", True) is False else \
-        ("yes" if reach.get("triggered") else "no")
-    fixed = ps.get("fixed_no_effect")
+    ex = attack.get("exec_request")
     out = {
         "app_http_statuses": " ".join(_HTTP.findall(stderr)),
-        "benign_statuses": " ".join(str(s) for s in pe("benign_handled").get("statuses") or []),
-        "poc_violations": "; ".join(f'{v.get("event")}:{v.get("target")}'
-                                    for v in pe("poc_client").get("violations") or []),
-        "vuln_function": pe("library_reach").get("library_reach_function") or "",
-        "vuln_function_reached": reached,
-        "watch_dir_files": "" if "n_files" not in pe("fs_region") else str(pe("fs_region")["n_files"]),
-        "fixed_version": "",
+        "benign_statuses": " ".join(str(s) for s in (harmless.get("driver") or {}).get("statuses") or []),
+        "poc_violations": "; ".join(f'{a.get("event")}:{a.get("target")}'
+                                    for a in attack.get("poc_actions") or [] if "event" in a),
+        "vuln_function_reached": "" if ex is None else ("yes" if ex.get("root_cause") else "no"),
+        "sink_reached": "" if ex is None else ("yes" if ex.get("sink") else "no"),
+        "effect_events": "" if attack.get("eff") is None else str(len(attack["eff"])),
     }
-    if fixed and fixed.get("measured", True) is not False:
-        f = pe("fixed_no_effect")
-        # A verdict parsed from its detail line has no evidence: the probe triggers when
-        # the effect was not seen (verify/probes/rerun.py).
-        seen = f["effect_seen"] if "effect_seen" in f else not fixed.get("triggered")
-        out["fixed_version"] = f'{f.get("fixed_version", "?")} (effect {"seen" if seen else "not seen"})'
     if vd.get("v_spec_ok") is False:
         detail = (ev.get("v_spec") or {}).get("detail") or ""
     # A record written without a verify run ({"verdict": null, "error": ...}) has only its error.
@@ -561,8 +543,8 @@ def _csv(rows: list[dict], cols: list[str]) -> str:
 
 
 ATTEMPT_COLS = ["kind", "seed", "attempt", "app_try", "poc_try", "blame", "failed_checks", "pattern",
-                "app_http_statuses", "benign_statuses", "poc_violations", "vuln_function",
-                "vuln_function_reached", "watch_dir_files", "fixed_version", "detail", "next_feedback"]
+                "app_http_statuses", "benign_statuses", "poc_violations",
+                "vuln_function_reached", "sink_reached", "effect_events", "detail", "next_feedback"]
 REASON_COLS = ["group", "kind", "seed", "form", "category", "reason"]
 
 

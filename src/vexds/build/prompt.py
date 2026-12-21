@@ -22,11 +22,11 @@ which names safe forms a list of callables cannot (a flag, a configuration).
 
 So the app prompt is built from the CVE metadata, the sink, the topology, the
 declared interface and those two fields, and the PoC prompt from the interface, the app's own
-source and the effect line the required probe declares (`effect_for`). The
+source and the effect line of the seed's witness (`effects.effect_text`). The
 prompt states the effect and its target, never how the check works (§C, as
 reworded in decision 8): the app is told the vulnerability class and told not to
 produce the effect itself; the PoC is told to cause the effect and where it must
-land, but never the exact file the probe watches.
+land, but never the exact file V_dyn watches.
 
 The builder returns OpenAI-style `[{role, content}, ...]` messages, the shape
 both backends in `synth.py` already consume.
@@ -39,7 +39,7 @@ import textwrap
 import unicodedata
 
 from vexds.spec.models import POC_ROLE_CLIENT, Seed, is_transitive, poc_role, poc_time_limit
-from vexds.verify.probes import effect_for
+from vexds.verify.chain.effects import effect_text
 
 TARGET_APP = "app"
 TARGET_POC = "poc"
@@ -111,7 +111,7 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "line) as the LAST line the script prints."),
     (POC_CLIENT, "contract",
      "The script runs as `python poc.py` AFTER V_dyn has already launched the app "
-     "under its own coverage runner. It is a CLIENT and MUST NOT start, restart or "
+     "under its own tracer. It is a CLIENT and MUST NOT start, restart or "
      "install the app itself -- doing so races the real instance and the exploit "
      "fires untraced."),
     (POC_CLIENT, "contract",
@@ -449,7 +449,7 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str],
         "Weakness: " + weakness if weakness else "",   # a seed with no CWE gets no line
         *poc_context_sections(seed, context),
         reach,
-        "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
+        "THE EFFECT YOU MUST CAUSE: " + effect_text(seed),
         _time_limit(seed, client=client),
         "THE APP'S SOURCE (read it to shape your payload):\n\n" + sources,
         feedback_section(feedback),

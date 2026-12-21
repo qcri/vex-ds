@@ -42,10 +42,6 @@ REQUIREMENTS_FILE = "requirements.txt"
 PYPROJECT_FILE = "pyproject.toml"
 UV_LOCK_FILE = "uv.lock"
 MANIFEST_FILES = (REQUIREMENTS_FILE, PYPROJECT_FILE, UV_LOCK_FILE)
-#: Installed in the app's interpreter by the harness, not by the app
-#: (sandbox.docker.ensure_app_image): never written into the app's manifests.
-HARNESS_DISTS = frozenset({"coverage"})
-
 #: The app's interpreter in its image (python:<ver>-slim's; the pipeline's own is a venv).
 APP_PYTHON = "/usr/local/bin/python3"
 #: Run with the app's interpreter in its image: every installed distribution and
@@ -120,8 +116,7 @@ def installed(image: str) -> tuple[dict[str, str], dict[str, list[str]], str]:
     if r.returncode != 0:
         raise RuntimeError(f"reading {image}'s installed packages failed: {r.stderr[-600:]}")
     out = json.loads(r.stdout.strip().splitlines()[-1])
-    dists = {n: v for n, v in out["dists"].items() if canon(n) not in HARNESS_DISTS}
-    return dists, out["top"], out["python"]
+    return dict(out["dists"]), out["top"], out["python"]
 
 
 def direct_requirements(imports: set[str], dists: dict[str, str],
