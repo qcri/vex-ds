@@ -596,3 +596,19 @@ def test_fixed_runs_count_parents_with_none_per_kind():
     assert paper.fixed_run_line(fr) == ("2 of 4 parents that reached the fixed run had no fixed-version "
                                         "reading (image did not build: 1, no fixed version: 1); 1 with "
                                         "the effect")
+
+
+def test_the_causes_table_has_a_row_for_each_predicate_of_the_affected_row():
+    """The affected row's predicate names live in rows.TABLE2; the store's copy
+    (rejection.SYNTH_CHECKS, BLAMED_BY_CAUSE) and this table must name the same ones, in the
+    row's order (review 12-21)."""
+    from vexds.store import rejection
+    from vexds.verify.chain import rows
+    row = rows.TABLE2[rows.AFFECTED]
+    want = [f"x_a:{p}" for p in row.x_a] + [f"x_h:{p}" for p in row.x_h]
+    names = [c for c, _, _ in paper.CAUSES]
+    assert [n for n in names if n.startswith(("x_a:", "x_h:"))] == want
+    assert [c for c in rejection.V_DYN_CHECKS if c.startswith(("x_a:", "x_h:"))] == want
+    assert set(want) <= set(rejection.BLAMED_BY_CAUSE)
+    blamed = {c: b.lower() for c, b, _ in paper.CAUSES}
+    assert {c: blamed[c] for c in want} == {c: rejection.BLAMED_BY_CAUSE[c] for c in want}
