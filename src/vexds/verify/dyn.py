@@ -839,6 +839,9 @@ def run_program(sandbox: Sandbox, seed: Seed, chain: Chain, *, run: str, image: 
     stdin_mode = None
     placement: CliPlacement | None = None
     delivered: bool | None = None
+    # The effect window opens before the PoC runs at all: a builder that made the effect
+    # itself (before P exists) is seen, and Client(PoC) names it.
+    channel.prepare()
     if not is_http:
         # The payload is what the PoC prints as a BUILDER (decision 15), before P exists.
         payload, status = b"", "no-script"
@@ -854,7 +857,6 @@ def run_program(sandbox: Sandbox, seed: Seed, chain: Chain, *, run: str, image: 
         # or this launch fails with EADDRINUSE.
         wait_for_port_free("127.0.0.1", seed.synth.expected_port, timeout_s=10.0)
 
-    channel.prepare()
     proc = sandbox.popen_python(boot, env=env, stdin=stdin_mode)
     # An http app's output is read from the start: one that prints more than a pipe holds
     # before binding would block (#104 review). A CLI app's stdout is its answer.

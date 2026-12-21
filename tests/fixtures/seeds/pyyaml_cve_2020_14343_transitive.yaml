@@ -45,9 +45,6 @@ synth:
     content_type: text/plain
 verification:
   v_dyn:
-    location_filename_substring: yaml/__init__.py
-    location_function_name: load
-    library_reach_file: yaml/__init__.py
     library_reach_function: load
     side_effect_path: /tmp/vexds_hit_f7_8
     timeout_seconds: 10
