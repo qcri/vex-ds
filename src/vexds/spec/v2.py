@@ -397,7 +397,7 @@ class VDyn(_Strict):
     # Which kind of effect to expect. Where it is looked for (the watched
     # directory, the canary port, the file a read must open) is V_dyn's effect
     # channels', the same for every seed.
-    witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
+    witness: Literal["filesystem", "ssrf_canary", "file_read", "file_delete"] = "filesystem"
     library_reach_function: str | None = None  # [llm] the PoC prompt's library context
     # Read by no stage since V_dyn traces the seed's chain (decision 2026-12-21-vdyn-
     # chain-observations); kept so the committed seeds that carry them still load (the

@@ -34,7 +34,8 @@ from vexds.spec.models import POC_ROLE_CLIENT, Seed, poc_role, poc_time_limit
 from vexds.sandbox import Sandbox, wait_for_port, wait_for_port_free
 from vexds.verify.chain import observe as O
 from vexds.verify.chain import rows as R
-from vexds.verify.chain.effects import channel_for, poc_forbidden_ports, read_canary_paths
+from vexds.verify.chain.effects import (channel_for, delete_canary_paths, poc_forbidden_ports,
+                                       read_canary_paths)
 from vexds.verify.chain.record import (CHAIN_FILE, RUN_ATTACK, RUN_HARMLESS, DriverRecord, RunRecord,
                                        load_chain_events, skipped_run)
 from vexds.verify.chain.seedchain import CHAIN_INCOMPLETE, Chain, chain_problem, seed_chain, tracer_config
@@ -766,7 +767,7 @@ def site_files(workdir: Path, stubs: Iterable[str] = ()) -> list[str]:
 
 
 def _stage_tracer(sandbox: Sandbox, chain: Chain, *, out: Path, sites: Iterable[str],
-                  read_canary: Iterable[str]) -> Path:
+                  read_canary: Iterable[str], delete_canary: Iterable[str] = ()) -> Path:
     """Copy the tracer and the bootstrap into the workdir and write the tracer's config
     for this run; remove the run's previous chain file (the tracer appends)."""
     here = Path(__file__).resolve().parent / "chain"
@@ -778,7 +779,7 @@ def _stage_tracer(sandbox: Sandbox, chain: Chain, *, out: Path, sites: Iterable[
     except OSError:
         pass
     cfg = {"out": str(out), **tracer_config(chain), "site_files": list(sites),
-           "read_canary": list(read_canary)}
+           "read_canary": list(read_canary), "delete_canary": list(delete_canary)}
     (wd / CHAIN_CONFIG_FILE).write_text(json.dumps(cfg))
     return wd / BOOT_FILE
 
@@ -829,7 +830,8 @@ def run_program(sandbox: Sandbox, seed: Seed, chain: Chain, *, run: str, image: 
             stale.unlink(missing_ok=True)
         except OSError:
             pass
-    boot = _stage_tracer(sandbox, chain, out=out, sites=sites, read_canary=read_canary_paths(seed))
+    boot = _stage_tracer(sandbox, chain, out=out, sites=sites, read_canary=read_canary_paths(seed),
+                         delete_canary=delete_canary_paths(seed))
     channel = channel_for(seed)
     env = {"VEXDS_CHAIN_CONFIG": str(wd / CHAIN_CONFIG_FILE), "VEXDS_APP_PATH": str(wd / "app.py"),
            "VEXDS_TRANSPORT": seed.synth.poc.transport}

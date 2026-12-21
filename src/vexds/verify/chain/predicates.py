@@ -38,8 +38,8 @@ def exploit(effects: list[EffectEvent], ex: O.Exec, client_ok: bool) -> bool:
     """Exploit: an effect, a sink executed, the first effect strictly after the first sink,
     and the PoC stayed a client (P, not the PoC, caused eps_c). `ex` is the request's Exec."""
     first_sink = ex.first_sink_t
-    return (bool(effects) and first_sink is not None
-            and min(e.t for e in effects) > first_sink and client_ok)
+    known = [e.t for e in effects if e.t is not None]
+    return (bool(known) and first_sink is not None and min(known) > first_sink and client_ok)
 
 
 def blind(ex: O.Exec, *kinds: str) -> str | None:
@@ -58,6 +58,9 @@ def exploit_failure(r: RunRecord, chain: Chain) -> str | None:
     effects = O.eff(r)
     if not effects:
         return "no effect event"
+    if effects[0].t is None:
+        raise O.NotMeasured("Eff", f"the effect ({effects[0].channel}) occurred at an unknown time: "
+                                   "no event names when, so its order after the sink cannot be read")
     ex = O.exec_(r, chain, request=True)
     if ex.first_sink_t is None:
         why = blind(ex, "sink", "root_cause")

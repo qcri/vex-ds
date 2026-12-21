@@ -49,10 +49,12 @@ class DriverRecord:
 @dataclass(frozen=True)
 class EffectEvent:
     """One event of the seed's witness (②), with the time it occurred (`time.time_ns()`
-    clock: the watched file's `st_mtime_ns`, the canary's receive time, the file-read
-    canary's audit event). `channel`: fs_region | ssrf_canary | file_read_canary."""
+    clock: when the watched file was written, the canary's receive time, the file-read
+    canary's audit event, the audit event that deleted the marker). `channel`: fs_region |
+    ssrf_canary | file_read_canary | file_delete. `t` None: the effect occurred at an unknown
+    time (a marker gone with no audit event naming it): Eff holds, Exploit is not measured."""
     channel: str
-    t: int
+    t: int | None
     detail: dict = field(default_factory=dict)
 
 
@@ -93,7 +95,8 @@ class RunRecord:
                        answer=drv.get("answer"), request_t=drv.get("request_t")),
                    chain=d.get("chain"),
                    effects=None if effects is None else [
-                       EffectEvent(e["channel"], int(e["t"]), dict(e.get("detail") or {}))
+                       EffectEvent(e["channel"], None if e.get("t") is None else int(e["t"]),
+                                   dict(e.get("detail") or {}))
                        for e in effects],
                    poc_actions=d.get("poc_actions"), skipped=d.get("skipped"))
 

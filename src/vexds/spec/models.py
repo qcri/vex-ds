@@ -421,7 +421,11 @@ class VDynSpec(BaseModel):
     #                 scheme that reads, #98). V_dyn creates the file before launch;
     #                 the tracer's audit hook records an `open` of it made from
     #                 inside the seed library (`file_read_canary`).
-    witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
+    #   "file_delete": the app deletes a file it should not (gitpython CVE-2026-44243,
+    #                 Jawed 2026-12-21). V_dyn plants a marker file before launch; the
+    #                 effect is its absence after the run, timed by the tracer's audit
+    #                 event that removed it.
+    witness: Literal["filesystem", "ssrf_canary", "file_read", "file_delete"] = "filesystem"
     # The real in-library function the sink leads to (e.g. "load_from_yaml"): the PoC
     # prompt's library context shows its source (build/context.py). V_dyn does not
     # read it.

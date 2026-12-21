@@ -185,13 +185,14 @@ def ok(r: RunRecord) -> tuple[bool, str | None]:
 
 
 def eff(r: RunRecord) -> list[EffectEvent]:
-    """Eff(P,x): the witness's events during the run, in time order. Eff holds iff the list
-    is not empty; any event at all makes not-Eff false (it stays strict)."""
+    """Eff(P,x): the witness's events during the run, in time order (an event whose time is
+    unknown last). Eff holds iff the list is not empty; any event at all makes not-Eff false
+    (it stays strict)."""
     if r.skipped:
         raise NotMeasured("Eff", r.skipped)
     if r.effects is None:
         raise NotMeasured("Eff", "the effect channel gave no reading")
-    return sorted(r.effects, key=lambda e: e.t)
+    return sorted(r.effects, key=lambda e: (e.t is None, e.t or 0))
 
 
 def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:

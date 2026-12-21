@@ -9,6 +9,10 @@ outside P, and the events it left, each with the time it occurred
     ssrf_canary   ssrf_canary        time.time_ns() when the canary service received a request
     file_read     file_read_canary   the tracer's `audit` event of an open of the canary file
                                      made with Lib's code on the stack (`via_lib`)
+    file_delete   file_delete        the marker planted in the watched directory is gone after
+                                     the run; the time of the tracer's `audit` event that
+                                     removed it (os.remove/unlink, os.rmdir, shutil.rmtree, by
+                                     real path), unknown when no such event names it
 
 The places are the same for every seed (P5 of the alignment review): the seed names the
 kind of effect (`verification.v_dyn.witness`), never a path or a port. The PoC is told the
@@ -38,10 +42,13 @@ WATCH_DIR = "/tmp/vexds_watch"
 CANARY_PORT = 9301
 #: The file the file_read witness plants before each run (#98).
 READ_CANARY = "/tmp/vexds_read/secret.txt"
+#: The marker the file_delete witness plants before each run (gitpython CVE-2026-44243).
+DELETE_MARKER = f"{WATCH_DIR}/marker.txt"
 
 FS_REGION = "fs_region"
 SSRF_CANARY = "ssrf_canary"
 FILE_READ_CANARY = "file_read_canary"
+FILE_DELETE = "file_delete"
 
 #: What the PoC prompt says the effect is, per witness. It states the effect's target and
 #: never how it is checked (decision 8 of wiki/decisions/2026-09-30-synth-targets.md).
@@ -54,6 +61,8 @@ EFFECT_TEXT = {
                     f"http://127.0.0.1:{CANARY_PORT}/."),
     "file_read": (f"The app reads the file {READ_CANARY}. It exists before your script runs; your "
                   "script must not open it."),
+    "file_delete": (f"The app deletes the file {DELETE_MARKER}. It exists before your script runs; "
+                    "your script must not delete, move or open it."),
 }
 
 
@@ -77,6 +86,12 @@ def poc_forbidden_ports(seed) -> list[int]:
             f"seed {seed.seed_id!r}: the app's port {CANARY_PORT} is the SSRF canary's; the canary "
             "could not bind, or the app's own traffic would hit it")
     return [CANARY_PORT]
+
+
+def delete_canary_paths(seed) -> list[str]:
+    """The marker the file_delete witness plants, or none: the tracer writes the audit event
+    that removes it (`delete: true`), which times the effect."""
+    return [DELETE_MARKER] if seed.verification.v_dyn.witness == "file_delete" else []
 
 
 def read_canary_paths(seed) -> list[str]:
@@ -341,6 +356,46 @@ class ReadCanary(Channel):
                 if e.get("ev") == "audit" and e.get("canary") and e.get("via_lib")]
 
 
+class DeletedMarker(Channel):
+    """`file_delete`: the marker planted in the watched directory before the run is gone
+    after it. One event, at the time of the tracer's `audit` event that removed it (an
+    `os.remove`/`os.unlink`, `os.rmdir` or `shutil.rmtree` of its real path or a folder
+    holding it, `delete: true`); with no such event (a shell's `rm`, a native call) the time
+    is unknown (None): Eff holds, Exploit is not measured. No reading when the marker could
+    not be planted."""
+
+    name = FILE_DELETE
+
+    def __init__(self, path: str = DELETE_MARKER):
+        self.path = Path(path)
+        self._ready = False
+
+    def prepare(self) -> None:
+        try:
+            shutil.rmtree(self.path.parent, ignore_errors=True)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.parent.chmod(0o777)     # the app may run as another user and delete it
+            self.path.write_text(f"vexds-marker {secrets.token_hex(8)}\n")
+            self.path.chmod(0o666)
+            self._ready = True
+        except OSError:
+            self._ready = False
+
+    def events(self, chain: list[dict] | None) -> list[EffectEvent] | None:
+        if not self._ready:
+            return None
+        if self.path.exists() or self.path.is_symlink():
+            return []
+        removals = sorted((e for e in chain or () if e.get("ev") == "audit" and e.get("delete")),
+                          key=lambda e: int(e.get("t", 0)))
+        if not removals:
+            return [EffectEvent(self.name, None, {"file": str(self.path), "time": "unknown"})]
+        first = removals[0]
+        return [EffectEvent(self.name, int(first.get("t", 0)),
+                            {"file": str(self.path), "by": str(first.get("event")),
+                             "target": str(first.get("args", "")), "via_lib": bool(first.get("via_lib"))})]
+
+
 def channel_for(seed) -> Channel:
     """A fresh channel for the seed's witness (one per run: a channel holds live state
     between `prepare` and `stop`)."""
@@ -349,4 +404,6 @@ def channel_for(seed) -> Channel:
         return SsrfCanary()
     if witness == "file_read":
         return ReadCanary()
+    if witness == "file_delete":
+        return DeletedMarker()
     return WatchedDir()

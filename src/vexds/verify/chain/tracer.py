@@ -58,7 +58,7 @@ How it traces
   fq_call in sys.modules (looked up through `__dict__` only, no getattr hooks run).
 
 The config (JSON): `out`, `lib_top`, `entry` {fq_call, class_ctor}, `root_cause` [{file,
-function}], `sink`, `site_files`, `read_canary`, `caps`. `sink` is "entry" (entering a root
+function}], `sink`, `site_files`, `read_canary`, `delete_canary`, `caps`. `sink` is "entry" (entering a root
 cause is the sink) or {"functions": [{file, function}], "calls": [callee text, ...]}: the sink
 lines are the calls in those functions whose callee text is listed, whether or not the
 functions are root causes (the sink need not lie inside F_c; Jawed, 2026-12-21). A sink
@@ -77,8 +77,9 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
   cap      role, fn, limit (+ file, line for a line)        (calls or hits past calls_per_function)
   line     role, fn, file, line (+ callee for a sink)       (every hit up to calls_per_function)
   error    exc, msg, file, line, via                        (excepthook / thread / handler)
-  audit    event, args, via_lib (+ canary)                  (open of a read canary, processes,
-                                                             sockets, unpickling; capped)
+  audit    event, args, via_lib (+ canary, delete)          (open of a read canary, removal of a
+                                                             delete marker, processes, sockets,
+                                                             unpickling; capped)
   fork     ppid
   status   code                                             (record_status: an http status P sent)
   run      app, transport                                   (record_run: P's code starts)
@@ -540,7 +541,8 @@ _LINE_CODES = {}         # id(code) -> _Code (monitoring LINE)
 _ROLE_CODES = {}         # id(code) -> code (monitoring PY_RETURN / PY_UNWIND)
 _TLS = None
 _CANARY = {"paths": {}, "ids": set()}
-_AUDIT_LEFT = {"app": 100, "lib": 50, "canary_app": 10, "canary_lib": 10}
+_DELETE = set()          # realpaths of the file_delete markers
+_AUDIT_LEFT = {"app": 100, "lib": 50, "canary_app": 10, "canary_lib": 10, "delete": 10}
 
 
 def _realpath(p):
@@ -1150,7 +1152,9 @@ def _hook_errors():
 _AUDITED = frozenset([
     "open", "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn",
     "os.fork", "os.forkpty", "pickle.find_class", "socket.connect",
+    "os.remove", "os.rmdir", "shutil.rmtree",
 ])
+_REMOVALS = frozenset(["os.remove", "os.rmdir", "shutil.rmtree"])   # os.unlink raises os.remove
 
 
 def _lib_code(filename):
@@ -1215,11 +1219,27 @@ def _audit_target(event, args):
     return str(args[0]) if args else ""
 
 
-def _audit_write(event, target, via, canary):
-    # Own budgets for the canary (P's own opens of it and Lib's apart) and for Lib's events,
-    # so a chatty app cannot push the exploit's own event out of the record (#119 review);
-    # Lib's other events may also use the app's budget.
-    if canary:
+def _removes_marker(path):
+    """A removal of `path` takes a file_delete marker: the marker itself, or a folder holding
+    it (by real path; resolved before the removal, while it still exists)."""
+    if isinstance(path, bytes):
+        path = os.fsdecode(path)
+    if not isinstance(path, str):
+        try:
+            path = os.fspath(path)
+        except TypeError:
+            return False
+    real = _realpath(path)
+    return any(m == real or m.startswith(real.rstrip(os.sep) + os.sep) for m in _DELETE)
+
+
+def _audit_write(event, target, via, canary, delete=False):
+    # Own budgets for the canary (P's own opens of it and Lib's apart), for the removal of a
+    # file_delete marker, and for Lib's events, so a chatty app cannot push the exploit's own
+    # event out of the record (#119 review); Lib's other events may also use the app's budget.
+    if delete:
+        budgets = ("delete",)
+    elif canary:
         budgets = ("canary_lib",) if via else ("canary_app",)
     else:
         budgets = ("lib", "app") if via else ("app",)
@@ -1232,6 +1252,8 @@ def _audit_write(event, target, via, canary):
     rec = {"event": event, "args": target[:200], "via_lib": bool(via)}
     if canary:
         rec["canary"] = True
+    if delete:
+        rec["delete"] = True
     _emit("audit", rec)
 
 
@@ -1263,6 +1285,11 @@ def _audit(event, args):
                 return
             if _LIB_DIRS and _via_lib(f):
                 _audit_write("open", path, True, False)
+            return
+        if event in _REMOVALS:
+            # Only the removal of a file_delete marker: it times that witness's effect.
+            if _DELETE and args and _removes_marker(args[0]):
+                _audit_write(event, str(args[0]), _via_lib(f), False, delete=True)
             return
         _audit_write(event, _audit_target(event, args), _via_lib(f), False)
     except Exception:
@@ -1488,6 +1515,8 @@ def install(config_path=None):
         backend = "monitoring" if sys.version_info >= (3, 12) else "settrace"
         _emit("start", {"py": "%d.%d.%d" % sys.version_info[:3], "lib_found": lib_found,
                         "backend": backend, "lib_dirs": list(_LIB_DIRS)})
+        for p in cfg.get("delete_canary") or []:
+            _DELETE.add(_realpath(p))
         for p in cfg.get("read_canary") or []:
             _CANARY["paths"][_realpath(p)] = p
             try:

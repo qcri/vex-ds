@@ -50,7 +50,7 @@ class Chain:
     lib_top: str                                # Lib's top module (`yaml`)
     root_cause: tuple[ChainFunction, ...]       # F_c
     sink: str | tuple[str, ...]                 # H_c
-    witness: str                                # eps_c: filesystem | ssrf_canary | file_read
+    witness: str                                # eps_c: filesystem | ssrf_canary | file_read | file_delete
     fq_call: str = ""                           # the seed's `Head.name` (`parquet.read_table`)
     sink_functions: tuple[ChainFunction, ...] | None = None   # where H_c's calls are
 
