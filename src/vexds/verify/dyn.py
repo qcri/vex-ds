@@ -917,7 +917,11 @@ def run_program(sandbox: Sandbox, seed: Seed, chain: Chain, *, run: str, image: 
         started = port_up or exit_code == 0
     else:
         printed = app_stdout
-        started = any(e.get("ev") == "run" for e in events or ())
+        if any(e.get("ev") == "start" and "error" not in e for e in events or ()):
+            started = any(e.get("ev") == "run" for e in events)
+        else:
+            # The tracer never started: whether P ran (and so took its input) is not known.
+            started = delivered = None
     answer = answer_of(printed, is_http)
     record = RunRecord(
         run=run, image=image,

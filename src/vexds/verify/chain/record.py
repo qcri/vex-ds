@@ -26,7 +26,8 @@ class DriverRecord:
 
     transport   "http" | "cli"
     started     P started (http: bound its port, or a non-server ran to a clean exit;
-                cli: the interpreter ran the app)
+                cli: the bootstrap ran the app's code). None = not readable (cli: the
+                tracer never started)
     delivered   the input reached P: http, the accepted-connection counter rose while the
                 PoC ran; cli, the PoC's payload was built and placed. None = not readable.
     statuses    the http statuses P sent (empty: none recorded, e.g. a server that does
@@ -38,7 +39,7 @@ class DriverRecord:
                 whole run is the request. Calls before it are P's startup (`observe.args`).
     """
     transport: Literal["http", "cli"]
-    started: bool
+    started: bool | None
     delivered: bool | None
     statuses: tuple[int, ...] = ()
     exit_code: int | None = None
@@ -89,7 +90,8 @@ class RunRecord:
         effects = d.get("effects")
         return cls(run=d["run"], image=d.get("image", "vuln"),
                    driver=None if drv is None else DriverRecord(
-                       transport=drv["transport"], started=bool(drv["started"]),
+                       transport=drv["transport"],
+                       started=None if drv.get("started") is None else bool(drv["started"]),
                        delivered=drv.get("delivered"),
                        statuses=tuple(drv.get("statuses") or ()), exit_code=drv.get("exit_code"),
                        answer=drv.get("answer"), request_t=drv.get("request_t")),

@@ -244,3 +244,12 @@ def test_fixed_attack_readings():
     blind = P.fixed_attack(rec(None, effects=None), CHAIN)
     assert (blind.eff, blind.api_c_executed) == (None, None)
     assert set(blind.not_measured) == {"Eff", "Exec"}
+
+
+def test_recv_not_measured_when_the_driver_cannot_tell_p_started():
+    """A CLI run whose tracer never started: no `run` event can tell, so Recv is not
+    measured (not false, which would blame the PoC)."""
+    with pytest.raises(O.NotMeasured, match="whether P started"):
+        O.recv(rec(driver=DriverRecord("cli", None, None, exit_code=1)))
+    r = rec(driver=DriverRecord("cli", None, None, exit_code=1))
+    assert RunRecord.from_dict(r.to_dict()).driver.started is None

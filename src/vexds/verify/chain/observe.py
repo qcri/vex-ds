@@ -145,6 +145,8 @@ def recv(r: RunRecord) -> bool:
     """Recv(P,x): P started and received x (http: the accepted-connection count rose while
     the PoC ran; cli: P started with the PoC's payload), both read by the driver."""
     d = _driver(r, "Recv")
+    if d.started is None:
+        raise NotMeasured("Recv", "the driver could not tell whether P started (no chain trace)")
     if d.delivered is None:
         raise NotMeasured("Recv", "the driver could not tell whether the input was delivered")
     return bool(d.started and d.delivered)
