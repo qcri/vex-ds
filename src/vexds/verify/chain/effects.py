@@ -11,8 +11,9 @@ outside P, and the events it left, each with the time it occurred
                                      made with Lib's code on the stack (`via_lib`)
     file_delete   file_delete        the marker planted in the watched directory is gone after
                                      the run; the time of the tracer's `audit` event that
-                                     removed it (os.remove/unlink, os.rmdir, shutil.rmtree, by
-                                     real path), unknown when no such event names it
+                                     removed it (os.remove/unlink, os.rmdir, shutil.rmtree,
+                                     os.rename/replace, by real path), unknown when no such
+                                     event names it
 
 The places are the same for every seed (P5 of the alignment review): the seed names the
 kind of effect (`verification.v_dyn.witness`), never a path or a port. The PoC is told the
@@ -359,8 +360,8 @@ class ReadCanary(Channel):
 class DeletedMarker(Channel):
     """`file_delete`: the marker planted in the watched directory before the run is gone
     after it. One event, at the time of the tracer's `audit` event that removed it (an
-    `os.remove`/`os.unlink`, `os.rmdir` or `shutil.rmtree` of its real path or a folder
-    holding it, `delete: true`); with no such event (a shell's `rm`, a native call) the time
+    `os.remove`/`os.unlink`, `os.rmdir`, `shutil.rmtree` or `os.rename`/`os.replace` (moved
+    away) of its real path or a folder holding it, `delete: true`); with no such event (a shell's `rm`, a native call) the time
     is unknown (None): Eff holds, Exploit is not measured. No reading when the marker could
     not be planted."""
 

@@ -211,14 +211,22 @@ def test_blocked():
     assert P.blocked(_x([]), []) is False
 
 
+def _exploit_holds(effects, sink_t, client_ok=True):
+    chain = [ev(1, 10, "call", role="root_cause", fn="Environment.from_string", id=1, args={})]
+    if sink_t is not None:
+        chain.append(ev(2, sink_t, "line", role="sink", file="/l/jinja2/env.py", line=50, fn="x"))
+    poc = [] if client_ok else [{"event": "open", "target": "/w/x"}]
+    return P.exploit_failure(rec(chain, effects=effects, poc=poc), CHAIN) is None
+
+
 def test_exploit_time_order_and_client():
     effects = [EffectEvent("fs_region", 50)]
-    assert P.exploit(effects, _x(sink_t=40), True) is True
-    assert P.exploit(effects, _x(sink_t=50), True) is False
-    assert P.exploit(effects, _x(sink_t=60), True) is False
-    assert P.exploit(effects, _x(), True) is False
-    assert P.exploit([], _x(sink_t=40), True) is False
-    assert P.exploit(effects, _x(sink_t=40), False) is False
+    assert _exploit_holds(effects, 40) is True
+    assert _exploit_holds(effects, 50) is False
+    assert _exploit_holds(effects, 60) is False
+    assert _exploit_holds(effects, None) is False
+    assert _exploit_holds([], 40) is False
+    assert _exploit_holds(effects, 40, client_ok=False) is False
 
 
 # ---- the #188 audit --------------------------------------------------------------------
@@ -228,12 +236,13 @@ SINKED = [ev(1, 200, "call", role="entry", fn="jinja2.Template", id=1, args={}),
           ev(3, 220, "line", role="sink", file="/l/jinja2/env.py", line=50, fn="x")]
 
 
-def test_audit_reference_is_exploit():
-    assert P.audit_reference(rec(SINKED, effects=[EffectEvent("fs_region", 230)]), CHAIN) is True
-    assert P.audit_reference(rec(SINKED, effects=[EffectEvent("fs_region", 215)]), CHAIN) is False
-    assert P.audit_reference(rec(SINKED), CHAIN) is False
+def test_the_audit_reference_is_exploit():
+    """The audit's attack on Lib@vuln decides Exploit (`exploit_failure`)."""
+    assert P.exploit_failure(rec(SINKED, effects=[EffectEvent("fs_region", 230)]), CHAIN) is None
+    assert P.exploit_failure(rec(SINKED, effects=[EffectEvent("fs_region", 215)]), CHAIN)
+    assert P.exploit_failure(rec(SINKED), CHAIN) == "no effect event"
     with pytest.raises(O.NotMeasured):
-        P.audit_reference(rec(SINKED, effects=None), CHAIN)
+        P.exploit_failure(rec(SINKED, effects=None), CHAIN)
 
 
 def test_fixed_attack_readings():

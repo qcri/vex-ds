@@ -136,7 +136,7 @@ class VulnLocation(BaseModel):
     # call to `fq_call` -- the alias tells V_spec "this wrapper call IS the sink
     # site", so its dead-guard / constant-arg / presence postconditions are checked
     # right there on app.py without going interprocedural. It is an ASSERTION (the
-    # seed claims the wrapper reaches the sink); V_dyn's coverage proves the reach.
+    # seed claims the wrapper reaches the sink); V_dyn's chain trace proves the reach.
     #   e.g. reach_via: ["RichPromptTemplate.format"]  # -> banks.Prompt.text
     reach_via: list[str] = Field(default_factory=list)
     # transitive (a V_stat/admission concern): when True, V_stat's CodeQL engine
@@ -155,7 +155,7 @@ class VulnLocation(BaseModel):
     # The calls inside `vulnerable_functions` where the harm happens (schema v2
     # `sink.harmful_calls`, #143 review, Jawed 2026-11-19): each the callee's dotted
     # text as the library's code writes it (`jinja2.Template`). A VCCA mutant's
-    # harmless run must execute the line of one of them (`vulnerable_function_reached`):
+    # harmless run must execute the line of one of them (H_c ∩ Exec on x_h, Table 2):
     # entering the function is not enough (titiler: `_process_gen` entered with
     # `gens=[]`, its jinja2.Template never runs). `entry`: the harm runs on every
     # path through the function, so entering it is the test. None with

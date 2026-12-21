@@ -79,9 +79,9 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
   cap      role, fn, limit (+ file, line for a line)        (calls or hits past calls_per_function)
   line     role, fn, file, line (+ callee for a sink)       (every hit up to calls_per_function)
   error    exc, msg, file, line, via                        (excepthook / thread / handler)
-  audit    event, args, via_lib (+ canary, delete)          (open of a read canary, removal of a
-                                                             delete marker, processes, sockets,
-                                                             unpickling; capped)
+  audit    event, args, via_lib (+ canary, delete)          (open of a read canary, removal or
+                                                             move of a delete marker, processes,
+                                                             sockets, unpickling; capped)
   fork     ppid
   status   code                                             (record_status: an http status P sent)
   run      app, transport                                   (record_run: P's code starts)
@@ -1243,9 +1243,10 @@ def _hook_errors():
 _AUDITED = frozenset([
     "open", "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn",
     "os.fork", "os.forkpty", "pickle.find_class", "socket.connect",
-    "os.remove", "os.rmdir", "shutil.rmtree",
+    "os.remove", "os.rmdir", "shutil.rmtree", "os.rename",
 ])
-_REMOVALS = frozenset(["os.remove", "os.rmdir", "shutil.rmtree"])   # os.unlink raises os.remove
+# os.unlink raises os.remove; os.replace raises os.rename (src first): moving the marker away
+_REMOVALS = frozenset(["os.remove", "os.rmdir", "shutil.rmtree", "os.rename"])
 
 
 def _lib_code(filename):

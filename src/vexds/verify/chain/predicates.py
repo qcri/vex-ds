@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from vexds.verify.chain import observe as O
-from vexds.verify.chain.record import EffectEvent, RunRecord
+from vexds.verify.chain.record import RunRecord
 from vexds.verify.chain.seedchain import Chain
 
 #: The classes whose mutation removes chain points: CNP uninstalls Lib (api_c, F_c and H_c
@@ -32,14 +32,6 @@ VCNP = "VCNP"
 def blocked(ex: O.Exec, errors: list[O.ErrorPoint]) -> bool:
     """Blocked_t: a site of t executed, and every escaping error was raised at a site."""
     return bool(ex.sites) and all(e.point in ex.sites for e in errors)
-
-
-def exploit(effects: list[EffectEvent], ex: O.Exec, client_ok: bool) -> bool:
-    """Exploit: an effect, a sink executed, the first effect strictly after the first sink,
-    and the PoC stayed a client (P, not the PoC, caused eps_c). `ex` is the request's Exec."""
-    first_sink = ex.first_sink_t
-    known = [e.t for e in effects if e.t is not None]
-    return (bool(known) and first_sink is not None and min(known) > first_sink and client_ok)
 
 
 def blind(ex: O.Exec, *kinds: str) -> str | None:
@@ -106,12 +98,6 @@ def not_located(ex: O.Exec, cls: str, *roles: str) -> str | None:
 
 
 # ---- the #188 audit --------------------------------------------------------------------
-
-def audit_reference(xa_vuln: RunRecord, chain: Chain) -> bool:
-    """The audit's attack on Lib@vuln (the reference run) decides Exploit; False is
-    `effect_not_reproduced`. Raises `observe.NotMeasured` when a collector gave nothing."""
-    return exploit_failure(xa_vuln, chain) is None
-
 
 @dataclass(frozen=True)
 class FixedAttack:

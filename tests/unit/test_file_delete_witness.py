@@ -157,6 +157,8 @@ def _run_app(tmp_path: Path, body: str) -> tuple[list[dict], list[EffectEvent] |
     ("os.unlink(MARKER)", "os.remove"),
     ("os.chdir(os.path.dirname(MARKER))\nos.unlink('marker.txt')", "os.remove"),   # a relative name
     ("shutil.rmtree(os.path.dirname(MARKER))", "shutil.rmtree"),                 # the folder holding it
+    ("os.rename(MARKER, MARKER + '.gone')", "os.rename"),                          # moved away
+    ("os.replace(MARKER, '/tmp/elsewhere-' + str(os.getpid()))", "os.rename"),
 ])
 def test_the_removal_in_p_is_timed_by_its_audit_event(tmp_path, body, event):
     chain, effects = _run_app(tmp_path, body)

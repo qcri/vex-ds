@@ -772,7 +772,7 @@ def run_verify_container(
 
     `staging_dir` holds app.py / poc.py / seed.json / harness.json /
     run_harness.py (written by verify._verify_docker). It is bind-mounted
-    read-write at /app (the app rewrites app.py + emits its coverage trace
+    read-write at /app (the app rewrites app.py + V_dyn's chain trace lands
     there); the security-sensitive canary lands in the container-private tmpfs
     /tmp. Returns the parsed one-line JSON verdict from run_harness.py; on any
     failure returns a dict carrying `docker_error` so the caller can surface a
