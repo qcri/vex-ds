@@ -20,7 +20,9 @@ it instrumentation of the chain:
   every status P sends through http.server's send_response (werkzeug's dev server too) is a
   `status` event (Ok: no 5xx but 501);
 - SIGTERM (V_dyn stops a server with it) runs the exit handlers, so the tracer writes its
-  `end` and the last `resolve` of an entry point it was still looking for, then exits 0.
+  `end` and the last `resolve` of an entry point it was still looking for, then exits 0;
+- an error escaping the app's module (not SystemExit) is written to Err here as well, so an
+  app that replaces sys.excepthook cannot hide it.
 
 Standard library only, Python 3.8 syntax: it runs in E(P) and adds nothing to it.
 """
@@ -85,7 +87,16 @@ def main():
     sys.argv = [app] + (json.loads(argv) if argv else [])
     sys.path[0] = os.path.dirname(os.path.abspath(app))
     tracer.record_run(app, os.environ.get("VEXDS_TRANSPORT", ""))
-    runpy.run_path(app, run_name="__main__")
+    try:
+        runpy.run_path(app, run_name="__main__")
+    except SystemExit:
+        raise
+    except BaseException as exc:
+        # An app may replace sys.excepthook (rich.traceback.install, typer with rich), and
+        # the tracer's hook would never see the error escaping P: written here, once (the
+        # tracer drops the hook's copy of the same exception).
+        tracer.record_error(exc, via="excepthook")
+        raise
 
 
 if __name__ == "__main__":

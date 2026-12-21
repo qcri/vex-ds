@@ -1114,7 +1114,14 @@ def _start_monitoring():
 
 # ---- errors escaping P -----------------------------------------------------------------------
 
+_ERRORS_SEEN = []        # the exceptions already written (the bootstrap's and the hook's)
+
+
 def _error(etype, exc, tb, via):
+    if exc is not None:
+        if any(e is exc for e in _ERRORS_SEEN):
+            return
+        _ERRORS_SEEN.append(exc)
     try:
         while tb is not None and tb.tb_next is not None:
             tb = tb.tb_next

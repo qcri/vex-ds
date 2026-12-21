@@ -23,7 +23,7 @@ CHAIN = Path(dyn.__file__).resolve().parent / "chain"
 
 def _start(tmp_path: Path, app: str, *, argv=None, transport="stdin") -> tuple[subprocess.Popen, Path]:
     work = tmp_path / "work"
-    work.mkdir()
+    work.mkdir(parents=True)
     shutil.copyfile(CHAIN / "tracer.py", work / dyn.TRACER_FILE)
     shutil.copyfile(CHAIN / "bootstrap.py", work / dyn.BOOT_FILE)
     (work / "app.py").write_text(app)
@@ -125,3 +125,27 @@ def test_site_files_are_ps_files_with_the_raise_and_a_vcnp_stub(tmp_path):
     (tmp_path / dyn.BOOT_FILE).write_text("raise NotImplementedError('feature disabled')\n")   # harness, not P
     got = dyn.site_files(tmp_path, stubs=["yaml/__init__.py"])
     assert got == [str((tmp_path / "pkg" / "guard.py").resolve()), "yaml/__init__.py"]
+
+
+
+def test_an_app_that_replaces_the_excepthook_still_has_its_error_recorded_once(tmp_path):
+    """rich.traceback.install and typer replace sys.excepthook: the error escaping P is
+    still in Err, written once (the bootstrap's and the hook's copy are one exception)."""
+    app = ("import sys\n"
+           "sys.excepthook = lambda *a: sys.stderr.write('pretty traceback\\n')\n"
+           "raise ValueError('boom')\n")
+    code, _, stderr, events = _run(tmp_path, app)
+    assert code == 1 and "pretty traceback" in stderr
+    (err,) = [e for e in events if e["ev"] == "error"]
+    assert (err["exc"], err["line"], err["via"]) == ("ValueError", 3, "excepthook")
+
+
+def test_an_error_with_the_tracers_hook_in_place_is_written_once(tmp_path):
+    code, _, _, events = _run(tmp_path, "raise KeyError('k')\n")
+    assert code == 1 and len([e for e in events if e["ev"] == "error"]) == 1
+
+
+def test_a_clean_or_explicit_exit_is_no_error(tmp_path):
+    for i, app in enumerate(("import sys\nsys.exit(0)\n", "import sys\nsys.exit(4)\n")):
+        _, _, _, events = _run(tmp_path / str(i), app)
+        assert not [e for e in events if e["ev"] == "error"]
