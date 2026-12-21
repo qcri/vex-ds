@@ -152,10 +152,14 @@ def rejections_in_db(ds: Path) -> dict[str, list[tuple[str, str, str]]] | None:
     return _REJ_ROWS[key]
 
 
-def _known(cause: str | None) -> str:
-    """A cause the table has a row for, else `other` (e.g. a part typed before a cause was
-    dropped), so every attempt is counted in a row."""
-    return cause if cause in {c for c, _, _ in CAUSES} else rej.OTHER
+def _known(cause: str | None, where: str = "") -> str:
+    """A cause the table has a row for. Any other one was written by a build made before
+    V_dyn's chain trace (`fs_region`, `library_reach`, `fixed_run`, ...): such builds are
+    rebuilt, not read (Jawed, 2026-12-21), so it raises OldVerdict rather than counting
+    the attempt as `other`."""
+    if cause in {c for c, _, _ in CAUSES}:
+        return cause
+    raise OldVerdict(f"{where}: rejection cause {cause!r}" if where else f"rejection cause {cause!r}")
 
 
 def seed_rejections(seed_dir: Path) -> tuple[list[str], int]:
@@ -167,13 +171,14 @@ def seed_rejections(seed_dir: Path) -> tuple[list[str], int]:
         mine = rows.get(seed_dir.name, [])
         attempts = sorted((r for r in mine if r[1] == rej.SYNTH_REJECTED and ".attempt-" in r[0]),
                           key=lambda r: int(r[0].rsplit("-", 1)[1]))
-        return [_known(r[2]) for r in attempts], sum(1 for r in mine if r[1] == rej.OBF_REFUSED)
+        return ([_known(r[2], f"{seed_dir}/{r[0]}") for r in attempts],
+                sum(1 for r in mine if r[1] == rej.OBF_REFUSED))
     causes = []
     for vj in sorted((seed_dir / progstore.STORE_REJ).glob("synth.attempt-*/verdict.json"),
                      key=lambda p: int(p.parent.name.rsplit("-", 1)[1])):
         try:
             found = rej.read(vj.parent)
-            causes.append(_known(found["rej_cause"]) if found
+            causes.append(_known(found["rej_cause"], str(vj.parent)) if found
                           else rejection_cause(json.loads(vj.read_text())))
         except (OSError, json.JSONDecodeError, KeyError, ValueError):
             causes.append(rej.OTHER)

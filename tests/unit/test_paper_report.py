@@ -453,9 +453,13 @@ def test_without_a_db_the_rejection_json_is_read_before_the_verdict(tmp_path):
     r = tmp_path / "s" / "D_rej" / "synth.obf-rename_locals"
     rejection.write(r, rejection.refused("rename-back: x"))
     assert paper.seed_rejections(tmp_path / "s") == (["comment_strip"], 1)
-    # A cause the table has no row for (`reuse_gate`, dropped 2026-11-26) counts as other.
-    rejection.write(d, rejection.record("synth_rejected", "reuse_gate"))
-    assert paper.seed_rejections(tmp_path / "s") == (["other"], 1)
+    # A cause the table has no row for was written before the chain trace (`fs_region`,
+    # `reuse_gate`, ...): the build is rebuilt, not read as `other` (review 12-21).
+    from vexds.verify.dyn import OldVerdict
+    for old in ("reuse_gate", "fs_region", "fixed_run"):
+        rejection.write(d, rejection.record("synth_rejected", old))
+        with pytest.raises(OldVerdict, match=f"rejection cause '{old}'.*rebuild"):
+            paper.seed_rejections(tmp_path / "s")
 
 
 def test_an_infra_error_or_a_failed_model_call_is_not_a_failed_attempt():
