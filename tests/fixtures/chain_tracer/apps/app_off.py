@@ -10,6 +10,13 @@ try:
 except ImportError:
     nolib_at_all = None
 
+# A site in the module's own code (CNP's guard at a top-level use of Lib).
+if len(sys.argv) > 1 and sys.argv[1] == "toplevel":
+    if nolib_at_all is not None:
+        nolib_at_all.run()
+    else:
+        raise NotImplementedError("feature disabled")
+
 
 def handler(path):
     if False:
@@ -29,11 +36,6 @@ def main(mode, path):
         t = threading.Thread(target=handler, args=(path,))
         t.start()
         t.join()
-    elif mode == "module":
-        if nolib_at_all is not None:
-            nolib_at_all.run()
-        else:
-            raise NotImplementedError("feature disabled")
 
 
 if __name__ == "__main__":

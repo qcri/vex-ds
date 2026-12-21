@@ -38,11 +38,11 @@ How it traces
 - Python 3.8 to 3.11: `sys.settrace` (and `threading.settrace`). Its global function sees every
   Python call; it returns a local tracer only for the code objects of the chain functions and of
   the code holding a sink line or a site, and None (no further events) everywhere else. Line
-  events are switched on (`f_trace_lines`) only in code holding a sink line or a site, and in
-  chain generators (to tell a yield from an exception, see `_leave`). settrace, not setprofile,
-  for the calls: its global function already sees every call (one callback per call, where
-  setprofile adds one per return and per C call), and only a local trace function gets the
-  `exception` event that names the error a chain function is left by.
+  events are switched on (`f_trace_lines`) only in code holding a sink line or a site.
+  settrace, not setprofile, for the calls: its global function already sees every call (one
+  callback per call, where setprofile adds one per return and per C call), and only a local
+  trace function gets the `exception` event that names the error a chain function is left by.
+  A generator's activation is one call (first start to end): resumes and yields are no events.
 - Python 3.12+: `sys.monitoring` with its own tool id: PY_START (DISABLE returned for every code
   object that is not a chain function), PY_UNWIND (global by nature), and, set locally on the
   code objects that need them, PY_RETURN and LINE (DISABLE once a watched line was hit). If no
@@ -489,12 +489,13 @@ class _Role(object):
 
 class _Act(object):
     """One activation of a chain function (a generator's lasts until it finishes)."""
-    __slots__ = ("aid", "roles", "code", "gen", "exc", "local")
+    __slots__ = ("aid", "roles", "code", "gen", "exc", "exc_at", "local")
 
     def __init__(self, aid, roles, code):
         self.aid, self.roles, self.code = aid, roles, code
         self.gen = bool(code.co_flags & _CO_GEN)
-        self.exc = None
+        self.exc = None          # settrace: the last exception seen in the frame
+        self.exc_at = -1         # and the instruction it was seen at
         self.local = None
 
 
@@ -876,6 +877,7 @@ def _frame_tracer(frame, code, c):
     fid = id(frame)
     act = _ACTIVE.get(fid)
     if act is not None and act.code is code:        # a generator resumed
+        act.exc = None
         return act.local
     act = _enter(frame, code, c) if c.roles else None
     if act is None:
@@ -886,7 +888,7 @@ def _frame_tracer(frame, code, c):
         frame.f_trace_lines = True
         return c.tracer
     act.local = _act_tracer(act, c.lines)
-    frame.f_trace_lines = bool(c.lines) or act.gen
+    frame.f_trace_lines = bool(c.lines)
     _ACTIVE[fid] = act
     return act.local
 
@@ -908,13 +910,12 @@ def _act_tracer(act, lines):
     def local(frame, event, arg):
         try:
             if event == "line":
-                act.exc = None                      # the exception was handled
-                if lines:
-                    m = lines.get(frame.f_lineno)
-                    if m is not None:
-                        _hit(m)
+                m = lines.get(frame.f_lineno)
+                if m is not None:
+                    _hit(m)
             elif event == "exception":
                 act.exc = arg[1] if arg[1] is not None else arg[0]
+                act.exc_at = frame.f_lasti
             elif event == "return":
                 _leave(frame, act, arg)
         except Exception:
@@ -924,15 +925,20 @@ def _act_tracer(act, lines):
 
 
 def _leave(frame, act, value):
-    """A 'return' event: a return, a yield (generators: not the end), or an exception leaving
-    the frame (the instruction it stopped on is not a return)."""
+    """A 'return' event: a return, a yield (a generator suspended, not ended), or an exception
+    leaving the frame. The frame stopped on a return instruction for a return; on a yield for
+    a yield, and also for an exception thrown in at that yield (gen.close()): from 3.10 the
+    frame's last instruction is put back to where the exception was raised after any cleanup
+    (with, finally) ran, so the exception left the frame when it was seen at that very
+    instruction. (Limit: an exception thrown in, caught, and followed by a yield at the same
+    instruction reads as leaving the frame.)"""
     code = act.code
     i = frame.f_lasti
     op = code.co_code[i] if 0 <= i < len(code.co_code) else None
     if op in _RET_OPS:
         _ACTIVE.pop(id(frame), None)
         _returned(act, value)
-    elif act.gen and op in _YIELD_OPS and act.exc is None:
+    elif act.gen and op in _YIELD_OPS and not (act.exc is not None and act.exc_at == i):
         return                                       # suspended
     else:
         _ACTIVE.pop(id(frame), None)

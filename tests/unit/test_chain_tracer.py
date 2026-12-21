@@ -1,0 +1,480 @@
+"""The chain tracer (src/vexds/verify/chain/tracer.py, collector 1 of
+wiki/decisions/2026-12-21-vdyn-chain-observations.md).
+
+The tracer runs inside the program's own interpreter, so each test runs a fixture app through it
+in a subprocess, under every Python 3.8 to 3.13 that `uv python find` gives (missing ones are
+skipped), and reads `_vexds_chain.jsonl`. The fixture library `chainlib` lives in a directory
+named site-packages (tests/fixtures/chain_tracer/), where the tracer looks for Lib's files.
+"""
+
+from __future__ import annotations
+
+import ast
+import functools
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from vexds.verify.chain import tracer as T
+
+ROOT = Path(__file__).resolve().parents[2]
+TRACER = ROOT / "src" / "vexds" / "verify" / "chain" / "tracer.py"
+FIX = ROOT / "tests" / "fixtures" / "chain_tracer"
+SITE = FIX / "site-packages"
+APPS = FIX / "apps"
+CORE = str((SITE / "chainlib" / "core.py").resolve())
+VERSIONS = ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
+
+
+@functools.lru_cache(maxsize=None)
+def _python(version: str) -> str | None:
+    uv = shutil.which("uv")
+    if uv is None:
+        return None
+    try:
+        found = subprocess.run([uv, "python", "find", "--no-project", version],
+                               capture_output=True, text=True, timeout=60)
+        path = found.stdout.strip()
+        if found.returncode != 0 or not path:
+            return None
+        ver = subprocess.run([path, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return path if ver.stdout.strip() == version else None
+
+
+@pytest.fixture(params=VERSIONS)
+def py(request) -> str:
+    path = _python(request.param)
+    if path is None:
+        pytest.skip(f"no Python {request.param} through uv")
+    return path
+
+
+class Run:
+    def __init__(self, proc, events, work):
+        self.proc, self.events, self.work = proc, events, work
+
+    def of(self, ev, **match):
+        return [e for e in self.events if e["ev"] == ev
+                and all(e.get(k) == v for k, v in match.items())]
+
+    def one(self, ev, **match):
+        found = self.of(ev, **match)
+        assert len(found) == 1, (ev, match, found, self.proc.stderr)
+        return found[0]
+
+
+def run_app(py, tmp_path, app, *args, fq="chainlib.entry", class_ctor=False,
+            root=(("chainlib/core.py", "_read"),), sink=("open",), sites=None,
+            caps=None, lib_top="chainlib", extra=None, cmd=None) -> Run:
+    work = tmp_path / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    shutil.copy(TRACER, work / "tracer.py")
+    shutil.copy(APPS / app, work / app)
+    (work / "data.txt").write_text("hello\nworld\n")
+    out = work / "_vexds_chain.jsonl"
+    cfg = {"out": str(out), "lib_top": lib_top,
+           "entry": {"fq_call": fq, "class_ctor": class_ctor},
+           "root_cause": [{"file": f, "function": q} for f, q in root],
+           "sink": sink if sink == "entry" else list(sink),
+           "site_files": [str(work / app)] if sites is None else list(sites),
+           "caps": caps or {"calls_per_function": 50, "repr_chars": 300}}
+    cfg.update(extra or {})
+    (work / "_vexds_chain.json").write_text(json.dumps(cfg))
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "VIRTUAL_ENV"))}
+    env.update(PYTHONPATH=str(SITE), PYTHONDONTWRITEBYTECODE="1",
+               VEXDS_CHAIN_CONFIG=str(work / "_vexds_chain.json"))
+    argv = cmd if cmd is not None else ["tracer.py", app, *args]
+    proc = subprocess.run([py, *argv], cwd=work, env=env, capture_output=True, text=True,
+                          timeout=120)
+    events = ([json.loads(line) for line in out.read_text().splitlines()]
+              if out.exists() else [])
+    return Run(proc, events, work)
+
+
+def _well_formed(run: Run) -> None:
+    by_pid: dict[int, list[dict]] = {}
+    for e in run.events:
+        assert {"ev", "seq", "t", "pid"} <= set(e), e
+        by_pid.setdefault(e["pid"], []).append(e)
+    for evs in by_pid.values():
+        assert [e["seq"] for e in evs] == list(range(len(evs)))
+        assert [e["t"] for e in evs] == sorted(e["t"] for e in evs)
+
+
+# ---- the chain ---------------------------------------------------------------------------------
+
+def test_function_entry_decorated_root_cause_and_sink(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "entry", "data.txt")
+    assert r.proc.returncode == 0, r.proc.stderr
+    _well_formed(r)
+    start = r.one("start")
+    assert start["lib_found"] is True
+    assert r.one("resolve", role="entry")["found"] is True
+    assert r.one("resolve", role="root_cause") == {**r.one("resolve", role="root_cause"),
+                                                    "found": True, "file": CORE, "line": 18}
+    assert r.one("resolve", role="sink")["line"] == 19
+    entry = r.one("call", role="entry")
+    rc = r.one("call", role="root_cause")
+    sink = r.one("line", role="sink")
+    assert entry["args"] == {"path": "'data.txt'", "mode": "'r'"}
+    assert rc["args"] == {"path": "'data.txt'"}
+    assert (sink["file"], sink["line"], sink["callee"], sink["fn"]) == (CORE, 19, "open", "_read")
+    rc_ret = r.one("return", role="root_cause")
+    entry_ret = r.one("return", role="entry")
+    assert entry["seq"] < rc["seq"] < sink["seq"] < rc_ret["seq"] < entry_ret["seq"]
+    assert rc_ret["id"] == rc["id"] and entry_ret["id"] == entry["id"]
+    assert entry_ret["result"] == "'hello\\nworld\\n'"
+    assert r.of("end")
+
+
+def test_backend_by_version(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "entry", "data.txt")
+    start = r.one("start")
+    major, minor = (int(x) for x in start["py"].split(".")[:2])
+    assert start["backend"] == ("monitoring" if (major, minor) >= (3, 12) else "settrace")
+
+
+def test_inherited_constructor_through_a_reexport(py, tmp_path):
+    # api_c is the class chainlib.Template (re-exported from chainlib.core); its constructor is
+    # Base.__init__, which counts only when the instance is a Template.
+    r = run_app(py, tmp_path, "app_chain.py", "ctor", fq="chainlib.Template", class_ctor=True,
+                root=(("chainlib/core.py", "render_source"),), sink=("_shell.run",))
+    assert r.proc.returncode == 0, r.proc.stderr
+    res = r.one("resolve", role="entry")
+    assert res["found"] and res["kind"] == "constructor"
+    assert res["target"] == "chainlib.core.Base.__init__"
+    assert res["owner"] == "chainlib.core.Template"
+    assert "note" not in res
+    call = r.one("call", role="entry")
+    assert call["args"] == {"source": "'tpl'"}
+    assert r.one("line", role="sink")["callee"] == "_shell.run"
+    assert r.one("call", role="root_cause")["seq"] > call["seq"]
+
+
+def test_own_constructor(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "own_ctor", fq="chainlib.Loader", class_ctor=True)
+    res = r.one("resolve", role="entry")
+    assert res["found"] and res["target"] == "chainlib.core.Loader.__init__" and "owner" not in res
+    assert r.one("call", role="entry")["args"] == {"text": "'text'"}
+
+
+def test_class_ctor_flag_mismatch_is_noted(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "own_ctor", fq="chainlib.Loader", class_ctor=False)
+    assert "class_ctor is false" in r.one("resolve", role="entry")["note"]
+
+
+def test_star_reexport(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "star", fq="chainlib.starred", root=())
+    assert r.one("resolve", role="entry")["target"] == "chainlib.star.starred"
+    assert r.one("call", role="entry")["args"] == {"x": "2"}
+    assert r.one("return", role="entry")["result"] == "4"
+
+
+def test_lazy_entry_resolved_at_run_time(py, tmp_path):
+    # chainlib.lazy_entry exists only through the package's __getattr__: no static binding.
+    r = run_app(py, tmp_path, "app_chain.py", "lazy", fq="chainlib.lazy_entry", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    first, second = r.of("resolve", role="entry")
+    assert first["found"] is False and first["pending"] is True
+    assert second["found"] is True and second["how"] == "runtime"
+    assert second["file"].endswith("chainlib/_lazy.py")
+    call = r.one("call", role="entry")
+    assert call["args"] == {"x": "1"} and call["seq"] > second["seq"]
+
+
+def test_generator_is_one_call(py, tmp_path):
+    # A generator's activation is one call, from its first start to its end: resumes and yields
+    # are not events. The second one is closed early (GeneratorExit).
+    r = run_app(py, tmp_path, "app_chain.py", "gen", "data.txt",
+                root=(("chainlib/core.py", "gen_lines"),))
+    assert r.proc.returncode == 0, r.proc.stderr
+    calls = r.of("call", role="root_cause")
+    assert len(calls) == 2
+    ret = r.one("return", role="root_cause")
+    assert ret["id"] == calls[0]["id"] and ret["result"] == "'done'"
+    rai = r.one("raise", role="root_cause")
+    assert rai["id"] == calls[1]["id"] and rai["exc"] == "GeneratorExit"
+    assert r.one("line", role="sink")["line"] == 44
+
+
+def test_thread(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "thread", "data.txt")
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.one("call", role="entry")
+    assert r.one("line", role="sink")
+
+
+@pytest.mark.parametrize("when", ["nocall", "call"])
+def test_sink_in_a_lambda_counts_when_the_lambda_runs(py, tmp_path, when):
+    r = run_app(py, tmp_path, "app_chain.py", "lambda", when, fq="chainlib.make_runner",
+                root=(("chainlib/core.py", "make_runner"),), sink=("_shell.run",))
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.one("resolve", role="sink")["line"] == 51
+    assert r.one("call", role="root_cause")
+    assert len(r.of("line", role="sink")) == (1 if when == "call" else 0)
+
+
+def test_mlflow_like_root_cause_runs_before_the_sink_in_another_call(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "mlflow", "data.txt", fq="chainlib.register",
+                root=(("chainlib/store.py", "register"), ("chainlib/store.py", "fetch")))
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.one("resolve", role="sink", fn="register")["found"] is False
+    assert r.one("resolve", role="sink", fn="fetch")["found"] is True
+    reg = r.one("call", role="root_cause", fn="register")
+    reg_ret = r.one("return", role="root_cause", fn="register")
+    fetch = r.one("call", role="root_cause", fn="fetch")
+    sink = r.one("line", role="sink")
+    assert reg["t"] < reg_ret["t"] < fetch["t"] < sink["t"]
+    assert sink["fn"] == "fetch"
+
+
+def test_entry_sink(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "entry", "data.txt", sink="entry")
+    res = r.one("resolve", role="sink")
+    assert (res["found"], res["callee"], res["line"]) == (True, "entry", 18)
+    rc = r.one("call", role="root_cause")
+    sink = r.one("line", role="sink")
+    assert (sink["callee"], sink["line"], sink["fn"]) == ("entry", 18, "_read")
+    assert sink["seq"] > rc["seq"]
+
+
+# ---- caps and reprs ----------------------------------------------------------------------------
+
+def test_repr_never_raises_and_is_capped(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "repr", fq="chainlib.render_source", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    first, second = r.of("call", role="entry")
+    assert "repr raised RuntimeError" in first["args"]["src"]
+    assert len(second["args"]["src"]) <= 300
+    assert all(len(e["result"]) <= 300 for e in r.of("return"))
+
+
+def test_calls_per_function_cap(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "cap", fq="chainlib.starred", root=(),
+                caps={"calls_per_function": 5, "repr_chars": 50})
+    assert len(r.of("call", role="entry")) == 5
+    assert len(r.of("return", role="entry")) == 5
+    assert r.one("cap")["limit"] == 5
+    assert r.one("end")["dropped"] == {"entry chainlib.starred": 55}
+
+
+# ---- exceptions and errors ---------------------------------------------------------------------
+
+def test_raise_event_for_a_caught_error(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "raise", root=(("chainlib/core.py", "boom"),))
+    assert r.proc.returncode == 0, r.proc.stderr
+    rai = r.one("raise", role="root_cause")
+    assert (rai["exc"], rai["msg"]) == ("ValueError", "boom 1")
+    assert not r.of("return", role="root_cause")
+    assert not r.of("error")
+
+
+def test_uncaught_error_names_its_raising_frame(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "uncaught", root=(("chainlib/core.py", "boom"),))
+    assert r.proc.returncode == 1
+    assert "ValueError: boom 2" in r.proc.stderr          # the app's traceback, as without
+    err = r.one("error")
+    assert (err["exc"], err["file"], err["line"], err["via"]) == ("ValueError", CORE, 55,
+                                                                  "excepthook")
+
+
+def test_record_error_from_a_handler(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "handler")
+    assert r.proc.returncode == 0, r.proc.stderr
+    err = r.one("error")
+    assert (err["via"], err["file"], err["line"]) == ("handler", CORE, 55)
+
+
+# ---- sites -------------------------------------------------------------------------------------
+
+def _sites(r: Run) -> set[tuple[str, int]]:
+    return {(e["file"], e["line"]) for e in r.of("resolve", role="site")}
+
+
+def test_feature_off_site_handled(py, tmp_path):
+    r = run_app(py, tmp_path, "app_off.py", "handled", "data.txt")
+    assert r.proc.returncode == 0, r.proc.stderr
+    app = str((r.work / "app_off.py").resolve())
+    assert r.one("resolve", role="site_file")["sites"] == 2
+    assert _sites(r) == {(app, 18), (app, 25)}
+    line = r.one("line", role="site")
+    assert (line["file"], line["line"], line["fn"]) == (app, 25, "handler")
+    assert not r.of("error") and not r.of("call")
+
+
+def test_feature_off_site_uncaught(py, tmp_path):
+    r = run_app(py, tmp_path, "app_off.py", "uncaught", "data.txt")
+    assert r.proc.returncode == 1
+    err = r.one("error")
+    assert (err["exc"], err["via"]) == ("NotImplementedError", "excepthook")
+    assert (err["file"], err["line"]) in _sites(r)
+
+
+def test_feature_off_site_in_a_thread(py, tmp_path):
+    r = run_app(py, tmp_path, "app_off.py", "thread", "data.txt")
+    err = r.one("error")
+    assert err["via"] == "thread" and (err["file"], err["line"]) in _sites(r)
+
+
+def test_feature_off_site_in_module_code(py, tmp_path):
+    r = run_app(py, tmp_path, "app_off.py", "toplevel", "data.txt")
+    assert r.proc.returncode == 1
+    app = str((r.work / "app_off.py").resolve())
+    line = r.one("line", role="site")
+    assert (line["line"], line["fn"]) == (18, "<module>")
+    err = r.one("error")
+    assert (err["file"], err["line"]) == (app, 18)
+
+
+def test_vcnp_stub_is_a_site_not_a_sink(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "stub", fq="chainlib.stubbed.danger",
+                root=(("chainlib/stubbed.py", "danger"),), sink="entry",
+                sites=["chainlib/stubbed.py"])
+    assert r.proc.returncode == 1
+    stub = str((SITE / "chainlib" / "stubbed.py").resolve())
+    res = r.one("resolve", role="sink")
+    assert res["found"] is False and res["stub"] is True
+    assert _sites(r) == {(stub, 3)}
+    assert r.one("call", role="root_cause") and r.one("call", role="entry")
+    assert r.one("line", role="site")["line"] == 3
+    assert not r.of("line", role="sink")
+    assert r.one("raise", role="root_cause")["exc"] == "NotImplementedError"
+    err = r.one("error")
+    assert (err["file"], err["line"]) == (stub, 3)
+
+
+# ---- resolution failures -----------------------------------------------------------------------
+
+def test_lib_not_installed(py, tmp_path):
+    r = run_app(py, tmp_path, "app_off.py", "handled", "data.txt", lib_top="nolib_at_all")
+    assert r.one("start")["lib_found"] is False
+    for role in ("entry", "root_cause", "sink"):
+        res = r.one("resolve", role=role)
+        assert res["found"] is False and res["reason"]
+
+
+def test_unresolvable_names_are_reported(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "star", fq="chainlib.nothing_here",
+                root=(("chainlib/core.py", "nope"), ("chainlib/missing.py", "f")))
+    reasons = {e["fn"]: e["reason"] for e in r.of("resolve", role="root_cause")}
+    assert "no def nope" in reasons["nope"]
+    assert "not found under site-packages" in reasons["f"]
+    entry = r.of("resolve", role="entry")
+    assert entry[0]["pending"] is True
+    assert entry[-1]["found"] is False and "not seen at run time" in entry[-1]["reason"]
+    missing = run_app(py, tmp_path / "second", "app_chain.py", "star",
+                      sites=[str(tmp_path / "no_such_app.py")])
+    assert missing.one("resolve", role="site_file")["found"] is False
+
+
+# ---- processes, output, audit ------------------------------------------------------------------
+
+def test_forked_child_writes_with_its_own_pid(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "fork", "data.txt")
+    assert r.proc.returncode == 0, r.proc.stderr
+    _well_formed(r)
+    parent = r.one("start")["pid"]
+    fork = r.one("fork")
+    assert fork["ppid"] == parent and fork["pid"] != parent and fork["seq"] == 0
+    assert r.one("call", role="entry")["pid"] == fork["pid"]
+
+
+def test_os_exit_keeps_what_was_written(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "osexit", "data.txt")
+    assert r.proc.returncode == 3
+    assert r.one("line", role="sink") and r.one("return", role="entry")
+    assert not r.of("end")
+
+
+def test_audit_canary_and_processes(py, tmp_path):
+    canary = str(tmp_path / "work" / "data.txt")
+    r = run_app(py, tmp_path, "app_chain.py", "canary", canary,
+                extra={"read_canary": [canary]})
+    assert r.proc.returncode == 0, r.proc.stderr
+    opens = r.of("audit", event="open", canary=True)
+    assert [o["via_lib"] for o in opens] == [True, False]
+    popen = r.one("audit", event="subprocess.Popen")
+    assert popen["via_lib"] is False and "true" in popen["args"]
+
+
+# ---- ways to start it --------------------------------------------------------------------------
+
+def test_dash_m_launch(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", cmd=["tracer.py", "-m", "app_chain", "entry",
+                                                     "data.txt"])
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.one("call", role="entry") and r.one("line", role="sink")
+
+
+def test_install_from_a_bootstrap(py, tmp_path):
+    boot = ("import runpy, sys, tracer\n"
+            "assert tracer.install()\n"
+            "sys.argv = sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+    (tmp_path / "work").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "work" / "boot.py").write_text(boot)
+    r = run_app(py, tmp_path, "app_chain.py",
+                cmd=["boot.py", "app_chain.py", "entry", "data.txt"])
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.one("call", role="entry") and r.one("line", role="sink")
+
+
+def test_install_without_config_does_nothing(py, tmp_path):
+    shutil.copy(TRACER, tmp_path / "tracer.py")
+    env = {k: v for k, v in os.environ.items() if k != T.ENV and not k.startswith("PYTHON")}
+    out = subprocess.run([py, "-c", "import tracer; print(tracer.install())"], cwd=tmp_path,
+                         env=env, capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip() == "False", out.stderr
+
+
+# ---- static rules, in process ------------------------------------------------------------------
+
+def test_source_is_python38_syntax():
+    ast.parse(TRACER.read_text(), feature_version=(3, 8))
+
+
+def _root(src: str) -> ast.FunctionDef:
+    return ast.parse(src).body[0]
+
+
+def test_sink_calls_scopes():
+    src = (
+        "def f(x, cb=run(0)):\n"              # a default: runs at def time, not a sink
+        "    run(1)\n"                          # root's own code
+        "    g = lambda: run(2)\n"              # the lambda's code
+        "    [run(3) for _ in x]\n"             # a comprehension (its own code up to 3.11)
+        "    (run(4) for _ in run(5))\n"        # genexp body / its first iterable (root's code)
+        "    def inner():\n"
+        "        mod.run(6)\n"                  # another callee text
+        "    return run(\n"
+        "        7)\n"
+    )
+    calls = T.sink_calls(_root(src), {"run"})
+    got = [(c.lineno, type(s).__name__ if s is not None else None, len(comps))
+           for c, s, comps in calls]
+    assert got == [(2, None, 0), (3, "Lambda", 0), (4, None, 1), (5, "GeneratorExp", 0),
+                   (5, None, 0), (8, None, 0)]
+    assert [c.lineno for c, _, _ in T.sink_calls(_root(src), {"mod.run"})] == [7]
+
+
+def test_off_raise_rule():
+    tree = ast.parse(
+        "raise NotImplementedError('feature disabled')\n"
+        "raise NotImplementedError('feature disabled') from None\n"
+        "raise NotImplementedError('other')\n"
+        "class C:\n"
+        "    def m(self):\n"
+        "        raise NotImplementedError(\"feature disabled\")\n")
+    assert [(st.lineno, q) for st, _, q in T.off_raises(tree)] == [(1, "<module>"), (6, "C.m")]
+
+
+def test_code_keys_of_a_decorated_def():
+    node = ast.parse("@a\n@b\ndef f():\n    pass\n").body[0]
+    assert T.code_keys(node) == [(1, "f"), (3, "f")]
