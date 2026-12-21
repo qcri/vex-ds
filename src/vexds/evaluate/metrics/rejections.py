@@ -398,8 +398,8 @@ def patterns_table(seeds: list[dict], kinds: list[str]) -> tuple[str, dict]:
          r"and one PoC) gets the first pattern that holds, in the order listed, from the checks of $V$ stored "
          r"with it. \emph{PoC carried out the attack itself}: the PoC script wrote or opened the payload's "
          r"files instead of sending it to the app. "
-         + (r"\emph{PoC never delivered its input to the app}: the PoC client check failed with no such file "
-            r"event, and the vulnerable function was not reached. " if tally["poc_not_delivered"] else "")
+         + (r"\emph{PoC never delivered its input to the app}: no connection reached the app while the PoC "
+            r"ran (http), or the PoC printed no payload (CLI). " if tally["poc_not_delivered"] else "")
          + r"Examples: library (synthetic) or app (real-world), with "
          r"the number of attempts." + (r" $^\dagger$\,a separate run." if dagger else "")
          + (r" The attempts of a seed whose app was reused come from the earlier build it was reused from."
