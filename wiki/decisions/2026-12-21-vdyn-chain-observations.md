@@ -128,8 +128,8 @@ Each step's time is one of its executions.
 - **Stricter:** VCCA's harmless run must now reach the root cause before the sink (it reached the sink before).
 - **Stricter (Jawed, 12-22):** the affected harmless run must reach the sink, after the root cause: Reach(H_c),
   not Reach(api_c). The harmless input goes through the same chain as the attack and only the effect is
-  missing. To be checked against the rerun; if good harmless inputs fail it (one that never reaches the sink,
-  such as a local image in fpdf2), Jawed revisits it.
+  missing. Tentative: the floor is Reach(api_c) (the paper's "same entry point", l.169–171); Jawed chooses
+  between Reach(api_c) and Reach(H_c) once the rerun shows how far each harmless run gets along σ.
 
 **Rejection causes:** a cause names the run, the predicate and the step that failed, e.g. `x_a:Reach_F_c` or
 `x_a:Halt_H_c`. Blame keeps the 12-22 split:
