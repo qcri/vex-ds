@@ -33,7 +33,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from ..paths import RESOURCES
-from .models import LibraryFunction, disclosure_problem, harmful_calls_problem, upstream_fix_problem
+from .models import (FixedCommit, LibraryFunction, disclosure_problem, harmful_calls_problem,
+                     upstream_fix_problem)
 
 FILES = ("seed", "synth", "verification", "mutation")
 
@@ -138,7 +139,12 @@ class Library(_Strict):
     purl: str = Field(pattern=r"^pkg:pypi/[A-Za-z0-9._-]+$")
     import_name: str | None = None      # only when it differs from the dist name
     affected_version: str
-    fixed_version: str | None = None    # enables the patched-version check
+    # Enables the patched-version check. Unset: the fixed run is unavailable, and a harvested
+    # seed's provenance["library.fixed_version"] says why ("UNSET (<case>): ...").
+    fixed_version: str | None = None
+    # The fix as a commit ({repo, commit: full hash}) when no fixed release is on PyPI:
+    # the fixed image installs `<dist> @ git+<repo>@<commit>`. Never with fixed_version.
+    fixed_commit: FixedCommit | None = None
     # [human] where sink.vulnerable_functions were read from: the release ("9.9.1") or
     # commit ("commit bcd90f0daf") that fixes the CVE, whose diff names them; or "none",
     # no upstream fix (the list then names the def that holds the dangerous line, from
@@ -157,6 +163,13 @@ class Library(_Strict):
     @property
     def top_import(self) -> str:
         return self.import_name or self.dist_name.replace("-", "_").lower()
+
+    @model_validator(mode="after")
+    def _one_fixed_form(self):
+        if self.fixed_version and self.fixed_commit:
+            raise ValueError("library: fixed_version and fixed_commit both set; the fixed run "
+                             "installs one, so give the release or the commit")
+        return self
 
 
 class Advisory(_Strict):

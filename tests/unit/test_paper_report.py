@@ -563,3 +563,40 @@ def test_a_seed_in_a_mixed_part_and_a_one_kind_part_keeps_each_parts_kind(mixed_
         [("numexpr-cve-2023-39631", "synthetic-direct"), ("numexpr-cve-2023-39631", "synthetic-transitive")]
     assert {c["seed"]: c["kind"] for c in cx if c["seed"] != "numexpr-cve-2023-39631"} == \
         {s: k for s, (_, k) in MIXED.items() if s != "numexpr-cve-2023-39631"}
+
+
+# ---- the fixed run (2026-12-10) -------------------------------------------------------
+
+def _parent_with_fixed_probe(reason=None, installed=None):
+    ev = {k: v for k, v in (("reason", reason), ("fixed_version", installed)) if v}
+    return {"evidence": {"v_dyn_runs": [{"probes": [
+        {"name": "benign_no_effect", "evidence": {}}, {"name": "fixed_no_effect", "evidence": ev}]}]}}
+
+
+def test_fixed_run_facts_read_metrics_then_the_parents_stored_probe():
+    # a build that kept the reason in metrics.json
+    assert paper.fixed_run_facts({"fixed_run": "unavailable", "fixed_run_reason": "no fixed version"},
+                                 None) == ("unavailable", "no fixed version", None)
+    # the 2026-11-25 rebuild: the reason only in the affected sample's probe
+    assert paper.fixed_run_facts({"fixed_run": "unavailable"},
+                                 _parent_with_fixed_probe("no fixed version")) == \
+        ("unavailable", "no fixed version", None)
+    assert paper.fixed_run_facts({"fixed_run": "clean"}, _parent_with_fixed_probe(installed="2.4.2")) == \
+        ("clean", None, "2.4.2")
+
+
+def test_fixed_runs_count_parents_with_none_per_kind():
+    rows = [_row("a", fixed_run="clean"),
+            # no reading: admitted all the same (#186)
+            _row("b", fixed_run="unavailable", fixed_run_reason="no fixed version"),
+            _row("c", kind="synthetic-transitive", fixed_run="unavailable",
+                 fixed_run_reason="the fixed image did not build: CalledProcessError"),
+            _row("d", admitted=False, rejected_by="fixed_run", fixed_run="fires"),
+            _row("e", admitted=False)]                       # never reached the fixed run
+    fr = paper.fixed_runs(rows)
+    assert (fr["checked"], fr["clean"], fr["fires"], fr["no_fixed_run"]) == (4, 1, 1, 2)
+    assert fr["by_reason"] == {"image did not build": 1, "no fixed version": 1}
+    assert fr["by_kind"]["synthetic-direct"]["seeds"] == {"b": "no fixed version"}
+    assert paper.fixed_run_line(fr) == ("2 of 4 parents that reached the fixed run had no fixed-version "
+                                        "reading (image did not build: 1, no fixed version: 1), admitted "
+                                        "all the same; 1 rejected for the effect")
