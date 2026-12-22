@@ -156,10 +156,6 @@ class Library(_Strict):
     extra_reqs: list[str] = Field(default_factory=list)
     system_deps: list[str] = Field(default_factory=list)
 
-    @property
-    def dist_name(self) -> str:
-        return self.purl.split("/", 1)[1]
-
     @model_validator(mode="after")
     def _one_fixed_form(self):
         if self.fixed_version and self.fixed_commit:
