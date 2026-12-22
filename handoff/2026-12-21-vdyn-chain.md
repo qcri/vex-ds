@@ -152,6 +152,12 @@ the additions and precisions, each with its reason. The module docstring is the 
   = the seed's `Head.name` for api_c, the wrapper's dotted name for M.f) read c_P; "api_c in/not in Exec" stay
   on api_c. A c_P not located with no call: Args not measured. A transitive seed without `reach_via` has no
   c_P: `seed_chain` raises ValueError (the gate already refuses it before).
+- (12-22, RQ1 rerun) **The receiver's constructor**: config `consumer_ctor` [Head, ...] (`Chain.c_p_heads`, the class
+  each c_P may be a method of); a Head that resolves to a class has its constructor's calls recorded under the role
+  `consumer_ctor` (args, hashes, D6/P8 copies; a base class's constructor only when called on Head);
+  `parent_c_p_calls` hands them to VCCA's mutator as `<Head>.__init__` (dulwich: `d = ProcessMergeDriver(command=
+  ...)`, then `d.merge(path=x)`). `blame()` reads `BLAMED_BY_CAUSE` for the deciding cause
+  (`rejection.first_v_dyn_cause`) after V_spec, V_stat and an app that never started.
 - (12-22) **D6/P8** (`capture_args`, set by the driver on the harmless run only): at a recorded c_P call, an
   argument that is a string naming an existing regular file (D6) or an http(s) URL on 127.0.0.0/8, ::1 or
   localhost (P8), or such a string-keyed entry of a dict argument (first 50), is copied beside the trace as
