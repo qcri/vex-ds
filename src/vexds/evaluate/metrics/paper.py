@@ -34,13 +34,14 @@ from the seed the build stored.
 Known pitfalls of the older report code, handled here:
   - the category is the seed's mutation profile (`profile_for`), not a guess
     from the CWE (rq1.py's `_category_from_sample`);
-  - a seed admitted by SYNTH and then rejected by its fixed-version run has no
-    sample and counts as a failure (`synth.rejected_by`);
-  - a parent whose fixed-version run gave no reading (no fixed version, the app fails the
-    harmless input on it, the image did not build, no reading) is admitted all the same
-    (#186: a missing reading never rejects): numbers.json `fixed_run` counts them with
-    each one's reason, and stdout prints "N of M parents that reached the fixed run had
-    no fixed-version reading";
+  - a seed admitted by SYNTH and then rejected by its fixed-version run (a build made
+    before #186; the run is recorded only now) has no sample and counts as a failure
+    (`synth.rejected_by`);
+  - the fixed-version run's readings, where a build took them (`vexds build --fixed-run`,
+    off by default; recorded only since #186): numbers.json `fixed_run` counts no effect,
+    effect and no reading with each one's reason, and stdout prints "N of M parents that
+    reached the fixed run had no fixed-version reading". The RQ's audit is `vexds audit
+    fixed` and `vexds report fixed-audit`;
   - obfuscated variants are reported as kept / tried / planned, since an
     obfuscator that finds nothing to rewrite leaves no record; the refused ones are
     counted from D_rej (`obf_refused`), not from metrics.json, which lists them too;
@@ -86,14 +87,14 @@ MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": 
 # (cause, blamed on, text for the table)
 CAUSES = [
     ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
-    ("fixed_no_effect", "seed", "effect also on the fixed release"),
     ("poc_client", "PoC", "PoC causes the effect itself, not through the consumer"),
     ("benign_handled", "consumer", "consumer fails on a harmless input"),
     ("fs_region", "PoC", "no effect observed"),
     ("library_reach", "consumer", r"effect appears without the code of $L$"),
     ("v_stat", "consumer", r"$V_{\text{stat}}$ finds no path to the sink"),
     (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
-    (rej.FIXED_RUN, "-", "rejected by the fixed-release run"),
+    # A build made before #186 only: the fixed-release run no longer rejects.
+    (rej.FIXED_RUN, "-", "rejected by the fixed-release run (build before \\#186)"),
     (rej.COMMENT_STRIP, "-", "comment strip changes the app"),
     (rej.OTHER, "-", "other"),
 ]
@@ -774,8 +775,9 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
 
 def fixed_runs(rows: list[dict]) -> dict:
     """The parents that reached the fixed run (SYNTH admitted them), overall and per kind
-    (`gate.fixed_run_summary`): how many passed, fired (rejected), or had no fixed-version
-    reading, with each one's reason. A missing reading is admitted all the same (#186)."""
+    (`gate.fixed_run_summary`): how many showed no effect, the effect, or had no
+    fixed-version reading, with each one's reason. Recorded only since #186; in a build
+    made before, the effect rejected the parent."""
     def summary(sel):
         return fixed_run_summary([(r["seed_id"], r.get("fixed_run"), r.get("fixed_run_reason"))
                                   for r in sel])
@@ -791,13 +793,12 @@ def fixed_runs(rows: list[dict]) -> dict:
 
 def fixed_run_line(fr: dict) -> str:
     """One line for stdout, e.g. `7 of 39 parents that reached the fixed run had no
-    fixed-version reading (no fixed version: 7), admitted all the same; 0 rejected for
-    the effect`."""
+    fixed-version reading (no fixed version: 7); 0 with the effect`."""
     why = ", ".join(f"{k}: {n}" for k, n in fr["by_reason"].items())
     commits = len(fr.get("from_commit") or [])
     return (f"{fr['no_fixed_run']} of {fr['checked']} parents that reached the fixed run had no "
-            f"fixed-version reading" + (f" ({why})" if why else "") + ", admitted all the same"
-            + f"; {fr['fires']} rejected for the effect"
+            f"fixed-version reading" + (f" ({why})" if why else "")
+            + f"; {fr['fires']} with the effect"
             + (f"; {commits} fixed run(s) installed a fix commit" if commits else ""))
 
 

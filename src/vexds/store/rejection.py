@@ -7,12 +7,14 @@ in its folder. They are set where the candidate is rejected (build/run.py, `vexd
 run`) or, for a dataset built before them, by `vexds migrate-stores`.
 
     rej_kind   synth_rejected | mut_rejected | obf_rejected | obf_refused
-    rej_cause  synth: the first failed check of V (`SYNTH_CHECKS` order), or fixed_run,
-                      comment_strip, unverified, other
+    rej_cause  synth: the first failed check of V (`SYNTH_CHECKS` order), or
+                      comment_strip, unverified, other; fixed_run in a build made
+                      before #186 (the fixed-release run no longer rejects)
                mut, obf_rejected: the failed roles, e.g. `v_dyn` or `v_stat+v_dyn`
                obf_refused: reversal_failed | not_runnable
     rej_blamed synth only: consumer | poc | seed (the attempt's blame), NULL when unknown;
-               the fixed run blames the seed, the comment strip the consumer (`BLAMED_BY_CAUSE`)
+               the comment strip blames the consumer, a pre-#186 fixed run the seed
+               (`BLAMED_BY_CAUSE`)
     rej_reused 1 for a candidate taken from an earlier build (`vexds build --reuse-app`)
                and rejected by the current gate, else 0 (true/false in rejection.json).
                Its cause is the check that failed, as in a fresh run (Jawed, 2026-11-26).
@@ -41,12 +43,14 @@ KIND_OF_STEP = {"synth": SYNTH_REJECTED, "mutate": MUT_REJECTED, "obfuscate": OB
 #: the PoC's) before `library_reach`, so a failed library_reach is named only once the
 #: effect appeared, without the library's code: the consumer's. V_stat is named only
 #: when V_dyn passed: then it decided.
-SYNTH_CHECKS = ("v_spec", "fixed_no_effect", "poc_client", "benign_handled", "fs_region",
-                "library_reach", "v_stat")
+#: `fixed_no_effect` (the fixed-release run) is not one of them since #186 (Jawed,
+#: 2026-12-17): that run is recorded only, an audit of the admitted PoCs.
+SYNTH_CHECKS = ("v_spec", "poc_client", "benign_handled", "fs_region", "library_reach", "v_stat")
 #: The checks read from V_dyn's probes (V_spec and V_stat are their own fields).
-V_DYN_CHECKS = ("fixed_no_effect", "poc_client", "benign_handled", "fs_region", "library_reach")
-#: SYNTH causes outside V's checks: the fixed run (#34), the comment strip (P12), a PoC
-#: without --benign (never verified).
+V_DYN_CHECKS = ("poc_client", "benign_handled", "fs_region", "library_reach")
+#: SYNTH causes outside V's checks: the comment strip (P12), a PoC without --benign
+#: (never verified). FIXED_RUN is read only: a parent the fixed run rejected (#34) in a
+#: build made before #186; no build writes it now.
 FIXED_RUN = "fixed_run"
 COMMENT_STRIP = "comment_strip"
 UNVERIFIED = "unverified"
@@ -60,12 +64,12 @@ NOT_RUNNABLE_TEXT = "not runnable"
 
 #: A SYNTH attempt's blame (build/run.py `blame`: the target to regenerate) as rej_blamed.
 BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
-#: Who a cause blames when the attempt has no blame of its own: the fixed run (the effect
-#: also fires on the fixed release, so the seed's CVE/version facts are wrong), the comment
+#: Who a cause blames when the attempt has no blame of its own: a pre-#186 fixed run (the
+#: effect also fired on the fixed release, so the seed's CVE/version facts were wrong), the comment
 #: strip (the consumer's code does not survive it; the PoC is not stripped), and, for a
 #: --reuse-app parent recorded before its blame was kept, its failed check as `blame`
 #: decides it (`report paper`'s CAUSES table). `other` names no one.
-BLAMED_BY_CAUSE = {"v_spec": "consumer", "fixed_no_effect": "seed", "poc_client": "poc",
+BLAMED_BY_CAUSE = {"v_spec": "consumer", "poc_client": "poc",
                    "benign_handled": "consumer", "fs_region": "poc", "library_reach": "consumer",
                    "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
                    COMMENT_STRIP: "consumer"}

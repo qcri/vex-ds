@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""The fixed-release audit's RQ (#186): per seed, the fixed release, the outcome and its
+evidence, and the counts.
+
+Reads the JSON that `vexds audit fixed` wrote for each part of a build (one outcome per
+seed: `blocked`, `effect_persists`, or no verdict with its cause, among them
+`affected_run_failed` (the app fails the harmless input on the affected image), `no_reading`
+(a container gave nothing; `no_reading_image` says which), `program_broken`
+(it fails on the fixed image) and `effect_not_reproduced` (the attack showed no effect on
+the affected image in the same audit run)) and calls no LLM, analyzer
+or Docker. Replaces the fixed-run half of `paper-figs-tmp/count_vstat_fixed.py`, which
+counted the build's own fixed-run state (`metrics.json` `fixed_run`) outside `vexds`.
+
+    vexds report fixed-audit --out results/fixed-audit \\
+        --part synthetic-direct=results/audit/synthetic-direct.json \\
+        --part synthetic-transitive=results/audit/synthetic-transitive.json \\
+        --part realworld-direct=results/audit/realworld-direct.json \\
+        --part realworld-transitive=results/audit/realworld-transitive.json
+
+Writes, into --out:
+  fixed-audit.csv    one row per seed: kind, seed, fixed release, outcome or cause, where
+                     the audit stopped, flags, and the evidence (both harmless readings,
+                     the answers compared, the attack's effect on the affected and on
+                     the fixed image, the calls of api_c)
+  fixed-audit.json   the rows and every count: overall and per kind, outcomes, causes of
+                     no verdict, flags
+and prints the counts. A seed in two parts counts in each (the kinds differ).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from collections import Counter
+from pathlib import Path
+
+from vexds.verify.audit import CAUSES, OUTCOMES
+
+COLUMNS = ["kind", "seed_id", "sample_id", "affected_version", "fixed_install", "outcome", "cause",
+           "no_reading_image", "stopped_at", "flags", "affected_harmless", "fixed_harmless", "fixed_errors",
+           "fixed_statuses", "same_answer", "admission_answer", "affected_answer", "fixed_answer",
+           "affected_effect_seen", "effect_seen", "api_c_calls", "sink_calls_measured", "detail"]
+
+
+def _harmless(h: dict) -> str:
+    if not h or not h.get("measured"):
+        return "not measured" + (f" ({h['reason']})" if h and h.get("reason") else "")
+    return "handled" if h.get("handled") else "failed"
+
+
+def csv_row(kind: str, r: dict) -> dict:
+    ev = r.get("evidence") or {}
+    aff, fx, att = ev.get("affected_harmless") or {}, ev.get("fixed_harmless") or {}, ev.get("attack") or {}
+    aatt = ev.get("affected_attack") or {}
+    return {
+        "kind": kind, "seed_id": r["seed_id"], "sample_id": r.get("sample_id"),
+        "affected_version": r.get("affected_version"), "fixed_install": r.get("fixed_install") or "",
+        "outcome": r.get("outcome") or "", "cause": r.get("cause") or ("error" if r.get("error") else ""),
+        "no_reading_image": r.get("no_reading_image") or "",
+        "stopped_at": r.get("stopped_at") or "", "flags": " ".join(r.get("flags") or []),
+        "affected_harmless": _harmless(aff), "fixed_harmless": _harmless(fx),
+        "fixed_errors": " ".join(fx.get("errors") or []),
+        "fixed_statuses": " ".join(str(s) for s in fx.get("statuses") or []),
+        "same_answer": "" if ev.get("same_answer") is None else ev["same_answer"],
+        "admission_answer": (ev.get("admission_answer") or "")[:200],
+        "affected_answer": (aff.get("answer") or "")[:200], "fixed_answer": (fx.get("answer") or "")[:200],
+        "affected_effect_seen": "" if not aatt.get("ran") else aatt.get("effect_seen"),
+        "effect_seen": "" if not att.get("ran") else att.get("effect_seen"),
+        "api_c_calls": "" if not att.get("ran") else att.get("api_c_calls"),
+        "sink_calls_measured": "" if not att.get("ran") else att.get("sink_calls_measured"),
+        "detail": (r.get("error") or ev.get("fixed_image_error") or ev.get("affected_container_error")
+                   or ev.get("fixed_container_error")
+                   or att.get("reason")
+                   or (aatt.get("reason") if r.get("cause") == "effect_not_reproduced" else None) or ""),
+    }
+
+
+def counts(rows: list[dict]) -> dict:
+    """Seeds, outcomes (every one, zero included), causes of no verdict, flags, errors."""
+    ok = [r for r in rows if not r.get("error")]
+    out = Counter(r.get("outcome") for r in ok if r.get("outcome"))
+    cause = Counter(r.get("cause") for r in ok if r.get("cause"))
+    return {"seeds": len(rows), "with_verdict": sum(out.values()),
+            "outcomes": {o: out.get(o, 0) for o in OUTCOMES},
+            "no_verdict": {c: cause.get(c, 0) for c in CAUSES},
+            "flags": dict(sorted(Counter(f for r in ok for f in r.get("flags") or []).items())),
+            "errors": len(rows) - len(ok)}
+
+
+def report(parts: list[tuple[str, Path]]) -> dict:
+    rows = []
+    for kind, path in parts:
+        data = json.loads(Path(path).read_text())
+        rows += [{"kind": kind, **r} for r in data.get("rows") or []]
+    kinds = list(dict.fromkeys(k for k, _ in parts))
+    return {"rows": rows, "counts": counts(rows),
+            "by_kind": {k: counts([r for r in rows if r["kind"] == k]) for k in kinds}}
+
+
+def summary_lines(rep: dict) -> list[str]:
+    def line(name, c):
+        outs = ", ".join(f"{k} {v}" for k, v in c["outcomes"].items())
+        none = ", ".join(f"{k} {v}" for k, v in c["no_verdict"].items() if v)
+        return (f"{name}: {c['seeds']} seeds, {c['with_verdict']} with a verdict ({outs})"
+                + (f"; no verdict: {none}" if none else "")
+                + (f"; errors {c['errors']}" if c["errors"] else ""))
+    return [line("all", rep["counts"])] + [line(k, c) for k, c in rep["by_kind"].items()]
+
+
+def _part(text: str) -> tuple[str, Path]:
+    kind, sep, path = text.partition("=")
+    if not sep or not kind or not path:
+        raise argparse.ArgumentTypeError(f"--part wants KIND=AUDIT_JSON, got {text!r}")
+    return kind, Path(path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--part", type=_part, action="append", required=True, metavar="KIND=AUDIT_JSON",
+                    help="a `vexds audit fixed` output and the kind of its build part (repeatable)")
+    ap.add_argument("--out", type=Path, required=True, help="the folder to write into")
+    a = ap.parse_args(argv)
+    rep = report(a.part)
+    a.out.mkdir(parents=True, exist_ok=True)
+    (a.out / "fixed-audit.json").write_text(json.dumps(rep, indent=1, default=str))
+    with (a.out / "fixed-audit.csv").open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=COLUMNS)
+        w.writeheader()
+        for r in rep["rows"]:
+            w.writerow(csv_row(r["kind"], r))
+    for ln in summary_lines(rep):
+        print(ln)
+    print(f"-> {a.out / 'fixed-audit.csv'}, {a.out / 'fixed-audit.json'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

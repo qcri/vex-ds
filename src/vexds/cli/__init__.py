@@ -46,7 +46,7 @@ from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
 from vexds.build.synth import synthesize
 from vexds.verify import verify
-from vexds.verify.gate import apply_fixed_reading, fixed_run
+from vexds.verify.gate import fixed_run, record_fixed_reading
 from vexds.verify.probes import library_reach_missing
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample
 
@@ -72,8 +72,11 @@ def main() -> None:
 @click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True)
 @click.option("--db/--no-db", "use_db", default=True,
               help="Index every generated program in <out>/vexds.db (default on).")
+@click.option("--fixed-run/--no-fixed-run", "fixed_run_on", default=False,
+              help="Also fire the admitted parent's PoC with the library at its fixed version "
+                   "and record the reading (default off; it never rejects, #186).")
 @click.option("--verbose/--quiet", default=False)
-def run(seed_path: Path, out_dir: Path, use_db: bool, verbose: bool) -> None:
+def run(seed_path: Path, out_dir: Path, use_db: bool, fixed_run_on: bool, verbose: bool) -> None:
     """Run one vertical slice pass on a single seed."""
     _setup_logging(verbose)
     seed = load_seed(seed_path)
@@ -99,7 +102,7 @@ def run(seed_path: Path, out_dir: Path, use_db: bool, verbose: bool) -> None:
         python_version=seed.library.python_version,
         extra_reqs=seed.library.extra_reqs,
     ) as sandbox:
-        _run_pipeline(seed, sandbox, out_dir, recorder)
+        _run_pipeline(seed, sandbox, out_dir, recorder, fixed_run_on=fixed_run_on)
 
 
 def _archive(recorder, run_id, step, program_dir: Path, **kw):
@@ -108,7 +111,7 @@ def _archive(recorder, run_id, step, program_dir: Path, **kw):
     return _archive_program(recorder, run_id, step, program_dir, **kw)
 
 
-def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
+def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None, fixed_run_on: bool = False) -> None:
     # Same dataset layout as `vexds build` (store/progstore.py): one folder per
     # seed, one lineage-named folder per program in its store. The parent is
     # archived once V has decided, in D or (rejected) D_rej.
@@ -132,12 +135,9 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
     aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
     rejected = None
     if aff_verdict.admitted:
-        # The fixed run (#34), as in `vexds build`: a parent that still fires with
-        # the library at its fixed version is rejected (#42 review).
-        if not apply_fixed_reading(aff_verdict, fixed_run(sandbox, seed)):
-            # Blamed on the seed: the effect also fires on the fixed release.
-            rejected = rejmod.record(rejmod.SYNTH_REJECTED, rejmod.FIXED_RUN,
-                                     rejmod.BLAMED_BY_CAUSE[rejmod.FIXED_RUN])
+        # The fixed run (#34), as in `vexds build`: off by default, recorded only (#186).
+        if fixed_run_on:
+            record_fixed_reading(aff_verdict, fixed_run(sandbox, seed))
     else:
         # Rejected by V: its first failed check, blamed as `vexds build` blames an attempt.
         rejected = rejmod.record(rejmod.SYNTH_REJECTED,
@@ -217,6 +217,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         parent_program_id=synth_pid,
         parent_benign=parent_output(aff_verdict),
         parent_name=synth_dir.name,
+        fixed_run_on=fixed_run_on,
     )
 
     # Iterate over every mutation declared in the seed.
@@ -357,6 +358,7 @@ def _emit_obfuscations(
     vcnp: dict | None = None,
     library=None,
     parent_benign: str | None = None,
+    fixed_run_on: bool = False,
 ) -> None:
     """Produce a held-out obfuscated variant per registered obfuscator,
     written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
@@ -417,8 +419,8 @@ def _emit_obfuscations(
                             detail=obf_verdict.v_dyn.detail[:600], verdict=obf_verdict,
                             **refuse)
             continue
-        if expect_affected and obf_verdict.admitted:
-            apply_fixed_reading(obf_verdict, fixed_run(sandbox, seed))
+        if expect_affected and obf_verdict.admitted and fixed_run_on:
+            record_fixed_reading(obf_verdict, fixed_run(sandbox, seed))
         admitted = obf_verdict.admitted
         obf_store = progstore.store_of(admitted, held_out=True)
         obf_dir = progstore.store_path(out_dir, obf_store, progstore.lineage_name(

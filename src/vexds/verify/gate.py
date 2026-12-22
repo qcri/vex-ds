@@ -471,10 +471,10 @@ def with_harmless(reading: ProbeResult, harmless: ProbeResult | dict | None) -> 
     started: with linuxfabrik-lib at 5.0.0 the handler raised TypeError, the PoC saw a
     dropped connection, and "no effect" read as a pass.
 
-    - harmless input handled: the reading as it is (an effect rejects, no effect passes,
-      even if the PoC's own request raised: a fix may block the attack by raising);
+    - harmless input handled: the reading as it is (effect or no effect, even if the
+      PoC's own request raised: a fix may block the attack by raising);
     - harmless input measured and NOT handled: unavailable, FIXED_APP_FAILS, never a
-      pass and never a rejection;
+      "no effect";
     - no harmless reading (unmeasured, a PoC without --benign, an older container):
       the reading as it is, with the harmless check recorded as not measured.
 
@@ -500,8 +500,8 @@ def with_harmless(reading: ProbeResult, harmless: ProbeResult | dict | None) -> 
 def fixed_run_summary(parents: list[tuple[str, str | None, str | None]]) -> dict:
     """The fixed run's outcomes over the parents that reached it (SYNTH admitted them),
     from (seed_id, fixed_run state, reason): `checked` parents, of which `clean` passed,
-    `fires` were rejected for the effect, and `no_fixed_run` had no reading, by kind of
-    reason and by seed. A missing reading is recorded and never rejects (#186). Counts are per row, not per seed id: one
+    `fires` showed the effect, and `no_fixed_run` had no reading, by kind of reason and
+    by seed. Recorded only: the fixed run rejects nothing (#186). Counts are per row, not per seed id: one
     seed can have a parent in several `report paper --part` inputs (PR #183 review);
     `seeds` gives each seed's distinct reasons, joined with "; "."""
     ran = [(sid, state, reason) for sid, state, reason in parents
@@ -528,8 +528,9 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     The evidence's `fixed_version` is what was installed: the release, or
     `git+<repo>@<hash>`.
 
-    Unmeasured (recorded as unavailable, never a rejection) when there is no fixed
-    version, the sandbox is not Docker, the fixed image does not build, the
+    Off by default in builds (`vexds build --fixed-run`, `vexds run --fixed-run`) and
+    recorded only (`record_fixed_reading`, #186). Unmeasured (recorded as unavailable)
+    when there is no fixed version, the sandbox is not Docker, the fixed image does not build, the
     container gives no reading, or the app fails the harmless input on the fixed
     version (`with_harmless`; the container runs `poc.py --benign` after the PoC).
     The run uses a copy of the workdir, so the parent's own captures are untouched.
@@ -584,16 +585,14 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> ProbeResult:
     return with_harmless(reading, out.get("harmless"))
 
 
-def apply_fixed_reading(verdict: VerdictBreakdown, reading: ProbeResult) -> bool:
-    """Append the fixed run's reading to an admitted parent's verdict. A measured
-    failure (the effect fired on the fixed version) rejects it; returns whether
-    the parent is still admitted."""
+def record_fixed_reading(verdict: VerdictBreakdown, reading: ProbeResult) -> None:
+    """Append the fixed run's reading to a verdict (an admitted parent's, or its
+    obfuscated variant's), recorded only: it never changes the verdict (#186, Jawed
+    2026-12-17; the fixed-release run is an audit of the admitted PoCs, `vexds audit
+    fixed`). An effect on the fixed version is noted in V_dyn's detail."""
     verdict.v_dyn.probes.append(reading)
     state = "?" if not reading.measured else reading.triggered
-    verdict.v_dyn.detail += f"; fixed run: {reading.name}={state}({reading.role})"
+    verdict.v_dyn.detail += f"; fixed run (recorded): {reading.name}={state}({reading.role})"
     if reading.measured and not reading.triggered:
-        verdict.v_dyn.ok = False
-        verdict.v_dyn.detail += (
-            f"; REJECTED: the effect also fires with the library at "
-            f"{reading.evidence.get('fixed_version')}, so the sample does not test its CVE")
-    return verdict.admitted
+        verdict.v_dyn.detail += (f"; the effect also appears with the library at "
+                                 f"{reading.evidence.get('fixed_version')}")

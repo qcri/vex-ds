@@ -972,3 +972,15 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-17] decision | #183 re-scoped: the fixed run no longer rejects for a missing reading (#186) | claude (vex-ds-v4-ea)
 - Jawed (2026-12-17, #186): the fixed-release run becomes an audit of the admitted PoCs. On the #183 branch, parts G (no reading rejects, `fixed_run_unavailable`), H (an effect over a failed harmless input rejects) and I (the harvester skips a CVE with no fix) are reverted; B, C (counts as reporting only), E, F (recorded, not rejecting), J and K stay. decisions/2026-12-13-no-fixed-reading-rejects marked superseded; 2026-12-10-fixed-run-harmless-input says unavailable never rejects. Main's rule that a reading which fires rejects stays until the #186 branch.
+
+## [2026-12-17] decision | #186: the fixed-release run is an audit, not a gate | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit (draft). Builds: `--fixed-run` off by default, recorded only at every call site (parent, P12, variants, `vexds run`); `fixed_no_effect` leaves the SYNTH causes; old builds' `fixed_run` cause still read. `vexds recheck fixed` becomes the two-step audit (harmless input on Lib@fix against a fresh run on Lib@vuln, then the attack with `poc_sink_args` captured); `vexds report fixed-audit` gives the RQ's per-seed table and counts and replaces the fixed-run half of paper-figs-tmp/count_vstat_fixed.py. Not done: the PyYAML CVE-2017-18342 rebuild, the audit run and the paper tables.
+
+## [2026-12-20] decision | #186 review: `vexds audit fixed`, effect_not_reproduced | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit updated (Jawed's review, Mohannad's #186 comment): `vexds recheck fixed` renamed `vexds audit fixed` (module vexds.verify.audit); step 2 also runs the attack on the affected image in the same audit run, no effect there gives `effect_not_reproduced`; an unmeasured fixed effect gives `no_reading`; a captured api_c call is `valid` even with dropped calls. `report fixed-audit` counts the new cause.
+
+## [2026-12-20] decision | #186 revised text: blocked, program_broken, affected_run_failed, answer_unstable | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit follows Mohannad's revised #186 text: `valid` -> `blocked`, `program_changed` -> `program_broken`; a harmless input failing on the affected image stops (`affected_run_failed`, checked first); the affected answer is the reference only when it reproduces P_s's admission `benign_answer`, else the flag `answer_unstable`. Dropped-calls rule, `harmless_not_measured` and `no_reading` unchanged.
+
+## [2026-12-20] decision | #186 open questions decided | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit, section "Decided" (Jawed): dropped calls give `delivery_not_recorded` even with an api_c call; only api_c's own calls count (the Head class's constructor only when api_c is the class); a container with no reading is `no_reading` with `no_reading_image`; `harmless_not_measured`, `no_reading` and the old-build report rows stay; RQ4 checks every `attack_not_delivered` row by hand.

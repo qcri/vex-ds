@@ -143,8 +143,10 @@ def test_the_synth_checks_follow_synths_blame_order():
     """build.run.blame's order: the PoC's own check, then the harmless input, then
     whether any effect appeared, then whether the library made it; V_dyn's checks are
     V's checks without V_spec and V_stat (their own fields)."""
-    assert rejection.SYNTH_CHECKS == ("v_spec", "fixed_no_effect", "poc_client", "benign_handled",
+    assert rejection.SYNTH_CHECKS == ("v_spec", "poc_client", "benign_handled",
                                       "fs_region", "library_reach", "v_stat")
+    # #186: the fixed-release run is no check of V (recorded only)
+    assert "fixed_no_effect" not in rejection.BLAMED_BY_CAUSE
     assert rejection.V_DYN_CHECKS == tuple(c for c in rejection.SYNTH_CHECKS
                                            if c not in ("v_spec", "v_stat"))
 
@@ -722,15 +724,15 @@ def test_vexds_run_types_its_rejected_and_refused_twins(tmp_path, monkeypatch):
 @pytest.mark.parametrize("case, store, record", [
     # V rejects it: no call to the sink, blamed on the app
     ("v_spec", "D_rej", ("synth_rejected", "v_spec", "consumer", 0)),
-    # V admits it, the fixed run rejects it: blamed on the seed (the effect fires on the fix)
-    ("fixed_run", "D_rej", ("synth_rejected", "fixed_run", "seed", 0)),
+    # V admits it, the fixed run (--fixed-run) shows the effect: recorded only (#186), admitted
+    ("fixed_run", "D", (None, None, None, None)),
     ("admitted", "D", (None, None, None, None)),
 ])
 def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, monkeypatch,
                                                                    case, store, record):
     """`vexds run`'s parent: in D_rej/synth/ with its rejection record (row and
-    rejection.json) when V or the fixed run rejects it, in D/synth/ with none when admitted.
-    Model, verifier and fixed run are stubbed: no Docker, no LLM."""
+    rejection.json) when V rejects it, in D/synth/ with none when admitted, whatever the
+    fixed run read (#186). Model, verifier and fixed run are stubbed: no Docker, no LLM."""
     from types import SimpleNamespace
     from vexds import cli
     from vexds.build.synth import SynthResult, TargetProvenance
@@ -743,13 +745,13 @@ def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, mo
                     per_target={"app": TargetProvenance("p", "m", "b", 1, 1)}) if target == "app"
         else SynthResult(poc_py="print('poc')\n", per_target={"poc": TargetProvenance("p", "m", "b", 1, 1)})))
     monkeypatch.setattr(cli, "verify", lambda *a, **kw: verdict)
-    monkeypatch.setattr(cli, "fixed_run", lambda *a, **kw: None)
-
-    def fixed_reading(v, reading):
-        if case == "fixed_run":
-            v.v_dyn.ok = False
-        return v.admitted
-    monkeypatch.setattr(cli, "apply_fixed_reading", fixed_reading)
+    from vexds.verify import gate
+    from vexds.verify.probes import FIXED_PROBE, ROLE_RECORDED, ProbeResult
+    fires = ProbeResult(FIXED_PROBE, "control", False, ROLE_RECORDED, evidence={"fixed_version": "6.0.1"})
+    monkeypatch.setattr(cli, "fixed_run", lambda *a, **kw: fires)
+    recorded = []
+    monkeypatch.setattr(cli, "record_fixed_reading",
+                        lambda v, r: recorded.append(r) or gate.record_fixed_reading(v, r))
     monkeypatch.setattr(cli, "_emit_obfuscations", lambda **kw: None)
     monkeypatch.setattr(cli, "vcnp_installed", lambda *a: {"site": ""})
 
@@ -759,9 +761,11 @@ def test_vexds_run_archives_its_parent_with_the_record_of_its_store(tmp_path, mo
     (tmp_path / "work").mkdir()
     rec = dbmod.Recorder(dbmod.connect(tmp_path / "out" / "vexds.db"), tmp_path / "out")
     try:
-        cli._run_pipeline(seed, SimpleNamespace(workdir=tmp_path / "work"), tmp_path / "out", rec)
+        cli._run_pipeline(seed, SimpleNamespace(workdir=tmp_path / "work"), tmp_path / "out", rec,
+                          fixed_run_on=case == "fixed_run")
     except SystemExit as exc:                       # a rejected parent exits 1
-        assert case != "admitted" and exc.code == 1
+        assert case == "v_spec" and exc.code == 1
+    assert recorded == ([fires] if case == "fixed_run" else [])       # off by default
     pdir = tmp_path / "out" / seed.seed_id / store / "synth"
     assert (pdir / "code" / "app.py").read_text() == "import yaml\n"
     assert (pdir / "sample.json").is_file()

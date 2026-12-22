@@ -352,10 +352,13 @@ probes:
     observes: filesystem / network
     check: no_effect
     description: >
-      The effect did NOT appear with the library at its fixed version, so the
-      sample tests its CVE and not something every version does (#34, phase C
-      of the code pass). Run by verify/gate.py::fixed_run in a second container
-      whose image pins `library.fixed_version`, on the admitted parent only.
+      The effect did NOT appear with the library at its fixed version (#34, phase C
+      of the code pass). Recorded only since #186 (2026-12-17): the fixed-release
+      run decides no admission; it is an audit of the admitted PoCs (`vexds audit
+      fixed`, which also reads it in its attack step). Run by
+      verify/gate.py::fixed_run in a second container whose image pins
+      `library.fixed_version`, on the admitted parent only, when a build asks for
+      it (`--fixed-run`).
       measured=false when there is no fixed version (ply, snorkel), the image
       does not build, or the app does not run. The same container then runs the
       harmless input (`poc.py --benign`, benign_handled): when the app fails it
