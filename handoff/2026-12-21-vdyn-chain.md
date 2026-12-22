@@ -175,16 +175,15 @@ H_c for VCNP) has no execution in the whole run (unlocated: only CNP/VCNP's remo
 else not measured). `blocked(r, chain, cls)` = Halt(site) ∧ Err ⊆ Sites_t (a start-up site does not count).
 `exploit()` = Reach(eps) ∧ Client, for the #188 audit's reference run; its fixed-image "api_c ran" is
 Reach(api_c). Rows: affected (Exploit | Reach_H_c, Ok, notEff; the harmless Reach_H_c is tentative, floor
-Reach_api_c); VCCA (Reach_api_c, notEff | Reach_H_c, Ok, notEff, Args_eq_x_a); VCNP, VCNIEP (Blocked_t, notEff |
-Reach_recv, notEff, Blocked_t_or_noSite); CNP (Blocked_t, notEff | Reach_recv, notEff, Lib_absent,
-Blocked_t_or_noSite). Blocked_t_or_noSite: Blocked_t when a site ran, else Ok and H_c (VCNP) / c_P (VCNIEP)
-never ran.
+Reach_api_c); VCCA (Reach_H_c, notEff | Reach_H_c, Ok, notEff, Args_eq_x_a); VCNP (Blocked_t, notEff | notEff,
+Blocked_t_or_noSite); VCNIEP (Blocked_t, notEff | Blocked_t, notEff); CNP (Blocked_t, notEff | Blocked_t, notEff,
+Lib_absent) (d6789699). Blocked_t_or_noSite (VCNP only): Blocked_t when a site ran, else Ok and H_c never ran.
 
 **Rejection causes** (12-22): Reach: `<run>:Reach_<step>` (never ran), `..._order` (ran, never in order).
 Exploit: its Reach cause, or `Client` (right after `Reach_recv`). Blocked_t: `Blocked_<step>[_order]` along σ_t
 (`Blocked_recv`, `Blocked_c_P`, `Blocked_api_c`, `Blocked_site`), `Blocked_halt_<step>` (`c_P`, `api_c`, `H_c`:
-the step after the site ran), `Blocked_err`; its clean branch `noSite_Ok`, `noSite_H_c`, `noSite_c_P`, `noSite`
-(Sites_t not readable). A step that cannot be read names the step (reason `not measured: ...`). Any other
+the step after the site ran), `Blocked_err`; VCNP's clean branch `noSite_Ok`, `noSite_H_c`, `noSite` (Sites_t not
+readable). A step that cannot be read names the step (reason `not measured: ...`). Any other
 predicate: its own name. `rows.causes_of`, `rows.affected_causes` (the SYNTH order, copied in
 `store.rejection.V_DYN_CHECKS`).
 
@@ -195,11 +194,12 @@ Old -> new (affected row, SYNTH blame unchanged): `x_a:Recv` -> `x_a:Reach_recv`
 `x_a:Reach_H_c[_order]` (consumer); `x_h:Recv` -> `x_h:Reach_recv` (PoC); `x_h:api_c_in_Exec` ->
 `x_h:Reach_c_P[_order]`, `x_h:Reach_api_c[_order]` (consumer); new `x_h:Reach_F_c[_order]`,
 `x_h:Reach_H_c[_order]` (PoC: the harmless input misses the chain). Feature-off rows (no SYNTH blame): `Recv` ->
-`Blocked_recv` (x_a) / `Reach_recv` (x_h); `Blocked_t` -> `Blocked_site[_order]`, `Blocked_err`;
+`Blocked_recv`; `Blocked_t` -> `Blocked_site[_order]`, `Blocked_err`;
 `api_c_notin_Exec` (x_a) -> `Blocked_halt_api_c` / `Blocked_halt_c_P`; `api_c_in_Exec` (VCNP x_a) ->
 `Blocked_api_c[_order]`, `Blocked_c_P[_order]`; `H_c_notin_Exec` -> `Blocked_halt_H_c` (x_a; x_h when a site
-ran) or `noSite_H_c`; `api_c_notin_Exec` (VCNIEP x_h) -> `noSite_c_P`; `Blocked_t_or_noSite_and_Ok` ->
-`Blocked_*` when a site ran, else `noSite_Ok` / `noSite`. VCCA `H_c_in_Exec` -> `Reach_H_c[_order]`. A 12-21
+ran) or `noSite_H_c`; `api_c_notin_Exec` (VCNIEP x_h) -> `Blocked_halt_api_c` / `Blocked_halt_c_P`; `Blocked_t_or_noSite_and_Ok` ->
+`Blocked_*` (CNP, VCNIEP: always; VCNP: when a site ran), else `noSite_Ok` / `noSite` (VCNP). VCCA `H_c_in_Exec`
+-> `Reach_H_c[_order]`; VCCA x_a `api_c_in_Exec` -> `Reach_*` up to `Reach_H_c[_order]`. A 12-21
 name raises OldVerdict in `report paper`.
 
 **Run record** (WP2 defines it in `chain/record.py`, WP3 builds it):
