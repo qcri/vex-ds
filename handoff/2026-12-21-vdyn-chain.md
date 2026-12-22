@@ -182,7 +182,10 @@ ran), `..._order` when it ran but never in order; any other predicate its own na
 `x_a:Exploit_no_sink_before_effect` -> `x_a:Reach_eps_order` (consumer); `x_a:api_c_in_Exec` ->
 `x_a:Reach_c_P[_order]`, `x_a:Reach_api_c[_order]` (consumer); `x_a:F_c_before_sink` -> `x_a:Reach_F_c[_order]`,
 `x_a:Reach_H_c[_order]` (consumer); `x_h:Recv` -> `x_h:Reach_recv` (PoC); `x_h:api_c_in_Exec` ->
-`x_h:Reach_c_P[_order]`, `x_h:Reach_api_c[_order]` (consumer). Not affected rows: `Recv` -> `Reach_recv` /
+`x_h:Reach_c_P[_order]`, `x_h:Reach_api_c[_order]` (consumer). New (Jawed, 12-22, 8f2391d1): the affected
+x_h is Reach(H_c), not Reach(api_c): the harmless input goes through the chain to the sink, only the effect is
+missing; `x_h:Reach_F_c[_order]` and `x_h:Reach_H_c[_order]` blame the PoC (its harmless input misses the
+chain). To be checked against the rerun (fpdf2's local image may never reach the sink). Not affected rows: `Recv` -> `Reach_recv` /
 `Halt_recv`; `api_c_in_Exec` + `H_c_notin_Exec` (VCNP x_a) -> `Halt_api_c` / `Halt_F_c` / `Halt_H_c`;
 `api_c_notin_Exec` -> `Halt_api_c` / `Halt_c_P` (x_a), `c_P_notin_Exec` (VCNIEP x_h); VCCA `H_c_in_Exec` ->
 `Reach_H_c[_order]` (now F_c before H_c). Registered in `store/rejection.py`, `report paper`'s CAUSES (a 12-21
