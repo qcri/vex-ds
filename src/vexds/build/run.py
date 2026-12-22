@@ -67,7 +67,7 @@ from vexds.verify.dyn import knows_benign_source  # noqa: E402
 from vexds.verify.gate import fixed_run, fixed_run_summary, record_fixed_reading  # noqa: E402
 from vexds.verify.chain.record import RUN_HARMLESS  # noqa: E402
 from vexds.verify.chain.rows import NOT_EFF, OK  # noqa: E402
-from vexds.verify.chain.seedchain import chain_problem  # noqa: E402
+from vexds.verify.chain.seedchain import chain_problem, seed_chain  # noqa: E402
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
 log = logging.getLogger("rq1")
@@ -379,21 +379,29 @@ def _copy_missing(src: Path, dst: Path) -> None:
             shutil.copy2(p, target)
 
 
-def parent_sink_calls(v, fq_call: str) -> list[dict]:
-    """The calls of api_c the admitted parent's harmless run made while P handled it
-    (Args(P, x_h, api_c), the chain trace's record): the values VCCA's constants come from,
-    each `{"qualname": fq_call (the seed's), "args": [{"name", "repr", "literal"}]}`; `literal`
-    when the recorded repr is whole (the tracer did not shorten it) and reads back as a
-    Python literal. [] when it recorded none, so VCCA refuses rather than guesses."""
+def parent_sink_calls(v, seed) -> list[dict]:
+    """The calls of the consumer call c_P the admitted parent's harmless run made while P
+    handled it (Args(P, x_h, c_P), the chain trace's record; decision page 12-22): api_c for
+    a direct seed, the `reach_via` wrapper M.f for a transitive one. The values VCCA's
+    constants come from, each `{"qualname", "args": [{"name", "repr", "literal"} (+ "file",
+    "entry_files")]}`: `qualname` is the name VCCA's mutator looks the call up by (the
+    seed's `Head.name` for api_c, the wrapper's dotted path for M.f); `literal` when the
+    recorded repr is whole (the tracer did not shorten it) and reads back as a Python
+    literal; `file` / `entry_files` the copies the tracer saved of a file or loopback-URL
+    argument (D6/P8, `parent_sink_files`). [] when it recorded none, so VCCA refuses rather
+    than guesses."""
     import ast
+    chain = seed_chain(seed)
     harmless = v.v_dyn.run(RUN_HARMLESS) or {}
     out = []
-    for slot in (harmless.get("args") or {}).values():
-        if slot.get("role") != "entry":
+    for fn, slot in (harmless.get("args") or {}).items():
+        if slot.get("role") != chain.consumer_role or fn not in chain.c_p:
             continue
+        qualname = seed.cve.location.fq_call if chain.consumer_role == "entry" else fn
         for call in slot.get("calls") or []:
             args = []
             short = set(call.get("short") or ())
+            files, entry_files = call.get("files") or {}, call.get("entry_files") or {}
             for name, text in (call.get("args") or {}).items():
                 # A shortened repr (`'aaa...'`, a list ending in `...`) may still read back
                 # as a literal, of another value: it is never one (#188's rule).
@@ -402,9 +410,28 @@ def parent_sink_calls(v, fq_call: str) -> list[dict]:
                     literal = name not in short
                 except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
                     literal = False
-                args.append({"name": name, "repr": text, "literal": literal})
-            # Under the seed's `Head.name`, the name VCCA's mutator looks the call up by.
-            out.append({"qualname": fq_call, "args": args})
+                arg = {"name": name, "repr": text, "literal": literal}
+                if name in files:
+                    arg["file"] = files[name]
+                if name in entry_files:
+                    arg["entry_files"] = entry_files[name]
+                args.append(arg)
+            out.append({"qualname": qualname, "args": args})
+    return out
+
+
+def parent_sink_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
+    """D6/P8: the bytes of the files and loopback URLs the parent's harmless-run c_P calls
+    took, which the tracer saved beside its trace under a name made from their hash
+    (`file`, and a dict argument's `entry_files`). Read once, right after the parent is
+    admitted; a missing copy is simply absent (VCCA then refuses a path sink)."""
+    out: dict[str, bytes] = {}
+    for call in calls:
+        for arg in call.get("args") or []:
+            for f in [arg.get("file") or {}, *(arg.get("entry_files") or {}).values()]:
+                name = f.get("saved_as") if isinstance(f, dict) else None
+                if name and "/" not in name and (workdir / name).is_file():
+                    out[name] = (workdir / name).read_bytes()
     return out
 
 
@@ -1730,9 +1757,10 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             ("requirements.lock", _manifest_path.read_text())
             if _manifest_path.is_file() else None
         )
-        # The arguments of api_c in the admitted parent's harmless run: VCCA builds its
-        # constants from them.
-        sink_calls = parent_sink_calls(aff, seed.cve.location.fq_call)
+        # The arguments of c_P in the admitted parent's harmless run, and the copies of its
+        # file and loopback-URL arguments (D6/P8): VCCA builds its constants from them.
+        sink_calls = parent_sink_calls(aff, seed)
+        sink_files = parent_sink_files(sink_calls, sandbox.workdir)
         # The forms the seed refuses by design (its `skip:`, its profile's `none`), each
         # with why, beside the ones refused while mutating (#109).
         for j, reason in seed.mutation_skips.items():
@@ -1756,7 +1784,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     mut = apply_mutation_files(
                         seed, spec, app_pristine, app_sites,
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, installed=installed,
+                        sink_calls=sink_calls, sink_files=sink_files, installed=installed,
                         cnp_call_only=calls_only)
                     # Which files the mutant rewrote, for the per-app table (#109).
                     entry["files"] = sorted(r for r in mut.file_overrides if r in app_pristine)
@@ -1766,12 +1794,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     mut = apply_mutation_transitive(
                         seed, spec, synth.app_py, wrapper_pristine[1], wrapper_pristine[0],
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, installed=installed)
+                        sink_calls=sink_calls, sink_files=sink_files, installed=installed)
                 else:
                     mut = apply_mutation(
                         synth.app_py, spec, seed,
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, installed=installed)
+                        sink_calls=sink_calls, sink_files=sink_files, installed=installed)
                 # CNP verifies in an image without the library, VCNP in one with the
                 # rewritten library files (the mutation names what changes).
                 if mut.uninstall:
@@ -1811,7 +1839,10 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                         staged_new.append(dst)
                     elif dst not in staged_old:
                         staged_old[dst] = dst.read_bytes()
-                    dst.write_text(content)
+                    if isinstance(content, bytes):       # a VCCA mutant's shipped file (D6/P8)
+                        dst.write_bytes(content)
+                    else:
+                        dst.write_text(content)
             try:
                 tv = time.monotonic()
                 na = verify(vsandbox, seed, mut.new_source, expect_affected=False,

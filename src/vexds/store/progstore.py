@@ -469,7 +469,10 @@ def materialize(
     for rel, content in (extra_file_overrides or {}).items():
         dst = code / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(content)
+        if isinstance(content, bytes):           # a VCCA mutant's shipped file (D6/P8)
+            dst.write_bytes(content)
+        else:
+            dst.write_text(content)
     return program_dir
 
 

@@ -166,6 +166,14 @@ def test_transitive_pyyaml_fixture_is_admitted_through_the_real_gate():
     assert x_a["exec_request"]["entry"] is not None, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+    # c_P is the wrapper M.f (decision page 12-22): the staged config_ingest, resolved at run
+    # time, recorded apart from api_c; VCCA's constant is what the harmless request gave it.
+    from vexds.build.run import parent_sink_calls
+    wrap = x_h["args"]["config_ingest.parse_config"]
+    assert wrap["role"] == "consumer_call" and len(wrap["calls"]) == 1, x_h["args"]
+    (call,) = parent_sink_calls(res, seed)
+    assert call["qualname"] == "config_ingest.parse_config" and call["args"][0]["name"] == "text", call
+    assert call["args"][0]["literal"], call
 
 
 @pytest.mark.slow
@@ -231,7 +239,7 @@ def test_the_benign_run_records_the_sink_value_in_a_threaded_http_server():
         (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
         res = verify(sb, seed, app, expect_affected=True)
     from vexds.build.run import parent_sink_calls
-    (call,) = parent_sink_calls(res, seed.cve.location.fq_call)
+    (call,) = parent_sink_calls(res, seed)
     assert call["args"][0] == {"name": "stream", "repr": "''", "literal": True}, call
 
 
