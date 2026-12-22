@@ -83,7 +83,7 @@ Dropped with no replacement: `app_audit` (diagnostic; the raw events stay in the
 
 ## Table 2: the rows V_dyn checks (12-22: written over the chain)
 
-Decided by Jawed on 2026-12-22. This replaces the 12-21 form, which is kept below for the record. The chain
+Decided by Jawed on 2026-12-22. The chain predicate is named **Pass**, not Reach: the paper's Reach(P) (l.17, l.458) is V_stat's static reachability and sits in the same Table 2 rows (Jawed, 12-22). This replaces the 12-21 form, which is kept below for the record. The chain
 predicates say how far a run got along the seed's chain, in order. Recv, "api_c ∈ / ∉ Exec", the root-cause
 check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked is redefined over the same chain and takes the mutation type as a parameter: Blocked(P,x,t) (Jawed, 12-22; the paper writes Blocked_t(P,x)).
 
@@ -94,15 +94,15 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
 | **cut(t)** | the step of σ_c that transformation t disables: c_P for CNP and VCNIEP (the guarded use or call), F_c for VCNP (the replaced functions); VCCA cuts nothing |
 | **Sites_t** | the program points t puts in place of cut(t): the raise that replaces each guarded use or call (CNP, VCNIEP), the stub that replaces each function of F_c (VCNP). This is the paper's own list (l.340–344), tied to a step |
 | **σ_t** (the mutant's chain) | σ_c up to the step before cut(t), then site_t, a step passed when a point of Sites_t executes. CNP and VCNIEP: ⟨recv, site_t⟩; VCNP: ⟨recv, c_P, api_c, site_t⟩ |
-| **Reach(P,x,s)** | P passes every step of its chain up to s, each at or after the previous one (strictly after it for ε_c); each step's time can be any of its executions |
-| **Halt(P,x,s)** | Reach(P,x,s), and the step of σ_c that follows s is never passed in the run (start-up included). After site_t, that step is cut(t)'s successor for VCNP (H_c) and cut(t) itself for CNP and VCNIEP (c_P) |
+| **Pass(P,x,s)** | P passes every step of its chain up to s, each at or after the previous one (strictly after it for ε_c); each step's time can be any of its executions |
+| **Halt(P,x,s)** | Pass(P,x,s), and the step of σ_c that follows s is never passed in the run (start-up included). After site_t, that step is cut(t)'s successor for VCNP (H_c) and cut(t) itself for CNP and VCNIEP (c_P) |
 | **Blocked(P,x,t)** (the paper's Blocked_t(P,x)) | Halt(P,x,site_t) ∧ Err(P,x) ⊆ Sites_t, for a mutation type t ∈ {CNP, VCNP, VCNIEP}: the site was reached after the input arrived, the chain went no further, and the only error came from the site. It refines the paper's Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t: a site run at start-up, before recv, no longer counts |
-| Exploit(P,x) | Reach(P,x,ε_c) ∧ Client(PoC) |
+| Exploit(P,x) | Pass(P,x,ε_c) ∧ Client(PoC) |
 
 | Class | Attack run x_a | Harmless run x_h |
 |---|---|---|
-| affected | Exploit | Reach(H_c); Ok; ¬Eff (tentative, see below) |
-| VCCA | Reach(H_c); ¬Eff | Reach(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
+| affected | Exploit | Pass(H_c); Ok; ¬Eff (tentative, see below) |
+| VCCA | Pass(H_c); ¬Eff | Pass(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
 | VCNP | Blocked(P,x,VCNP); ¬Eff | ¬Eff; Blocked(P,x,VCNP), or Exec ∩ Sites_t = ∅ and Ok and H_c ∉ Exec |
 | VCNIEP | Blocked(P,x,VCNIEP); ¬Eff | Blocked(P,x,VCNIEP); ¬Eff |
 | CNP | Blocked(P,x,CNP); ¬Eff | Blocked(P,x,CNP); ¬Eff; Lib ∉ E(P) |
@@ -111,28 +111,28 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
 **Notes on the rows:**
 - **Shared times:** steps that are the same function may share a time (c_P = api_c; an entry point that is also
   the root cause or the sink; `harmful_calls: entry`).
-- **Reach includes Recv:** Reach(·) starts with recv, so Recv is part of every Reach.
+- **Pass includes Recv:** Pass(·) starts with recv, so Recv is part of every Pass.
 - **Implied:** api_c ∉ Exec for CNP (Lib is absent).
-- **The affected harmless run is tentative.** Reach(H_c) (Jawed, 12-22) is stricter than the paper's Ok; ¬Eff.
-  The floor is Reach(api_c), the paper's "same entry point" (l.169–171). Jawed chooses between them once the
+- **The affected harmless run is tentative.** Pass(H_c) (Jawed, 12-22) is stricter than the paper's Ok; ¬Eff.
+  The floor is Pass(api_c), the paper's "same entry point" (l.169–171). Jawed chooses between them once the
   rerun shows how far each harmless run gets along σ_c.
 - **Stricter than the 12-21 form:**
   - VCCA's harmless run reaches the root cause before the sink.
   - Blocked_t requires the site after recv and the chain halted there.
 
 **Settled from the paper's build (Jawed, 12-22):**
-- **VCCA's attack run requires Reach(H_c).** The attack still runs the vulnerable code up to the sink, and
+- **VCCA's attack run requires Pass(H_c).** The attack still runs the vulnerable code up to the sink, and
   only the constant argument keeps the effect away.
-- **Reach(recv) is dropped from the feature-off harmless runs.** It is redundant: Blocked_t starts with recv,
+- **Pass(recv) is dropped from the feature-off harmless runs.** It is redundant: Blocked_t starts with recv,
   and Ok implies that P received x.
 - **CNP and VCNIEP harmless runs require Blocked_t only.** Their site replaces c_P, which the harmless input
   also calls (same entry point). In all-repack-35c01bab, every CNP and VCNIEP harmless run hit its site:
   28 + 35 admitted samples, 37 + 59 OBF.
 - **VCNP keeps the no-site branch.** Its harmless input may never enter F_c: 7 admitted samples (+10 OBF)
   took it, namely PyYAML CVE-2020-14343 direct and transitive, and 5 real-world apps on GHSA-wf5f-4jwr-ppcp.
-  These parents would fail the tentative Reach(H_c) on the affected harmless run.
+  These parents would fail the tentative Pass(H_c) on the affected harmless run.
 
-**Rejection causes:** a cause names the run, the predicate and the step that failed, e.g. `x_a:Reach_F_c` or
+**Rejection causes:** a cause names the run, the predicate and the step that failed, e.g. `x_a:Pass_F_c` or
 `x_a:Blocked_halt_H_c`. Blame keeps the 12-22 split:
 - a missing effect blames the PoC;
 - an effect before the sink blames the app;
