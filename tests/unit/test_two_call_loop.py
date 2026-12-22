@@ -45,15 +45,19 @@ def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
     (dict(stat=False), "app"),                        # static analysis never saw it
     (dict(stat=False, stat_required=False), "poc"),   # ...unless V_stat is advisory
     (dict(runnable=False), "app"),                    # never started
-    (dict(effect=True), "app"),                       # effect without the sink before it
-    (dict(poc_client="violated"), "poc"),             # the script acted itself
-    (dict(poc_client="violated", effect=True), "poc"),  # ...even though an effect was seen
-    (dict(poc_client="clean", effect=True), "app"),   # clean script, effect not from the sink
+    (dict(effect=True, failed=[("x_a", "Pass_eps_order")]), "app"),  # effect without the sink before it
+    (dict(poc_client="violated", failed=[("x_a", "Client")]), "poc"),  # the script acted itself
+    (dict(poc_client="violated", effect=True, failed=[("x_a", "Client")]), "poc"),  # ...an effect seen too
+    (dict(poc_client="clean", effect=True, failed=[("x_a", "Pass_eps_order")]), "app"),  # not from the sink
     (dict(poc_client="unmeasured"), "poc"),           # no reading: falls through
     (dict(poc_client="violated", runnable=False), "app"),  # an app that never ran comes first
     (dict(failed=[("x_h", "notEff")]), "poc"),        # the harmless input was an exploit
     (dict(failed=[("x_h", "Ok")]), "app"),            # the app fails the harmless input
     (dict(failed=[("x_h", "notEff")], effect=True), "poc"),
+    # the chain stopped inside P: the app's; the harmless input missed the chain: the PoC's
+    (dict(failed=[("x_a", "Pass_H_c")]), "app"),
+    (dict(failed=[("x_h", "Pass_F_c")]), "poc"),
+    (dict(failed=[("x_h", "Pass_H_c_order")], effect=True), "poc"),
 ])
 def test_blame(kwargs, expected):
     assert run.blame(_breakdown(**kwargs)) == expected

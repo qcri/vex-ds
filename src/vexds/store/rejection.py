@@ -133,13 +133,19 @@ def synth_cause(verdict: dict | None, error: str | None = None) -> str:
         return UNVERIFIED if is_unverified(error) else OTHER
     if verdict.get("v_spec_ok") is False and not _v_dyn(verdict).get("refused"):
         return "v_spec"
-    failed = set(_v_dyn(verdict).get("causes") or ())
-    for check in V_DYN_CHECKS:
-        if check in failed:
-            return check
+    cause = first_v_dyn_cause(_v_dyn(verdict).get("causes") or ())
+    if cause is not None:
+        return cause
     if verdict.get("v_stat_ok") is False and verdict.get("v_dyn_ok"):
         return "v_stat"
     return OTHER
+
+
+def first_v_dyn_cause(causes) -> str | None:
+    """V_dyn's deciding cause among the failed `causes` (`<run>:<predicate>`): the first of
+    `V_DYN_CHECKS`, None when none of them failed."""
+    failed = set(causes)
+    return next((c for c in V_DYN_CHECKS if c in failed), None)
 
 
 def _v_dyn(verdict: dict) -> dict:

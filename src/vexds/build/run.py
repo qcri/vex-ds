@@ -66,7 +66,6 @@ from vexds.verify.spec import app_sink_sites, staged_app_files  # noqa: E402
 from vexds.verify.dyn import knows_benign_source  # noqa: E402
 from vexds.verify.gate import fixed_run, fixed_run_summary, record_fixed_reading  # noqa: E402
 from vexds.verify.chain.record import RUN_HARMLESS  # noqa: E402
-from vexds.verify.chain.rows import NOT_EFF, OK  # noqa: E402
 from vexds.verify.chain.seedchain import CONSUMER_CTOR, chain_problem, seed_chain  # noqa: E402
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
@@ -293,44 +292,21 @@ def staged_poc_loop(seed, sandbox, retry_poc: int, seed_dir: Path | None = None)
 
 
 def blame(v) -> str:
-    """Which target to regenerate after a rejected affected verdict.
-
-    The PoC is at fault only when the app
-    is demonstrably sound -- it calls the sink (V_spec), is statically seen to
-    reach it (V_stat, when required), and ran -- yet no effect was observed.
-    Anything else is the app's: it never started, it lacks the call, or the effect
-    appeared without the library's sink running before it (the app produced it itself).
-    Read from the row's failed predicates and the runs' observations (V_dyn's verdict).
-    """
+    """Which target to regenerate after a rejected affected verdict: the app when V_spec or
+    V_stat (when required) refused it, or when it never started; otherwise whoever
+    `rejection.BLAMED_BY_CAUSE` blames for V_dyn's deciding cause (the first of
+    `rejection.V_DYN_CHECKS` that failed, the attempt's rej_cause): the consumer -> the
+    app, the PoC -> the PoC (decision page, 12-22: a missing effect, an acting PoC or a
+    harmless input that misses the chain blame the PoC; the chain stopping inside P, or
+    an effect before the sink, the app). No deciding cause: the PoC."""
     if not v.v_spec.ok:
         return TARGET_APP
     if v.v_stat_required and not v.v_stat.ok:
         return TARGET_APP
     if not v.v_dyn.runnable:        # the APP never started (delivery is not part of it)
         return TARGET_APP
-    # A script that wrote the effect itself or drove a process is the PoC's fault
-    # whatever else was observed (x_a:Client with an effect): an effect seen
-    # beside it proves nothing about the app. A library load in the script with neither
-    # execution in the app nor an effect is not acting itself: it falls through
-    # (`fb.poc_acted_itself`).
-    if fb.poc_acted_itself(v.v_dyn):
-        return TARGET_POC
-    # The effect appeared on the harmless input. The app is never told the watched
-    # directory or the canary port, so it cannot produce the effect by accident: the
-    # "harmless" input the PoC built was an exploit. The PoC's fault.
-    if v.v_dyn.failed_on(RUN_HARMLESS, NOT_EFF):
-        return TARGET_POC
-    # The app was not Ok on the harmless input: the app's fault. The PoC only sent
-    # an ordinary input of the shape the app was asked to accept.
-    if v.v_dyn.failed_on(RUN_HARMLESS, OK):
-        return TARGET_APP
-    # An effect from a PoC that stayed a client is the app's: with no sink hit before it
-    # (x_a:Pass_eps_order) the app made it without going through Lib's sink; or the chain
-    # stopped inside P before the sink (x_a:Pass_c_P ... x_a:Pass_H_c).
-    if v.v_dyn.side_effect_observed:
-        return TARGET_APP
-    # No effect at all (x_a:Pass_eps), or the attack not delivered: retry the PoC.
-    return TARGET_POC
+    cause = rejmod.first_v_dyn_cause(v.v_dyn.causes)
+    return TARGET_APP if rejmod.BLAMED_BY_CAUSE.get(cause) == rejmod.BLAMED[TARGET_APP] else TARGET_POC
 
 
 def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None, *,

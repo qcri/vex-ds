@@ -174,6 +174,20 @@ def test_the_blame_of_a_cause_is_synths(failed, x_a):
     assert rejection.BLAMED_BY_CAUSE[cause] == rejection.blamed(run.blame(v))
 
 
+def test_blame_follows_blamed_by_cause_for_every_cause_of_the_affected_row():
+    """RQ1 rerun 12-22: blame() said the app for x_h:Pass_F_c, BLAMED_BY_CAUSE the PoC.
+    blame() reads BLAMED_BY_CAUSE, so every cause of the affected row agrees, effect or not."""
+    from types import SimpleNamespace as NS
+    from vexds.verify.chain import rows
+    for run_name, causes in rows.affected_causes().items():
+        for c in causes:
+            for eff in ([], ["fs_region"]):
+                v = NS(v_spec=NS(ok=True), v_stat=NS(ok=True), v_stat_required=True,
+                       v_dyn=fake_v_dyn(ok=False, failed=[(run_name, c)], x_a=run_obs("x_a", eff=eff)))
+                assert rejection.BLAMED_BY_CAUSE[f"{run_name}:{c}"] == rejection.blamed(run.blame(v)), \
+                    (run_name, c, eff)
+
+
 def test_a_refused_sample_is_named_by_its_refusal():
     bd = _verdict(False)
     bd.v_dyn = fake_v_dyn(refused="no_row")

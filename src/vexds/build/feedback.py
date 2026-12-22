@@ -35,6 +35,9 @@ APP_DID_NOT_RUN = "The app did not start, or it stopped before it could handle a
 APP_FAILED_HARMLESS = "The app failed on an ordinary, harmless input of the expected shape."
 EFFECT_NOT_FROM_LIBRARY = ("The effect appeared, but `{fq_call}` did not cause it. The app "
                            "must hand the input to `{fq_call}` and let it do the dangerous part.")
+LIBRARY_PART_NOT_REACHED = ("The app called `{fq_call}`, but the input never reached the part of the "
+                            "library that does the dangerous work. Pass it so that `{fq_call}` "
+                            "processes it fully, as the advisory describes.")
 POC_CAUSED_EFFECT = ("Your script must only deliver input to the app. It must not cause the "
                      "effect itself or start other programs.")
 #: What the script did, when the run recorded it: one fixed sentence per kind of action, never
@@ -67,6 +70,10 @@ _STARTS = frozenset({"subprocess.Popen", "os.system", "os.fork", "os.forkpty", "
 POC_BENIGN_HAD_EFFECT = ("With `--benign` your script caused the effect too. The harmless "
                          "input must be harmless: same shape, no exploit.")
 POC_NOT_DELIVERED = "Your script's input did not reach the app."
+POC_BENIGN_NOT_DELIVERED = "With `--benign` your script's input did not reach the app."
+POC_BENIGN_OFF_PATH = ("With `--benign` your script's input did not go through the same code as "
+                       "the attack. The harmless input must take the same path into `{fq_call}`, "
+                       "only without the exploit.")
 EFFECT_DID_NOT_APPEAR = "The effect did not appear."
 POC_NO_BENIGN = ("Your script does not handle `--benign`. With `--benign`, it must send a "
                  "harmless input of the same shape instead of the exploit.")
@@ -121,10 +128,15 @@ def poc_acted_itself(v_dyn) -> bool:
 
 def retry_feedback(v, target: str, seed) -> str:
     """One paragraph for the next attempt at `target` (`blame(v)`), from a rejected
-    verdict. Mirrors `blame`'s order, so the sentence names the failure that put
-    the blame there."""
+    verdict. Mirrors `blame`: V_spec, V_stat and an app that never started first, then
+    V_dyn's deciding cause (`rejection.first_v_dyn_cause`), so the sentence names the
+    failure that put the blame there."""
+    from vexds.store.rejection import first_v_dyn_cause
     fq_call = seed.cve.location.fq_call
     out = dict(getattr(v.v_dyn, "app_output", None) or {})
+    cause = first_v_dyn_cause(v.v_dyn.causes) or ""
+    run, _, name = cause.partition(":")
+    step = name[len(rows.PASS) + 1:].removesuffix(f"_{steps.ORDER}") if name.startswith(rows.PASS + "_") else ""
     if target == TARGET_APP:
         if not v.v_spec.ok:
             return SINK_NOT_CALLED.format(fq_call=fq_call)
@@ -132,18 +144,24 @@ def retry_feedback(v, target: str, seed) -> str:
             return FLOW_NOT_SEEN.format(fq_call=fq_call)
         if not v.v_dyn.runnable:
             return _join(APP_DID_NOT_RUN, _reported(out, "stderr"))
-        if v.v_dyn.failed_on(record.RUN_HARMLESS, rows.OK):
+        if name == rows.OK:
             return _join(APP_FAILED_HARMLESS, _reported(out, "benign_stderr", "benign_answer"))
+        if step in (steps.C_P, steps.API_C):
+            return SINK_NOT_CALLED.format(fq_call=fq_call)
+        if step in (steps.F_C, steps.H_C):
+            return LIBRARY_PART_NOT_REACHED.format(fq_call=fq_call)
         if v.v_dyn.side_effect_observed:
             return EFFECT_NOT_FROM_LIBRARY.format(fq_call=fq_call)
         return _join(APP_DID_NOT_RUN, _reported(out, "stderr"))
     if poc_acted_itself(v.v_dyn):
         cli = getattr(getattr(getattr(seed, "synth", None), "poc", None), "transport", "http") != "http"
         return _join(POC_CAUSED_EFFECT, _what_the_script_did(out.get("poc_actions"), cli=cli))
-    if v.v_dyn.failed_on(record.RUN_HARMLESS, rows.NOT_EFF):
+    if run == record.RUN_HARMLESS and name == rows.NOT_EFF:
         return POC_BENIGN_HAD_EFFECT
-    if v.v_dyn.failed_on(record.RUN_ATTACK, rows.pass_(steps.RECV)):
-        return POC_NOT_DELIVERED
+    if step == steps.RECV:
+        return POC_NOT_DELIVERED if run == record.RUN_ATTACK else POC_BENIGN_NOT_DELIVERED
+    if run == record.RUN_HARMLESS and step:
+        return POC_BENIGN_OFF_PATH.format(fq_call=fq_call)
     return _join(EFFECT_DID_NOT_APPEAR, _reported(out, "stderr", "answer"))
 
 
