@@ -67,7 +67,7 @@ from vexds.verify.dyn import knows_benign_source  # noqa: E402
 from vexds.verify.gate import fixed_run, fixed_run_summary, record_fixed_reading  # noqa: E402
 from vexds.verify.chain.record import RUN_HARMLESS  # noqa: E402
 from vexds.verify.chain.rows import NOT_EFF, OK  # noqa: E402
-from vexds.verify.chain.seedchain import chain_problem, seed_chain  # noqa: E402
+from vexds.verify.chain.seedchain import CONSUMER_CTOR, chain_problem, seed_chain  # noqa: E402
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
 log = logging.getLogger("rq1")
@@ -388,16 +388,23 @@ def parent_c_p_calls(v, seed) -> list[dict]:
     seed's `Head.name` for api_c, the wrapper's dotted path for M.f); `literal` when the
     recorded repr is whole (the tracer did not shorten it) and reads back as a Python
     literal; `file` / `entry_files` the copies the tracer saved of a file or loopback-URL
-    argument (D6/P8, `parent_c_p_files`). [] when it recorded none, so VCCA refuses rather
-    than guesses."""
+    argument (D6/P8, `parent_c_p_files`). Also the calls of the constructor of the class
+    c_P is a method of (`consumer_ctor`), under `<Head>.__init__`: the receiver built on
+    another line (`d = Head(...)`, then `d.name(x)`) takes them. [] when it recorded none,
+    so VCCA refuses rather than guesses."""
     import ast
     chain = seed_chain(seed)
+    direct = chain.consumer_role == "entry"
     harmless = v.v_dyn.run(RUN_HARMLESS) or {}
     out = []
     for fn, slot in (harmless.get("args") or {}).items():
-        if slot.get("role") != chain.consumer_role or fn not in chain.c_p:
+        if slot.get("role") == chain.consumer_role and fn in chain.c_p:
+            qualname = seed.cve.location.fq_call if direct else fn
+        elif slot.get("role") == CONSUMER_CTOR and fn in chain.c_p_heads:
+            head = seed.cve.location.fq_call.rpartition(".")[0] if direct else fn
+            qualname = f"{head}.__init__"
+        else:
             continue
-        qualname = seed.cve.location.fq_call if chain.consumer_role == "entry" else fn
         for call in slot.get("calls") or []:
             args = []
             short = set(call.get("short") or ())

@@ -60,12 +60,15 @@ How it traces
 The config (JSON): `out`, `lib_top`, `lib_dist` (Lib's distribution: its RECORD says which
 frames are Lib's for `via_lib`), `entry` {fq_call, class_ctor}, `consumer_call` [fq, ...],
 `capture_args`, `root_cause` [{file, function}], `sink`, `site_files`, `read_canary`,
-`delete_canary`, `caps`. `consumer_call` names the consumer calls c_P (P's own calls, which
+`delete_canary`, `caps`, `consumer_ctor` [Head, ...]. `consumer_call` names the consumer calls c_P (P's own calls, which
 the mutations change: Args and VCCA's constant are read there; decision page 12-22): equal
 to `entry.fq_call` for a direct seed, whose calls are then recorded once, under `entry`; the
 wrapper M.f (module-qualified, in M's package) for a transitive seed, under the role
 `consumer_call`, resolved like the entry point. `capture_args` (the harmless run): a c_P
-argument that is an existing file or a loopback URL has its bytes saved (D6/P8, `arg_file`). `sink` is "entry" (entering a root
+argument that is an existing file or a loopback URL has its bytes saved (D6/P8, `arg_file`).
+`consumer_ctor`: the class each c_P is a method of; its constructor's calls are recorded under
+the role `consumer_ctor` (args, hashes, copies as for c_P): VCCA's constants for the receiver
+built on another line (`d = Head(...)`, then `d.name(x)`) come from them. `sink` is "entry" (entering a root
 cause is the sink) or {"functions": [{file, function}], "calls": [callee text, ...]}: the sink
 lines are the calls in those functions whose callee text is listed, whether or not the
 functions are root causes (the sink need not lie inside F_c; Jawed, 2026-12-21). A sink
@@ -79,7 +82,7 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
   start    py, lib_found, backend, lib_dirs                (or error, when install failed)
   resolve  role, fn, found, + file, line, ... or reason     (one per configured item; see below)
   call     role, fn, id, args {name: capped repr},          (role entry / consumer_call /
-           arg_sha {name: sha256 of the whole repr | null},  root_cause)
+           arg_sha {name: sha256 of the whole repr | null},  consumer_ctor / root_cause)
            args_short [names shortened]
   arg_file role, fn, id, arg (+ key: a dict argument's entry), (capture_args, at c_P only)
            saved_as, size, sha256, ext | size, too_big | fetch_failed; + url, source_url
@@ -1647,6 +1650,32 @@ def _resolve_calls(res, cfg, lib_found):
             continue
         _CONSUMER.add(("consumer_call", cp))
         _resolve_entry(res, cp, bool(entry.get("class_ctor")), role="consumer_call")
+    for head in cfg.get("consumer_ctor") or []:
+        _resolve_ctor(res, head)
+
+
+def _resolve_ctor(res, head):
+    """The constructor of the class c_P is a method of (`d = Head(...)` then
+    `d.name(x)`), role `consumer_ctor`: VCCA's constants for the receiver's arguments are
+    read there, as the 11-25 sink-args capture did (dulwich's `ProcessMergeDriver(command=
+    ...)`). A Head that is a module (`yaml` of `yaml.load`) or cannot be found statically has
+    no constructor: nothing is written. A constructor found in a base class counts only when
+    called on Head."""
+    found, _why = res.resolve(head)
+    if found is None or found[0] != "class":
+        return
+    _CONSUMER.add(("consumer_ctor", head))
+    for meth in ("__new__", "__init__"):
+        m = res.member(found, meth, 0)
+        if m is None or m[0] != "def":
+            continue
+        real = _realpath(m[2])
+        _code_for(real, code_keys(m[3])).roles.append(_Role("consumer_ctor", head, m[5]))
+        rec = {"role": "consumer_ctor", "fn": head, "found": True, "how": "static", "file": real,
+               "line": m[3].lineno, "target": "%s.%s" % (m[1], m[4])}
+        if m[5] is not None:
+            rec["owner"] = "%s.%s" % m[5]
+        _emit("resolve", rec)
 
 
 def _resolve_sites(res, cfg):

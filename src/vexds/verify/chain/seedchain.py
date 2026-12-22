@@ -34,6 +34,8 @@ CHAIN_INCOMPLETE = "chain_incomplete"
 #: The tracer role of a transitive seed's consumer call M.f (a direct seed's c_P is api_c,
 #: recorded under `entry`).
 CONSUMER_CALL = "consumer_call"
+#: The tracer role of the constructor of the class c_P is a method of (`Chain.c_p_heads`).
+CONSUMER_CTOR = "consumer_ctor"
 #: The sink spec meaning "entering a root-cause function is the sink".
 SINK_ENTRY = HARMFUL_ENTRY
 #: The tracer's caps (handoff interface): calls recorded per chain function, and the
@@ -73,6 +75,13 @@ class Chain:
     def c_p(self) -> tuple[str, ...]:
         """The consumer call(s) c_P as the tracer names them: the wrappers, or api_c."""
         return self.consumer_call or (self.entry,)
+
+    @property
+    def c_p_heads(self) -> tuple[str, ...]:
+        """The class each c_P may be a method of (`pkg.Driver` of `pkg.Driver.merge`): its
+        constructor's arguments are recorded too (`consumer_ctor`), for VCCA. The tracer
+        keeps only those that resolve to a class."""
+        return tuple(dict.fromkeys(fq.rpartition(".")[0] for fq in self.c_p if "." in fq))
 
     @property
     def consumer_role(self) -> str:
@@ -157,6 +166,7 @@ def tracer_config(chain: Chain, *, calls_per_function: int = CALLS_PER_FUNCTION,
     return {"lib_top": chain.lib_top, "lib_dist": chain.lib_dist,
             "entry": {"fq_call": chain.entry, "class_ctor": True},
             "consumer_call": list(chain.c_p),
+            "consumer_ctor": list(chain.c_p_heads),
             "root_cause": funcs(chain.root_cause),
             "sink": SINK_ENTRY if chain.sink_is_entry else {"functions": funcs(sink_in),
                                                            "calls": list(chain.sink)},

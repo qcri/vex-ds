@@ -49,7 +49,7 @@ def test_load_chain_events_orders_by_seq_skips_a_cut_line_and_none_when_missing(
 def test_tracer_config_is_the_handoff_interface_minus_paths():
     cfg = tracer_config(CHAIN)
     assert cfg == {"lib_top": "jinja2", "lib_dist": "", "entry": {"fq_call": "jinja2.Template", "class_ctor": True},
-                   "consumer_call": ["jinja2.Template"],
+                   "consumer_call": ["jinja2.Template"], "consumer_ctor": ["jinja2"],
                    "root_cause": [{"file": "jinja2/env.py", "function": "Environment.from_string"}],
                    "sink": {"functions": [{"file": "jinja2/env.py", "function": "Environment.from_string"}],
                             "calls": ["compile"]},
