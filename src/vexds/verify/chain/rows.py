@@ -19,7 +19,8 @@ Predicate names (ASCII, stable, usable as rejection causes as `<run>:<name>`, e.
     F_c_before_sink              F_c ∩ Exec != ∅, first entered before (or, with the sink
                                  `entry`, as) the first sink; time order, not nesting
     Lib_absent                   Lib ∉ E(P)
-    Args_eq_x_a                  Args(P,x_h,api_c) = Args(P,x_a,api_c)
+    Args_eq_x_a                  Args(P,x_h,c_P) = Args(P,x_a,c_P), c_P the consumer call
+                                 (api_c, or the wrapper M.f when transitive; 12-22)
 
 A failed Exploit is named by why it failed (Jawed, 2026-12-22; `causes_of`):
 
@@ -253,40 +254,47 @@ def _lib_absent(r, _o, _c, _k):
     return "Lib's top module was found when P started" if O.env(r) else None
 
 
-def _api_c_args(r: RunRecord) -> tuple[set, bool]:
-    """The argument vectors api_c was called with while P handled x, each as the sorted
-    (name, sha256 of the whole repr) pairs, and whether capped. The capped reprs cannot
-    tell apart two values that differ past the cap (a long string's middle, item 11 of a
-    list), so the hashes decide. A repr that could not be made, or a call recorded with no
-    hashes, is not measured."""
+def _c_p_args(r: RunRecord, chain: Chain) -> tuple[set, bool]:
+    """The argument vectors the consumer call c_P (`Chain.c_p`: api_c, or the wrapper M.f
+    when transitive) was called with while P handled x, each as the sorted (name, sha256 of
+    the whole repr) pairs, and whether capped. The capped reprs cannot tell apart two values
+    that differ past the cap (a long string's middle, item 11 of a list), so the hashes
+    decide. A repr that could not be made, a call recorded with no hashes, or a c_P the
+    tracer could not locate and saw no call of, is not measured."""
     vectors, capped = set(), False
-    for slot in O.args(r).values():
-        if slot["role"] != "entry":
-            continue
+    slots = [slot for fn, slot in O.args(r).items()
+             if slot["role"] == chain.consumer_role and fn in chain.c_p]
+    if not any(slot["calls"] for slot in slots):
+        gaps = [str(u) for u in O.exec_(r, chain).unresolved
+                if u.role == chain.consumer_role and u.fn in chain.c_p]
+        if gaps:
+            raise O.NotMeasured("Args", f"c_P not located: {'; '.join(gaps)}")
+    for slot in slots:
         capped = capped or slot["capped"]
         for call in slot["calls"]:
             sha = call.get("sha")
             if sha is None or set(sha) != set(call["args"]) or None in sha.values():
                 missing = sorted(n for n in call["args"] if not (sha or {}).get(n))
-                raise O.NotMeasured("Args", f"the whole repr of api_c's argument(s) {missing} on "
+                raise O.NotMeasured("Args", f"the whole repr of c_P's argument(s) {missing} on "
                                             f"{r.run} was not recorded")
             vectors.add(tuple(sorted(sha.items())))
     return vectors, capped
 
 
-def _args_eq(r, o, _c, _k):
-    mine, mine_capped = _api_c_args(r)
-    theirs, theirs_capped = _api_c_args(o)
+def _args_eq(r, o, c, _k):
+    mine, mine_capped = _c_p_args(r, c)
+    theirs, theirs_capped = _c_p_args(o, c)
+    c_p = "/".join(c.c_p)
     if mine_capped or theirs_capped:
         which = " and ".join(n for n, cap in ((r.run, mine_capped), (o.run, theirs_capped)) if cap)
         raise O.NotMeasured("Args", f"the tracer's per-function cap was reached on {which}: "
-                                    "calls of api_c may be missing")
+                                    f"calls of c_P ({c_p}) may be missing")
     if not theirs:
-        return f"api_c was not called while P handled {o.run}"
+        return f"c_P ({c_p}) was not called while P handled {o.run}"
     if mine != theirs:
         diff = sorted(map(dict, theirs - mine), key=repr)[:1] or sorted(map(dict, mine - theirs), key=repr)[:1]
         names = sorted(n for n, h in diff[0].items())
-        return f"api_c's arguments differ from {o.run}'s (whole-repr hashes of {names})"
+        return f"c_P's ({c_p}) arguments differ from {o.run}'s (whole-repr hashes of {names})"
     return None
 
 

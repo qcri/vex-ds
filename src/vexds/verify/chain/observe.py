@@ -311,12 +311,20 @@ def args(r: RunRecord, *, cap: int = CALLS_PER_FUNCTION) -> dict[str, dict]:
     shortened. Only the calls made while P handled x count: from the driver's
     `request_t` on (http), the whole run for cli; a call before it is P's startup (a fresh
     temp path in every process, #109 review). `capped`: the tracer recorded `cap` calls of
-    f in the run, so later calls may be missing. Table 2 uses f = api_c (role `entry`)."""
+    f in the run, so later calls may be missing. Table 2 uses f = c_P (`Chain.consumer_role`:
+    api_c, role `entry`, or the wrapper M.f, role `consumer_call`). A c_P call of the
+    harmless run also carries the copies the tracer saved of its file and loopback-URL
+    arguments (D6/P8, `arg_file`): `files` {arg: record}, `entry_files` {arg: {key: record}}
+    for a dict argument's entries; VCCA ships them, admission does not read them."""
     events = _chain(r, "Args")
     since = r.driver.request_t if r.driver is not None else None
     # Activation ids count per process: a forked child continues its parent's counter, so
     # a call is matched with its end by (pid, id).
     ends = {(e.get("pid"), e.get("id")): e for e in events if e.get("ev") in ("return", "raise")}
+    copies: dict[tuple, list[dict]] = {}
+    for e in events:
+        if e.get("ev") == "arg_file":
+            copies.setdefault((e.get("pid"), e.get("id")), []).append(e)
     out: dict[str, dict] = {}
     for e in sorted((e for e in events if e.get("ev") == "call"), key=_t):
         fn = str(e.get("fn"))
@@ -331,6 +339,13 @@ def args(r: RunRecord, *, cap: int = CALLS_PER_FUNCTION) -> dict[str, dict]:
             call["result"] = end.get("result")
         elif end is not None:
             call.update(exc=end.get("exc"), msg=end.get("msg"))
+        for c in copies.get((e.get("pid"), e.get("id")), ()):
+            rec = {k: v for k, v in c.items()
+                   if k not in ("ev", "seq", "t", "pid", "role", "fn", "id", "arg", "key")}
+            if "key" in c:
+                call.setdefault("entry_files", {}).setdefault(str(c.get("arg")), {})[str(c["key"])] = rec
+            else:
+                call.setdefault("files", {})[str(c.get("arg"))] = rec
         slot["calls"].append(call)
     for slot in out.values():
         slot["capped"] = slot.pop("n") >= cap

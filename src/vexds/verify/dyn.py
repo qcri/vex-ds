@@ -762,9 +762,12 @@ def site_files(workdir: Path, stubs: Iterable[str] = ()) -> list[str]:
 
 
 def _stage_tracer(sandbox: Sandbox, chain: Chain, *, out: Path, sites: Iterable[str],
-                  read_canary: Iterable[str], delete_canary: Iterable[str] = ()) -> Path:
+                  read_canary: Iterable[str], delete_canary: Iterable[str] = (),
+                  capture_args: bool = False) -> Path:
     """Copy the tracer and the bootstrap into the workdir and write the tracer's config
-    for this run; remove the run's previous chain file (the tracer appends)."""
+    for this run; remove the run's previous chain file (the tracer appends). `capture_args`
+    (the harmless run): the tracer saves c_P's file and loopback-URL arguments beside the
+    trace (D6/P8), which a VCCA mutant ships."""
     here = Path(__file__).resolve().parent / "chain"
     wd = sandbox.workdir
     shutil.copyfile(here / "tracer.py", wd / TRACER_FILE)
@@ -774,7 +777,8 @@ def _stage_tracer(sandbox: Sandbox, chain: Chain, *, out: Path, sites: Iterable[
     except OSError:
         pass
     cfg = {"out": str(out), **tracer_config(chain), "site_files": list(sites),
-           "read_canary": list(read_canary), "delete_canary": list(delete_canary)}
+           "read_canary": list(read_canary), "delete_canary": list(delete_canary),
+           "capture_args": capture_args}
     (wd / CHAIN_CONFIG_FILE).write_text(json.dumps(cfg))
     return wd / BOOT_FILE
 
@@ -826,7 +830,7 @@ def run_program(sandbox: Sandbox, seed: Seed, chain: Chain, *, run: str, image: 
         except OSError:
             pass
     boot = _stage_tracer(sandbox, chain, out=out, sites=sites, read_canary=read_canary_paths(seed),
-                         delete_canary=delete_canary_paths(seed))
+                         delete_canary=delete_canary_paths(seed), capture_args=harmless)
     channel = channel_for(seed)
     env = {"VEXDS_CHAIN_CONFIG": str(wd / CHAIN_CONFIG_FILE), "VEXDS_APP_PATH": str(wd / "app.py"),
            "VEXDS_TRANSPORT": seed.synth.poc.transport}

@@ -58,8 +58,14 @@ How it traces
   fq_call in sys.modules (looked up through `__dict__` only, no getattr hooks run).
 
 The config (JSON): `out`, `lib_top`, `lib_dist` (Lib's distribution: its RECORD says which
-frames are Lib's for `via_lib`), `entry` {fq_call, class_ctor}, `root_cause` [{file,
-function}], `sink`, `site_files`, `read_canary`, `delete_canary`, `caps`. `sink` is "entry" (entering a root
+frames are Lib's for `via_lib`), `entry` {fq_call, class_ctor}, `consumer_call` [fq, ...],
+`capture_args`, `root_cause` [{file, function}], `sink`, `site_files`, `read_canary`,
+`delete_canary`, `caps`. `consumer_call` names the consumer calls c_P (P's own calls, which
+the mutations change: Args and VCCA's constant are read there; decision page 12-22): equal
+to `entry.fq_call` for a direct seed, whose calls are then recorded once, under `entry`; the
+wrapper M.f (module-qualified, in M's package) for a transitive seed, under the role
+`consumer_call`, resolved like the entry point. `capture_args` (the harmless run): a c_P
+argument that is an existing file or a loopback URL has its bytes saved (D6/P8, `arg_file`). `sink` is "entry" (entering a root
 cause is the sink) or {"functions": [{file, function}], "calls": [callee text, ...]}: the sink
 lines are the calls in those functions whose callee text is listed, whether or not the
 functions are root causes (the sink need not lie inside F_c; Jawed, 2026-12-21). A sink
@@ -72,8 +78,12 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
 
   start    py, lib_found, backend, lib_dirs                (or error, when install failed)
   resolve  role, fn, found, + file, line, ... or reason     (one per configured item; see below)
-  call     role, fn, id, args {name: capped repr},          (role entry / root_cause)
-           arg_sha {name: sha256 of the whole repr | null}, args_short [names shortened]
+  call     role, fn, id, args {name: capped repr},          (role entry / consumer_call /
+           arg_sha {name: sha256 of the whole repr | null},  root_cause)
+           args_short [names shortened]
+  arg_file role, fn, id, arg (+ key: a dict argument's entry), (capture_args, at c_P only)
+           saved_as, size, sha256, ext | size, too_big | fetch_failed; + url, source_url
+           for a loopback URL. The copy is `saved_as` beside `out`.
   return   role, fn, id, result (repr)
   raise    role, fn, id, exc, msg                           (the call was left by an exception)
   cap      role, fn, limit (+ file, line for a line)        (calls or hits past calls_per_function)
@@ -550,7 +560,7 @@ _FILES = {}              # co_filename -> table or None (cache)
 _ACTIVE = {}             # id(frame) -> _Act
 _COUNTS = {}             # (role, fn) -> calls seen
 _LINE_COUNTS = {}        # (role, file, line) -> hits seen
-_PENDING = []            # entry points left to resolve at run time: [(fq, names, reason)]
+_PENDING = []            # calls left to resolve at run time: [(role, fq, names, reason)]
 _PENDING_NAMES = frozenset()
 _NEXT_ID = itertools.count()
 _REPR = None
@@ -568,6 +578,10 @@ _TLS = None
 _CANARY = {"paths": {}, "ids": set()}
 _DELETE = set()          # realpaths of the file_delete markers
 _AUDIT_LEFT = {"app": 100, "lib": 50, "canary_app": 10, "canary_lib": 10, "delete": 10}
+_CONSUMER = set()        # (role, fn) of the consumer calls c_P
+_CAPTURE = [False]       # save c_P's file and loopback-URL arguments (the harmless run, D6/P8)
+_URL_FILES = {}          # loopback URL -> its record (downloaded once per process)
+_OUT_DIR = [None]        # where the trace and the saved copies go
 
 
 def _realpath(p):
@@ -727,6 +741,145 @@ def _owner_ok(frame, code, owner):
     return False
 
 
+# ---- D6/P8: the files and loopback URLs a consumer call takes --------------------------------
+
+#: The most bytes saved of one file or URL (the old runner's limit, D6/P8): a bigger one is
+#: noted (`too_big`), not saved.
+MAX_FILE_BYTES = 1 << 20
+#: The seconds a loopback URL's download may take (P8).
+FETCH_TIMEOUT_S = 5
+#: The entries of a dict argument looked at (a `**kwargs` dict: fsspec's storage_options).
+MAX_DICT_ENTRIES = 50
+#: The prefix of a saved copy's name; the rest is the sha256 of its bytes and the extension.
+SAVED_PREFIX = "_vexds_arg_"
+
+
+class _OffLoopback(Exception):
+    """A loopback URL redirected to another host: not followed (P8)."""
+
+
+def _capture(frame, code, aid, r):
+    """D6/P8, at a consumer call c_P of the harmless run (`capture_args`), within the calls
+    cap: each argument that is a string naming an existing regular file (D6) or an http(s)
+    URL on loopback (P8), and each such string-keyed entry of a dict argument, has its bytes
+    saved beside the trace (`_save_bytes`), and one `arg_file` event links (pid, call id,
+    argument[, key]) to the copy. Mutation input only (VCCA ships the copy); admission reads
+    none of it. Never raises."""
+    tls = _TLS
+    busy = getattr(tls, "busy", False)
+    tls.busy = True               # the tracer's own opens and connections are no audit events
+    try:
+        n = code.co_argcount + code.co_kwonlyargcount
+        n += bool(code.co_flags & 0x04) + bool(code.co_flags & 0x08)     # *args, **kwargs
+        loc = frame.f_locals
+        for name in code.co_varnames[:n]:
+            if name in ("self", "cls") or name not in loc:
+                continue
+            value = loc[name]
+            rec = _arg_file(value)
+            if rec is not None:
+                rec.update(role=r.role, fn=r.fn, id=aid, arg=name)
+                _emit("arg_file", rec)
+            elif type(value) is dict:
+                for k, x in list(value.items())[:MAX_DICT_ENTRIES]:
+                    rec = _arg_file(x) if isinstance(k, str) else None
+                    if rec is not None:
+                        rec.update(role=r.role, fn=r.fn, id=aid, arg=name, key=k)
+                        _emit("arg_file", rec)
+    except Exception:
+        pass
+    finally:
+        tls.busy = busy
+
+
+def _arg_file(value):
+    """The record of one value's copy (`_save_bytes`, or `too_big` / `fetch_failed`), None
+    when it is neither a file path nor a loopback URL. A read canary or a delete marker is
+    never copied (the mutant must not carry the effect's own files)."""
+    if not isinstance(value, str) or not value or "\0" in value:
+        return None
+    if _loopback_url(value):
+        return _url_file(value)
+    try:
+        import stat
+        st = os.stat(value)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        real = _realpath(value)
+        if real in _CANARY["paths"] or real in _DELETE:
+            return None
+        if st.st_size > MAX_FILE_BYTES:
+            return {"size": st.st_size, "too_big": True}
+        with open(value, "rb") as fh:
+            data = fh.read(MAX_FILE_BYTES + 1)
+    except (OSError, ValueError, TypeError):
+        return None
+    if len(data) > MAX_FILE_BYTES:
+        return {"size": len(data), "too_big": True}
+    return _save_bytes(data, os.path.splitext(value)[1])
+
+
+def _save_bytes(data, ext):
+    """A copy beside the trace, named by the sha256 of its bytes (a later run never
+    overwrites another's): {saved_as, size, sha256, ext}."""
+    import hashlib
+    ext = "".join(ch for ch in ext[:10] if ch.isalnum() or ch == ".")
+    digest = hashlib.sha256(data).hexdigest()
+    saved = SAVED_PREFIX + digest + ext
+    with open(os.path.join(_OUT_DIR[0], saved), "wb") as fh:
+        fh.write(data)
+    return {"saved_as": saved, "size": len(data), "sha256": digest, "ext": ext}
+
+
+def _loopback_url(value):
+    """An http(s) URL whose host is this machine (127.0.0.0/8, ::1, localhost): a file the
+    PoC serves itself, the attack's bytes at the same URL (P8, #126 item 7)."""
+    try:
+        import ipaddress
+        from urllib.parse import urlsplit
+        u = urlsplit(value)
+        host = (u.hostname or "").rstrip(".").lower()
+        if u.scheme.lower() not in ("http", "https") or not host:
+            return False
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _url_file(url):
+    """P8: download a loopback URL once per process, when c_P is called (it is about to read
+    it, so the PoC's server is up), straight to the address (no proxy) with a short timeout,
+    following a redirect only to loopback. {url, source_url} + the copy, or `too_big`, or
+    `fetch_failed` (the exception's type, or `redirect_off_loopback`)."""
+    if url in _URL_FILES:
+        return dict(_URL_FILES[url])
+    import urllib.request
+    from urllib.parse import urlsplit
+
+    class LoopbackOnly(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            if not _loopback_url(newurl):
+                raise _OffLoopback(newurl)
+            return urllib.request.HTTPRedirectHandler.redirect_request(
+                self, req, fp, code, msg, headers, newurl)
+
+    rec = {"url": True, "source_url": url[:2000]}
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), LoopbackOnly())
+        with opener.open(url, timeout=FETCH_TIMEOUT_S) as resp:
+            data = resp.read(MAX_FILE_BYTES + 1)
+        if len(data) > MAX_FILE_BYTES:
+            rec.update(size=len(data), too_big=True)
+        else:
+            rec.update(_save_bytes(data, os.path.splitext(urlsplit(url).path)[1]))
+    except _OffLoopback:
+        rec["fetch_failed"] = "redirect_off_loopback"
+    except Exception as e:
+        rec["fetch_failed"] = type(e).__name__
+    _URL_FILES[url] = rec
+    return dict(rec)
+
+
 def _enter(frame, code, c):
     """A call of a chain function: the call events (capped), the entry sink. The activation,
     or None when no role applies (a base-class method called on another class)."""
@@ -747,6 +900,8 @@ def _enter(frame, code, c):
             _emit("call", {"role": r.role, "fn": r.fn, "id": aid, "args": args, "arg_sha": sha,
                            "args_short": short})
             recorded.append(r)
+            if _CAPTURE[0] and (r.role, r.fn) in _CONSUMER:
+                _capture(frame, code, aid, r)
         elif n == cap + 1:
             _emit("cap", {"role": r.role, "fn": r.fn, "limit": cap})
         if r.entry_sink is not None:
@@ -908,7 +1063,7 @@ def _runtime_targets(fq):
 def _runtime_resolve(code):
     global _PENDING_NAMES
     for p in list(_PENDING):
-        fq, names, _reason = p
+        role, fq, names, _reason = p
         if code.co_name not in names:
             continue
         targets = _runtime_targets(fq)
@@ -917,14 +1072,14 @@ def _runtime_resolve(code):
         for tcode, owner, target in targets:
             real = _realpath(tcode.co_filename)
             c = _code_for(real, [(tcode.co_firstlineno, tcode.co_name)], exact=tcode)
-            c.roles.append(_Role("entry", fq, owner))
-            rec = {"role": "entry", "fn": fq, "found": True, "how": "runtime", "file": real,
+            c.roles.append(_Role(role, fq, owner))
+            rec = {"role": role, "fn": fq, "found": True, "how": "runtime", "file": real,
                    "line": tcode.co_firstlineno, "target": target}
             if owner is not None:
                 rec["owner"] = "%s.%s" % owner
             _emit("resolve", rec)
         _PENDING.remove(p)
-        _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[1])
+        _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[2])
         _FILES.clear()
     c = _lookup(code)
     return None if c is _CANDIDATE else c
@@ -1472,6 +1627,17 @@ def _resolve_config(cfg, lib_found):
         else:
             _resolve_entry(res, fq, bool(entry.get("class_ctor")))
 
+    # The consumer calls c_P (P's own calls the mutations change): api_c itself for a direct
+    # seed, whose calls are then the `entry` role's (one record, not two); the wrapper M.f
+    # for a transitive one, role `consumer_call`, resolved like the entry point (M is P's
+    # first-party package: it is looked for whether or not Lib is installed).
+    for cp in cfg.get("consumer_call") or []:
+        if cp == fq:
+            _CONSUMER.add(("entry", fq))
+            continue
+        _CONSUMER.add(("consumer_call", cp))
+        _resolve_entry(res, cp, bool(entry.get("class_ctor")), role="consumer_call")
+
     # Sites.
     for sf in cfg.get("site_files") or []:
         path = sf if os.path.isabs(sf) else (res.find_file(sf) or os.path.abspath(sf))
@@ -1491,7 +1657,7 @@ def _resolve_config(cfg, lib_found):
                 c.lines.setdefault(ln, []).append(mark)
             _emit("resolve", {"role": "site", "fn": qual, "found": True, "file": real,
                               "line": st.lineno})
-    _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[1])
+    _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[2])
 
 
 def _find_def(res, rel, qual, lib_found, lib_top):
@@ -1510,7 +1676,9 @@ def _find_def(res, rel, qual, lib_found, lib_top):
     return _realpath(path), node, None
 
 
-def _resolve_entry(res, fq, class_ctor):
+def _resolve_entry(res, fq, class_ctor, role="entry"):
+    """Resolve a called path (api_c, or a consumer call c_P) into _TABLES under `role`; one
+    not found statically is left for run time (`_PENDING`)."""
     found, why = res.resolve(fq)
     targets = []
     kind = None
@@ -1531,14 +1699,14 @@ def _resolve_entry(res, fq, class_ctor):
         else:
             why = "%s is a module" % fq
     if not targets:
-        _PENDING.append((fq, frozenset([fq.rpartition(".")[2], "__init__", "__new__"]), why))
-        _emit("resolve", {"role": "entry", "fn": fq, "found": False, "pending": True,
+        _PENDING.append((role, fq, frozenset([fq.rpartition(".")[2], "__init__", "__new__"]), why))
+        _emit("resolve", {"role": role, "fn": fq, "found": False, "pending": True,
                           "reason": why + "; resolved at run time when first called"})
         return
     for path, node, target, owner in targets:
         real = _realpath(path)
-        _code_for(real, code_keys(node)).roles.append(_Role("entry", fq, owner))
-        rec = {"role": "entry", "fn": fq, "found": True, "how": "static", "kind": kind,
+        _code_for(real, code_keys(node)).roles.append(_Role(role, fq, owner))
+        rec = {"role": role, "fn": fq, "found": True, "how": "static", "kind": kind,
                "file": real, "line": node.lineno, "target": target}
         if owner is not None:
             rec["owner"] = "%s.%s" % owner
@@ -1600,8 +1768,8 @@ def _at_exit():
     cap = _CAPS["calls_per_function"]
     dropped = {"%s %s" % k: n - cap for k, n in _COUNTS.items() if n > cap}
     dropped.update(("%s %s:%s" % k, n - cap) for k, n in _LINE_COUNTS.items() if n > cap)
-    for fq, _names, why in list(_PENDING):
-        _emit("resolve", {"role": "entry", "fn": fq, "found": False,
+    for role, fq, _names, why in list(_PENDING):
+        _emit("resolve", {"role": role, "fn": fq, "found": False,
                           "reason": why + "; not seen at run time"})
     _emit("end", {"dropped": dropped})
 
@@ -1636,6 +1804,8 @@ def install(config_path=None):
                 _CAPS[k] = caps[k]
         _REPR = _new_repr(_CAPS["repr_chars"])
         _FULL_REPR = _new_repr(None)
+        _OUT_DIR[0] = os.path.dirname(os.path.abspath(out))
+        _CAPTURE[0] = bool(cfg.get("capture_args"))
         import threading
         _TLS = threading.local()
         lib_top = cfg.get("lib_top") or ""

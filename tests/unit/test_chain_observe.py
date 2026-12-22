@@ -47,11 +47,14 @@ def test_load_chain_events_orders_by_seq_skips_a_cut_line_and_none_when_missing(
 def test_tracer_config_is_the_handoff_interface_minus_paths():
     cfg = tracer_config(CHAIN)
     assert cfg == {"lib_top": "jinja2", "lib_dist": "", "entry": {"fq_call": "jinja2.Template", "class_ctor": True},
+                   "consumer_call": ["jinja2.Template"],
                    "root_cause": [{"file": "jinja2/env.py", "function": "Environment.from_string"}],
                    "sink": {"functions": [{"file": "jinja2/env.py", "function": "Environment.from_string"}],
                             "calls": ["compile"]},
                    "caps": {"calls_per_function": 50, "repr_chars": 300}}
     assert tracer_config(replace(CHAIN, sink="entry"))["sink"] == "entry"
+    # a transitive seed's c_P is its wrapper M.f, recorded apart from api_c
+    assert tracer_config(replace(CHAIN, consumer_call=("cfg_pkg.render",)))["consumer_call"] == ["cfg_pkg.render"]
     assert "out" not in cfg and "site_files" not in cfg
 
 
