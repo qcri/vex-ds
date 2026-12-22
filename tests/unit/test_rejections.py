@@ -43,8 +43,15 @@ ACTED = {"client": False, "poc_actions": [{"event": "open", "target": "/tmp/x.gz
     (_verdict([("x_a", "Pass_F_c")]), "not_reached"),
     (_verdict([("x_a", "Pass_eps_order")], x_a={"eff": ["fs_region"]}), "not_reached"),
     (_verdict([("x_a", "Pass_eps")]), "no_effect"),
-    # Exploit not measured (the effect's time unknown) is no pattern of its own
-    (_verdict([("x_a", "Pass_eps", "not measured: Eff ...")], x_a={"eff": ["file_delete"]}), "other"),
+    # Exploit not measured (the effect's time unknown)
+    (_verdict([("x_a", "Pass_eps", "not measured: Eff ...")], x_a={"eff": ["file_delete"]}), "not_measured"),
+    # an app that never started fails its harmless run too: not "crashes on the harmless input"
+    (_verdict([("x_a", "Pass_recv"), ("x_h", "Pass_recv"), ("x_h", "Ok")], x_a={"started": False},
+              x_h={"started": False}), "app_not_started"),
+    (_verdict([("x_h", "Pass_recv")], x_h={"delivered": False}), "benign_not_delivered"),
+    (_verdict([("x_h", "Pass_api_c")]), "benign_not_reached"),
+    (_verdict([("x_h", "Pass_F_c")]), "benign_off_path"),
+    (_verdict([("x_h", "Pass_H_c_order")]), "benign_off_path"),
     (_verdict(), "other"),
 ])
 def test_each_pattern_rule_in_precedence(verdict, pattern):
@@ -177,9 +184,10 @@ def test_report_on_tiny_dataset(dataset):
     rj.main(args + ["--out", str(out)])
     numbers = json.loads((out / "rejections.json").read_text())
     assert numbers["synth_patterns"]["totals"] == {
-        "v_spec": 0, "chain_incomplete": 0, "benign_crash": 1, "poc_attacks": 1, "poc_not_delivered": 0,
-        "benign_effect": 1, "poc_client_other": 0, "not_reached": 0, "no_effect": 1, "no_path": 0,
-        "other": 0}
+        "v_spec": 0, "chain_incomplete": 0, "app_not_started": 0, "benign_crash": 1, "poc_attacks": 1,
+        "poc_not_delivered": 0, "benign_effect": 1, "poc_client_other": 0, "not_reached": 0, "no_effect": 1,
+        "benign_not_delivered": 0, "benign_not_reached": 0, "benign_off_path": 0, "not_measured": 0,
+        "no_path": 0, "other": 0}
     assert numbers["synth_blame"]["synthetic-direct"] == {"poc": 1, "app": 1, "fixed_run": 1}
     assert numbers["consistency"] == []
 
@@ -418,3 +426,17 @@ def test_an_attempt_only_v_stat_rejected_is_no_path_where_v_stat_gates(mode, pat
     v = _verdict()                                   # every V_dyn probe triggered
     v["verdict"]["v_stat_ok"] = False
     assert rj.classify(v, mode)[0] == pattern
+
+
+def test_every_cause_of_the_affected_row_has_a_pattern():
+    """RQ1 rerun 12-22: x_h:Pass_F_c landed in `other`. Each cause of the affected row, alone
+    and measured, gets a pattern of its own."""
+    from vexds.verify.chain import rows
+    obs = {"x_a:Pass_recv": {"x_a": {"delivered": False}}, "x_a:Client": {"x_a": {"client": False}},
+           "x_a:Pass_eps_order": {"x_a": {"eff": ["fs_region"]}},
+           "x_h:Pass_recv": {"x_h": {"delivered": False}}, "x_h:Ok": {"x_h": {"ok": False}},
+           "x_h:notEff": {"x_h": {"eff": ["fs_region"]}}}
+    for run_name, causes in rows.affected_causes().items():
+        for c in causes:
+            v = _verdict([(run_name, c)], **obs.get(f"{run_name}:{c}", {}))
+            assert rj.classify(v)[0] != "other", (run_name, c)
