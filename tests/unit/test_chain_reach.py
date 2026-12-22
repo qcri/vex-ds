@@ -1,0 +1,135 @@
+"""Reach(P,x,s) and Halt(P,x,s) over hand-written chain traces (decision page, 12-22: Table 2
+written over the chain). The rows that use them: tests/unit/test_chain_rows.py."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from vexds.verify.chain import reach as S
+from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord
+from vexds.verify.chain.seedchain import Chain, ChainFunction
+
+CHAIN = Chain(entry="lib.api", lib_top="lib", root_cause=(ChainFunction("lib/core.py", "rc"),),
+              sink=("eval",), witness="filesystem")
+TRANSITIVE = replace(CHAIN, consumer_call=("m.f",))
+START = {"ev": "start", "t": 0, "seq": 0, "lib_found": True}
+
+
+def call(t, role, fn, id_):
+    return {"ev": "call", "t": t, "role": role, "fn": fn, "id": id_, "args": {}}
+
+
+def line(t):
+    return {"ev": "line", "t": t, "role": "sink", "fn": "rc", "file": "/l/lib/core.py", "line": 9}
+
+
+def rec(*events, effects=(), request_t=5, transport="http") -> RunRecord:
+    return RunRecord("x_a", "vuln", DriverRecord(transport, True, True, (200,), request_t=request_t),
+                     [START, *events], list(effects), [])
+
+
+CHAINED = (call(10, "entry", "lib.api", 1), call(20, "root_cause", "rc", 2), line(30))
+
+
+def test_steps_of_a_direct_seed_have_no_c_p():
+    assert S.steps_of(CHAIN) == ("recv", "api_c", "F_c", "H_c", "eps")
+    assert S.steps_of(TRANSITIVE) == S.STEPS
+    assert S.c_p_step(CHAIN) == "api_c" and S.c_p_step(TRANSITIVE) == "c_P"
+
+
+def test_reach_follows_the_chain_in_order():
+    r = rec(*CHAINED, effects=[EffectEvent("fs_region", 40)])
+    for step in S.steps_of(CHAIN):
+        assert S.reach(r, CHAIN, step).holds, step
+    assert S.reach(r, CHAIN, "c_P").holds                 # c_P is api_c when direct
+
+
+@pytest.mark.parametrize("effects,step,order", [
+    ([], "eps", False),
+    ([EffectEvent("fs_region", 30)], "eps", True),        # strictly after the sink
+    ([EffectEvent("fs_region", 25)], "eps", True),
+])
+def test_reach_eps_names_a_missing_or_early_effect(effects, step, order):
+    got = S.reach(rec(*CHAINED, effects=effects), CHAIN, "eps")
+    assert (got.holds, got.step, got.order) == (False, step, order)
+    assert got.name("Reach") == "Reach_eps" + ("_order" if order else "")
+
+
+def test_reach_chooses_any_execution_greedily():
+    # A sink line at start-up (before recv) and again later: the later one is taken.
+    r = rec(line(1), *CHAINED, effects=[EffectEvent("fs_region", 35)])
+    assert S.reach(r, CHAIN, "eps").holds
+    # api_c only at start-up: executed, but never after recv
+    got = S.reach(rec(call(1, "entry", "lib.api", 1)), CHAIN, "api_c")
+    assert (got.step, got.order) == ("api_c", True) and "never at or after recv" in got.reason
+
+
+def test_one_activation_shares_its_time_across_roles():
+    """api_c that is itself the root cause: one call event per role, the root cause's first."""
+    chain = replace(CHAIN, root_cause=(ChainFunction("lib/core.py", "api"),), sink="entry")
+    r = rec(call(10, "root_cause", "api", 1), call(11, "entry", "lib.api", 1),
+            effects=[EffectEvent("fs_region", 20)])
+    assert S.reach(r, chain, "eps").holds
+
+
+def test_a_capped_step_with_no_execution_in_order_is_not_measured():
+    r = rec({"ev": "cap", "t": 2, "role": "entry", "fn": "lib.api", "limit": 50})
+    with pytest.raises(S.StepNotMeasured) as exc:
+        S.reach(r, CHAIN, "api_c")
+    assert exc.value.step == "api_c" and "cap was reached" in str(exc.value)
+
+
+def test_an_effect_at_an_unknown_time_is_not_measured():
+    with pytest.raises(S.StepNotMeasured, match="unknown time") as exc:
+        S.reach(rec(*CHAINED, effects=[EffectEvent("file_delete", None)]), CHAIN, "eps")
+    assert exc.value.step == "eps"
+
+
+def test_recv_is_the_request_time_or_the_cli_run_event():
+    assert S.reach(rec(*CHAINED), CHAIN, "H_c").holds
+    with pytest.raises(S.StepNotMeasured, match="no request time"):
+        S.reach(rec(*CHAINED, request_t=None), CHAIN, "recv")
+    cli = rec({"ev": "run", "t": 5, "app": "app.py"}, *CHAINED, request_t=None, transport="cli")
+    assert S.reach(cli, CHAIN, "H_c").holds
+    with pytest.raises(S.StepNotMeasured, match="`run` event"):
+        S.reach(rec(*CHAINED, request_t=None, transport="cli"), CHAIN, "recv")
+    undelivered = replace(rec(*CHAINED), driver=DriverRecord("http", True, False, (200,), request_t=5))
+    got = S.reach(undelivered, CHAIN, "api_c")
+    assert (got.step, got.order) == ("recv", False)
+
+
+def test_a_transitive_chain_takes_c_p_first():
+    r = rec(call(8, "consumer_call", "m.f", 1), *CHAINED)
+    assert S.reach(r, TRANSITIVE, "H_c").holds
+    got = S.reach(rec(*CHAINED), TRANSITIVE, "api_c")
+    assert (got.step, got.holds) == ("c_P", False)
+
+
+def test_halt_needs_the_next_step_never_to_run_in_the_whole_run():
+    stub = {"ev": "resolve", "t": 1, "role": "sink", "fn": "rc", "found": False, "stub": True}
+    vcnp = rec(stub, call(10, "entry", "lib.api", 1), call(20, "root_cause", "rc", 2))
+    assert S.halt(vcnp, CHAIN, "F_c", "VCNP").holds
+    got = S.halt(rec(*CHAINED), CHAIN, "F_c", "VCNP")
+    assert (got.holds, got.step, got.name("Halt")) == (False, "H_c", "Halt_H_c")
+    # api_c at start-up still counts against Halt(recv)
+    got = S.halt(rec(call(1, "entry", "lib.api", 1)), CHAIN, "recv", "VCNIEP")
+    assert got.name("Halt") == "Halt_api_c"
+
+
+def test_halt_on_an_unlocated_point_is_measured_only_where_the_mutation_removes_it():
+    gone = {"ev": "resolve", "t": 1, "role": "entry", "fn": "lib.api", "found": False, "reason": "absent"}
+    no_lib = replace(rec(gone), chain=[{**START, "lib_found": False}, gone])
+    assert S.halt(no_lib, CHAIN, "recv", "CNP").holds
+    with pytest.raises(S.StepNotMeasured, match="not located: entry lib.api") as exc:
+        S.halt(rec(gone), CHAIN, "recv", "VCNIEP")
+    assert exc.value.step == "api_c"
+
+
+def test_exploit_is_reach_eps_and_client():
+    r = rec(*CHAINED, effects=[EffectEvent("fs_region", 40)])
+    assert S.exploit(r, CHAIN) == (True, None)
+    acted = replace(r, poc_actions=[{"event": "open", "target": "/w"}])
+    assert S.exploit(acted, CHAIN)[1].startswith("Client")
+    assert S.exploit(rec(*CHAINED), CHAIN) == (False, "Reach_eps: no effect event")

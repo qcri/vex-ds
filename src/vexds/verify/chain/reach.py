@@ -1,0 +1,223 @@
+"""The chain predicates Reach(P,x,s) and Halt(P,x,s): how far a run got along the seed's
+chain, in order (wiki/decisions/2026-12-21-vdyn-chain-observations.md, "Table 2: the rows
+V_dyn checks (12-22: written over the chain)").
+
+    σ = ⟨ recv, c_P, api_c, F_c, H_c, eps ⟩
+
+    recv   x arrived: the driver's `request_t` (http: the PoC started delivering), the `run`
+           event (cli: P's code started with the payload); only when Recv(P,x) holds
+    c_P    a call of the consumer call (`Chain.c_p`, role `consumer_call`); a direct seed
+           has no step of its own: c_P is api_c
+    api_c  a call of the entry point (role `entry`)
+    F_c    a root-cause function entered
+    H_c    a sink line executed; with the seed's sink `entry`, a root cause entered (not a
+           VCNP stub)
+    eps    an effect event outside P
+
+Each step's time is one of its executions. Reach(s): every step up to s happens, each at or
+after the previous one's chosen time (strictly after it for eps); steps that are the same
+function may share a time. A greedy pass, each step at its earliest execution not before the
+previous step's, decides it: an earlier choice never removes a later option. Halt(s):
+Reach(s), and the step after s never executes in the whole run (start-up included).
+
+"During the request" needs no rule of its own: every step comes after recv. An execution
+past the tracer's cap is unrecorded (its `cap` event stands for the first of them): a step
+whose recorded executions all come too early but that was capped is not measured. A point
+the tracer could not locate counts as never executed only where the class's mutation removes
+it (`predicates.removed`: CNP with Lib absent, VCNP's stubbed sink); elsewhere "never
+executes" on it is not measured.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from vexds.verify.chain import observe as O
+from vexds.verify.chain import predicates as P
+from vexds.verify.chain.record import RunRecord
+from vexds.verify.chain.seedchain import Chain
+
+RECV, C_P, API_C, F_C, H_C, EPS = "recv", "c_P", "api_c", "F_c", "H_c", "eps"
+#: σ, every step a transitive seed has; a direct seed's has no c_P (`steps_of`).
+STEPS = (RECV, C_P, API_C, F_C, H_C, EPS)
+#: The suffix of a step's failure name when the step executed, but never in order.
+ORDER = "order"
+
+
+def steps_of(chain: Chain) -> tuple[str, ...]:
+    """σ of the seed: without c_P when c_P is api_c (a direct seed)."""
+    return STEPS if chain.consumer_role != "entry" else tuple(s for s in STEPS if s != C_P)
+
+
+def c_p_step(chain: Chain) -> str:
+    """The step that is c_P: its own for a transitive seed, api_c for a direct one."""
+    return C_P if C_P in steps_of(chain) else API_C
+
+
+class StepNotMeasured(O.NotMeasured):
+    """A step's executions cannot be read: the step names the failure."""
+
+    def __init__(self, step: str, observation: str, reason: str):
+        super().__init__(observation, reason)
+        self.step = step
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """Reach or Halt: `holds`, else the step that failed, `order` when it executed but never
+    in order (else it never executed; for Halt's next step, it did execute), and why."""
+    holds: bool
+    step: str | None = None
+    order: bool = False
+    reason: str = ""
+
+    def name(self, predicate: str) -> str:
+        """The failure's name: `<predicate>_<step>`, `_order` added for an order failure
+        (`Reach_F_c`, `Reach_eps_order`, `Halt_H_c`)."""
+        return f"{predicate}_{self.step}" + (f"_{ORDER}" if self.order else "")
+
+
+@dataclass(frozen=True)
+class _Execs:
+    times: tuple[int, ...]          # the recorded executions, in time order
+    capped: bool = False            # past the tracer's cap: later executions unrecorded
+    unknown: bool = False           # eps: an effect event whose time is not known
+
+
+def _roles(chain: Chain, step: str) -> tuple[str, ...]:
+    """The tracer roles of a step's points (for the unlocated-point rule)."""
+    return {C_P: (chain.consumer_role,), API_C: ("entry",), F_C: ("root_cause",),
+            H_C: ("sink", "root_cause")}.get(step, ())
+
+
+def _execs(r: RunRecord, chain: Chain, step: str) -> _Execs:
+    """Every execution of `step` in the whole run. Raises `StepNotMeasured`."""
+    if step == RECV:
+        try:
+            received = O.recv(r)
+        except O.NotMeasured as nm:
+            raise StepNotMeasured(RECV, nm.observation, nm.reason) from None
+        if not received:
+            return _Execs(())
+        if r.driver.transport == "http":
+            if r.driver.request_t is None:
+                raise StepNotMeasured(RECV, "Recv", "the driver recorded no request time")
+            return _Execs((r.driver.request_t,))
+        runs = sorted(O._t(e) for e in O._chain(r, "Recv") if e.get("ev") == "run")
+        if not runs:
+            raise StepNotMeasured(RECV, "Recv", "no `run` event: when P's code started is not known")
+        return _Execs(tuple(runs))
+    if step == EPS:
+        try:
+            effects = O.eff(r)
+        except O.NotMeasured as nm:
+            raise StepNotMeasured(EPS, nm.observation, nm.reason) from None
+        return _Execs(tuple(sorted(e.t for e in effects if e.t is not None)),
+                      unknown=any(e.t is None for e in effects))
+    try:
+        events = O._chain(r, "Exec")
+    except O.NotMeasured as nm:
+        raise StepNotMeasured(step, nm.observation, nm.reason) from None
+    if step == H_C and chain.sink_is_entry:
+        stubs = {str(e.get("fn")) for e in events if e.get("ev") == "resolve"
+                 and e.get("role") == "sink" and e.get("stub")}
+        found = [e for e in events if e.get("ev") in ("call", "cap") and e.get("role") == "root_cause"
+                 and "file" not in e and str(e.get("fn")) not in stubs]
+    elif step == H_C:
+        found = [e for e in events if e.get("ev") in ("line", "cap") and e.get("role") == "sink"
+                 and "file" in e]
+    else:
+        role = {C_P: chain.consumer_role, API_C: "entry", F_C: "root_cause"}[step]
+        found = [e for e in events if e.get("ev") in ("call", "cap") and e.get("role") == role
+                 and "file" not in e and (step != C_P or str(e.get("fn")) in chain.c_p)]
+    # One activation of a function that is two chain points (an entry point that is also a
+    # root cause) writes one call event per role, a few ns apart: they share its first time.
+    first: dict[tuple, int] = {}
+    for e in events:
+        if e.get("ev") == "call":
+            k = (e.get("pid"), e.get("id"))
+            first[k] = min(first.get(k, O._t(e)), O._t(e))
+    return _Execs(tuple(sorted(first[(e.get("pid"), e.get("id"))] if e.get("ev") == "call"
+                               else O._t(e) for e in found)),
+                  capped=any(e.get("ev") == "cap" for e in found))
+
+
+def _unresolved_note(r: RunRecord, chain: Chain, step: str) -> str:
+    try:
+        ex = O.exec_(r, chain)
+    except O.NotMeasured:
+        return ""
+    return P.unresolved_note(ex, *_roles(chain, step))
+
+
+def reach(r: RunRecord, chain: Chain, step: str) -> Outcome:
+    """Reach(P,x,step) on the run. Raises `StepNotMeasured` (the step whose executions
+    cannot be read, or that was capped, or an effect at an unknown time, before any order
+    could be found)."""
+    sigma = steps_of(chain)
+    step = c_p_step(chain) if step == C_P else step
+    prev: int | None = None
+    prev_step = None
+    for s in sigma[:sigma.index(step) + 1]:
+        ex = _execs(r, chain, s)
+        strict = s == EPS
+        later = [t for t in ex.times if prev is None or (t > prev if strict else t >= prev)]
+        if later:
+            prev, prev_step = later[0], s
+            continue
+        if ex.capped or ex.unknown:
+            why = ("an effect occurred at an unknown time" if ex.unknown else
+                   "the tracer's cap was reached: later executions were not recorded")
+            raise StepNotMeasured(s, "Exec" if s != EPS else "Eff",
+                                  f"{s} after {prev_step} (t={prev}): {why}")
+        if not ex.times:
+            what = {RECV: "P did not start or did not receive x", EPS: "no effect event"}.get(
+                s, f"{s} never executed")
+            return Outcome(False, s, False, what + _unresolved_note(r, chain, s))
+        return Outcome(False, s, True,
+                       f"{s} executed (first at t={ex.times[0]}) but never "
+                       f"{'after' if strict else 'at or after'} {prev_step} (t={prev})")
+    return Outcome(True)
+
+
+def executions(r: RunRecord, chain: Chain, step: str, cls: str) -> tuple[int, ...]:
+    """The whole run's executions of `step` (start-up included), () when it never executed.
+    An unlocated point counts as never executed only where `cls`'s mutation removes it.
+    Raises `StepNotMeasured`."""
+    step = c_p_step(chain) if step == C_P else step
+    ex = _execs(r, chain, step)
+    if ex.times:
+        return ex.times
+    try:
+        gap = P.not_located(O.exec_(r, chain), cls, *_roles(chain, step))
+    except O.NotMeasured as nm:
+        raise StepNotMeasured(step, nm.observation, nm.reason) from None
+    if gap:
+        raise StepNotMeasured(step, "Exec", gap)
+    return ()
+
+
+def halt(r: RunRecord, chain: Chain, step: str, cls: str) -> Outcome:
+    """Halt(P,x,step): Reach(step), and the step after it never executes in the whole run.
+    Raises `StepNotMeasured`."""
+    sigma = steps_of(chain)
+    step = c_p_step(chain) if step == C_P else step
+    got = reach(r, chain, step)
+    if not got.holds:
+        return got
+    nxt = sigma[sigma.index(step) + 1]
+    ran = executions(r, chain, nxt, cls)
+    if ran:
+        return Outcome(False, nxt, False, f"{nxt} executed (first at t={ran[0]})")
+    return Outcome(True)
+
+
+def exploit(r: RunRecord, chain: Chain) -> tuple[bool, str | None]:
+    """Exploit(P,x) = Reach(P,x,eps) ∧ Client(PoC): (holds, why not). The #188 audit's
+    reference run on Lib@vuln decides it. Raises `observe.NotMeasured`."""
+    got = reach(r, chain, EPS)
+    if not got.holds:
+        return False, f"{got.name('Reach')}: {got.reason}"
+    if not O.client(r):
+        return False, "Client: the PoC did not stay a client (it acted itself)"
+    return True, None
