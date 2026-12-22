@@ -996,3 +996,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-22] code | the consumer call c_P and D6/P8 in the tracer | claude (vex-ds-v4-hs)
 - Args and VCCA's constant are read at c_P (api_c, or the reach_via wrapper M.f); the tracer saves c_P's file and loopback-URL arguments on the harmless run and VCCA ships them (decisions/2026-12-21-vdyn-chain-observations, rows 12-22); handoff/2026-12-21-vdyn-chain interface updated.
+
+## [2026-12-22] code | Table 2 written over the chain | claude (vex-ds-v4-hs)
+- V_dyn's rows are Reach/Halt over σ = (recv, c_P, api_c, F_c, H_c, eps) (verify/chain/reach.py); causes name the failing step (x_a:Reach_F_c, x_a:Reach_eps_order, x_a:Halt_H_c), blame kept per old cause (decisions/2026-12-21-vdyn-chain-observations, 12-22 table); handoff/2026-12-21-vdyn-chain updated.

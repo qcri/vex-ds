@@ -163,12 +163,30 @@ the additions and precisions, each with its reason. The module docstring is the 
   it anyway). `observe.args` puts the copies on the call (`files`, `entry_files`); `parent_sink_files` reads
   them and the VCCA mutator ships `data_<sha256[:12]><ext>`. Admission reads none of it.
 
-**Rejection causes** (Jawed, 2026-12-22): a failed `x_a:Exploit` is named by why
-(`rows.CAUSES_OF`): `x_a:Exploit_no_effect` (no effect event; blames the PoC),
-`x_a:Exploit_poc_acted` (an effect and not Client(PoC); the PoC), `x_a:Exploit_no_sink_before_effect` (an
-effect with no sink hit of the request before it; the consumer). Client is read before the sink's order.
-Not measured keeps `x_a:Exploit` (PoC). Registered in `store/rejection.py` (V_DYN_CHECKS, BLAMED_BY_CAUSE),
-`report paper`'s CAUSES and the rejection patterns; the decision page still names `x_a:Exploit` only.
+**Table 2 over the chain** (Jawed, 2026-12-22, decision page "12-22: written over the chain";
+`verify/chain/reach.py`, `rows.TABLE2`). σ = (recv, c_P, api_c, F_c, H_c, eps); a direct seed has no c_P step
+(c_P is api_c). Step times: recv = `request_t` (http) or the `run` event (cli), only when Recv holds; c_P /
+api_c / F_c = call (or cap) events of their roles, one activation sharing its first time across roles; H_c =
+sink lines (with `harmful_calls: entry`, non-stub root-cause entries); eps = effect events. `reach(r, chain,
+s)`: greedy earliest execution at or after the previous step's (eps strictly after). `halt(r, chain, s, cls)`:
+reach(s) and the next step has no execution in the whole run (unlocated: only CNP/VCNP's removed points count
+as not run, else not measured). Not measured (a capped step, an effect at an unknown time, no request time or
+`run` event, a collector that gave nothing) names the step. `exploit()` = Reach(eps) ∧ Client, for the #188
+audit's reference run; its fixed-image "api_c ran" is Reach(api_c).
+
+**Rejection causes** (12-22): `<run>:<Reach|Halt>_<step>` when the step never ran (for Halt's next step: when it
+ran), `..._order` when it ran but never in order; any other predicate its own name (`x_a:Client`,
+`x_h:c_P_notin_Exec`, ...). `rows.causes_of`, `rows.affected_causes` (the SYNTH order: x_a's Client right after
+`Reach_recv`). Old -> new, blame unchanged: `x_a:Recv` -> `x_a:Reach_recv` (PoC); `x_a:Exploit_no_effect` ->
+`x_a:Reach_eps` (PoC, also when its time is not measured); `x_a:Exploit_poc_acted` -> `x_a:Client` (PoC);
+`x_a:Exploit_no_sink_before_effect` -> `x_a:Reach_eps_order` (consumer); `x_a:api_c_in_Exec` ->
+`x_a:Reach_c_P[_order]`, `x_a:Reach_api_c[_order]` (consumer); `x_a:F_c_before_sink` -> `x_a:Reach_F_c[_order]`,
+`x_a:Reach_H_c[_order]` (consumer); `x_h:Recv` -> `x_h:Reach_recv` (PoC); `x_h:api_c_in_Exec` ->
+`x_h:Reach_c_P[_order]`, `x_h:Reach_api_c[_order]` (consumer). Not affected rows: `Recv` -> `Reach_recv` /
+`Halt_recv`; `api_c_in_Exec` + `H_c_notin_Exec` (VCNP x_a) -> `Halt_api_c` / `Halt_F_c` / `Halt_H_c`;
+`api_c_notin_Exec` -> `Halt_api_c` / `Halt_c_P` (x_a), `c_P_notin_Exec` (VCNIEP x_h); VCCA `H_c_in_Exec` ->
+`Reach_H_c[_order]` (now F_c before H_c). Registered in `store/rejection.py`, `report paper`'s CAUSES (a 12-21
+name raises OldVerdict) and the rejection patterns.
 
 **Run record** (WP2 defines it in `chain/record.py`, WP3 builds it):
 `RunRecord(run: "x_a"|"x_h", image: "vuln"|"fix", driver: DriverRecord(started, delivered, status, exit_code,
