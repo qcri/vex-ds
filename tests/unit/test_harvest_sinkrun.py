@@ -161,3 +161,46 @@ def test_a_namespace_package_is_traced_without_an_import_name(tmp_path):
     r = _trace(tmp_path, LIB_V1, "ns", tops="", dist="ns-cli", pkg=("ns", "cli"), driver=drv)
     e = next(e for e in r.events if e["args"][0] == "$W/VEXMARK")
     assert e["sink"][0] == "ns/cli/__init__.py" and e["sink"][1] == "save"
+
+
+@pytest.mark.skipif(not _userns_ok(), reason="no unprivileged user namespaces here")
+def test_the_driver_has_no_capabilities_and_its_own_dev(tmp_path):
+    """#191 review: namespace root could remount a read-only bind writable (the venvs) and
+    write the host's /dev/shm. The driver now runs with no capabilities and a private /dev."""
+    import os
+    ro = tmp_path / "ro"
+    ro.mkdir()
+    (ro / "f.txt").write_text("orig")
+    shm_name = f"vexds-test-{os.getpid()}"
+    script = (f"mount -o remount,bind,rw {ro} 2>/dev/null && echo remount-ok || echo remount-blocked; "
+              f"echo hacked > {ro}/f.txt 2>/dev/null || true; echo x > /dev/shm/{shm_name}; "
+              "grep CapEff /proc/self/status")
+    work = tmp_path / "w"
+    work.mkdir()
+    out = subprocess.run(SR.sandboxed(["/bin/sh", "-c", script], work, [str(ro)]),  # run_one's own env
+                         capture_output=True, text=True, timeout=60,
+                         env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)}).stdout
+    assert "remount-blocked" in out and "CapEff:\t0000000000000000" in out, out
+    assert (ro / "f.txt").read_text() == "orig"
+    assert not os.path.exists(f"/dev/shm/{shm_name}")       # the driver's shm is its own tmpfs
+
+
+def _ev(path, sink):
+    return {"event": "open", "args": [path, "write"], "sink": ["p.py", sink, 1, ""], "entry": ["p.py", "api", 1, ""]}
+
+
+def test_the_same_effect_under_a_renamed_function_is_on_both_releases():
+    """pypickle 2.0.0 writes the same file from `load_pickle` that 1.1.5 wrote from `load`: the
+    effect is on both releases, so not the CVE's (#191 review)."""
+    r = SR.compare("demo", SR.Run("1", "ok", [_ev("$W/VEXMARK", "load")]),
+                   SR.Run("2", "ok", [_ev("$W/VEXMARK", "load_pickle")]))
+    assert r.only_affected == [] and r.both == 1
+
+
+def test_a_fixed_run_with_no_trace_is_inconclusive_not_a_sink():
+    for status in ("timeout after 120s", "tracer wrote nothing"):
+        r = SR.compare("demo", SR.Run("1", "ok", [_ev("$W/VEXMARK", "save")]), SR.Run("2", status))
+        assert r.only_affected == [] and r.error and "inconclusive" in r.error
+    r = SR.compare("demo", SR.Run("1", "ok", [_ev("$W/VEXMARK", "save")]),
+                   SR.Run("2", "error: ValueError: refused"))     # the fix raising is evidence
+    assert [e.sink[1] for e in r.only_affected] == ["save"] and not r.error

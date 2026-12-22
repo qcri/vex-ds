@@ -363,14 +363,33 @@ def _resolve(g: Graph, mod: str, dotted: str) -> str | None:
 
 
 def mro(g: Graph, cid: str) -> list[str]:
-    out, todo = [], [cid]
-    while todo:
-        c = todo.pop(0)
-        if c in out or c not in g.classes:
-            continue
-        out.append(c)
-        todo.extend(g.classes[c].bases)
-    return out
+    """Python's method resolution order (C3) over the release's own classes; bases from outside
+    the release are left out. With B(A), an unrelated C and D(B, C) it is D, B, A, C, as Python
+    searches (breadth-first gave D, B, C, A: #191 review). A hierarchy C3 cannot order falls
+    back to depth-first, left to right."""
+    memo: dict[str, list[str]] = {}
+
+    def lin(c: str, stack: tuple = ()) -> list[str]:
+        if c in memo:
+            return memo[c]
+        if c in stack:                                  # a cycle from unresolved names
+            return [c]
+        bases = [x for x in g.classes[c].bases if x in g.classes]
+        seqs = [list(lin(x, stack + (c,))) for x in bases] + [list(bases)]
+        out = [c]
+        while any(seqs):
+            seqs = [q for q in seqs if q]
+            head = next((q[0] for q in seqs if not any(q[0] in r[1:] for r in seqs)), None)
+            if head is None:                            # not C3-consistent: depth-first rest
+                for q in seqs:
+                    out += [x for x in q if x not in out]
+                break
+            out.append(head)
+            seqs = [q[1:] if q[0] == head else q for q in seqs]
+        memo[c] = out
+        return out
+
+    return lin(cid) if cid in g.classes else []
 
 
 def mro_lookup(g: Graph, cid: str, name: str, skip_first: bool = False) -> str | None:
@@ -518,12 +537,14 @@ def public_names(g: Graph) -> dict[str, list[str]]:
             did = b[1]
             add(did, f"{m}.{name}")
             if did in g.classes:
-                for c in mro(g, did):
-                    for meth, mid in g.classes[c].methods.items():
-                        if _public_part(meth) or (meth.startswith("__") and meth.endswith("__")
-                                                   and meth not in CTOR):
-                            if mid not in out or f"{m}.{name}.{meth}" not in out[mid]:
-                                add(mid, f"{m}.{name}.{meth}")
+                # Only the method lookup selects for this class: an overridden base method is
+                # not reachable as `Class.meth` (#191 review).
+                for meth in dict.fromkeys(x for c in mro(g, did) for x in g.classes[c].methods):
+                    if _public_part(meth) or (meth.startswith("__") and meth.endswith("__")
+                                               and meth not in CTOR):
+                        mid = mro_lookup(g, did, meth)
+                        if mid and (mid not in out or f"{m}.{name}.{meth}" not in out[mid]):
+                            add(mid, f"{m}.{name}.{meth}")
     return out
 
 

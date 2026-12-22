@@ -141,3 +141,35 @@ def test_a_command_line_entry_has_no_import_name_and_is_shown_as_python_m():
     assert e["names"] == [] and E.display_name(e) == "python -m cli"
     assert E.display_name({"id": "cli._w:write", "names": ["cli.write"]}) == "cli.write"
     assert E.display_name({"id": "cli._w:write", "names": []}) == "cli._w:write"
+
+
+MRO = {"p/__init__.py": "from .m import *\n", "p/m.py": """
+class A:
+    def f(self): return 1
+class B(A): pass
+class C:
+    def f(self): return 2
+class D(B, C): pass
+class X: pass
+class Y(X): pass
+class Z(X): pass
+class W(Y, Z): pass
+class Base:
+    def load(self, p): return open(p)
+class Child(Base):
+    def load(self, p): return None
+"""}
+
+
+def test_method_lookup_follows_python_s_c3_order():
+    """#191 review: breadth-first searched D, B, C, A; Python searches D, B, A, C."""
+    g = E.build(MRO)
+    assert [c.split(":")[1] for c in E.mro(g, "p.m:D")] == ["D", "B", "A", "C"]
+    assert [c.split(":")[1] for c in E.mro(g, "p.m:W")] == ["W", "Y", "Z", "X"]
+    assert E.mro_lookup(g, "p.m:D", "f") == "p.m:A.f"
+
+
+def test_an_overridden_base_method_is_not_public_under_the_subclass():
+    r = E.entry_points(MRO, [{"p/m.py": "Base.load"}])
+    names = {n for e in r["entries"] for n in e["names"]}
+    assert "p.Base.load" in names and "p.Child.load" not in names

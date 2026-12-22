@@ -116,6 +116,9 @@ def gather(m: S.MultiAdvisory, repo: str | None = None) -> Report:
         if not it:
             r.skipped.append(f"{url}: not readable")
             continue
+        if r.cutoff and (it.get("created_at") or "") >= r.cutoff:
+            r.skipped.append(f"{url}: filed after the fix")    # may name the fixed API (#191 review)
+            continue
         body = f"{it.get('title') or ''}\n\n{it.get('body') or ''}"
         r.pieces.append(Piece("issue", url, body[:MAX_TEXT], _code_blocks(body)))
         comments = S._get_json(f"{API}/repos/{rp}/issues/{n}/comments?per_page=100") or []

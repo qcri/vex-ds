@@ -46,11 +46,24 @@ for d in $RO; do
   [ -e "$d" ] || continue
   mkdir -p "$R$d"; mount --rbind "$d" "$R$d"; mount -o remount,bind,ro "$R$d" 2>/dev/null || true
 done
-mkdir -p "$R/proc" "$R/dev" "$R/tmp"; mount -t proc proc "$R/proc"; mount --rbind /dev "$R/dev"
+mkdir -p "$R/proc" "$R/dev" "$R/tmp"; mount -t proc proc "$R/proc"
+# A private /dev: only the character devices a program needs, bound one by one, and its own
+# shm; the host's /dev/shm and /dev/mqueue stay out of reach (#191 review).
+mount -t tmpfs -o size=1m,mode=755 tmpfs "$R/dev"
+for n in null zero full random urandom tty; do
+  [ -e "/dev/$n" ] || continue; touch "$R/dev/$n"; mount --bind "/dev/$n" "$R/dev/$n"
+done
+mkdir -p "$R/dev/shm"; mount -t tmpfs -o size=16m tmpfs "$R/dev/shm"
+ln -s /proc/self/fd "$R/dev/fd"; ln -s /proc/self/fd/0 "$R/dev/stdin"
+ln -s /proc/self/fd/1 "$R/dev/stdout"; ln -s /proc/self/fd/2 "$R/dev/stderr"
 mount -t tmpfs -o size=64m tmpfs "$R/tmp"          # before the work folder, which may be under /tmp
 mkdir -p "$R$RW"; mount --bind "$RW" "$R$RW"
 mount --rbind "$R" "$R" && mount -o remount,bind,ro "$R"
-exec /usr/sbin/chroot "$R" "$@"
+# Drop every capability before the command runs: namespace root could otherwise remount the
+# read-only binds writable and change the host's venvs or Python install (#191 review).
+CAPS=$(/usr/sbin/capsh --print | sed -n 's/^Bounding set =//p')
+[ -n "$CAPS" ] || { echo "sandbox: cannot read the capability set; not running the command" >&2; exit 97; }
+exec /usr/sbin/chroot "$R" /usr/sbin/capsh --drop="$CAPS" -- -c 'exec "$@"' sandbox "$@"
 """
 
 
@@ -302,10 +315,20 @@ def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bo
 
 
 def _sig(e: dict) -> tuple:
-    return (e["event"], tuple(e["args"]), e["sink"][1])
+    """An effect's identity: what happened, not which function did it. A fixed release that
+    moves the same write into a renamed helper (pypickle 2.0.0: `load` -> `load_pickle`) does
+    the same thing; counting it as affected-only reported a false sink (#191 review)."""
+    return (e["event"], tuple(e["args"]))
+
+
+#: Fixed-run statuses that say nothing about the release: no trace to compare with.
+INCONCLUSIVE = ("timeout after", "tracer wrote nothing")
 
 
 def compare(package: str, affected: Run, fixed: Run) -> Result:
+    if fixed.status.startswith(INCONCLUSIVE):
+        # An empty fixed trace would make every affected effect look affected-only (#191 review).
+        return Result(package, affected, fixed, error=f"fixed run inconclusive: {fixed.status}")
     fixed_sigs = {_sig(e) for e in fixed.events}
     aff_sigs = {_sig(e) for e in affected.events}
     only, seen = [], set()

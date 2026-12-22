@@ -78,3 +78,19 @@ def test_the_report_reorders_entries_but_adds_none():
     ranked = E.entry_points(PKG, [{"pkg/_c.py": "_construct"}], report=rep)["entries"]
     assert ranked[0]["names"][0] == "pkg.safe_load" and "pkg.safe_load" in ranked[0]["reported"]
     assert len(ranked) == len(plain)
+
+
+def test_an_issue_filed_after_the_fix_is_left_out(monkeypatch):
+    """#191 review: the cut-off applied to comments only; an issue opened after the fix can
+    name the fixed API."""
+    urls = {
+        "https://api.github.com/repos/acme/lib/issues/9": {"title": "after", "created_at": "2026-02-01T00:00:00Z",
+                                                          "body": "```\nlib.safe_load(x)\n```"},
+        "https://api.github.com/repos/acme/lib/issues/9/comments?per_page=100": [],
+        "https://api.github.com/repos/acme/lib/commits/abc1234": {"commit": {"committer": {"date": "2026-01-15T00:00:00Z"}}},
+    }
+    monkeypatch.setattr(R.S, "_get_json", lambda u, h=None: urls.get(u))
+    m = MultiAdvisory(vuln_id="CVE-2026-2", references=["https://github.com/acme/lib/issues/9"],
+                      fix_commits=["https://github.com/acme/lib/commit/abc1234"])
+    rep = R.gather(m)
+    assert rep.pieces == [] and any("filed after the fix" in s for s in rep.skipped)

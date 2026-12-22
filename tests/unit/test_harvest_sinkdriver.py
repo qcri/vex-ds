@@ -84,3 +84,11 @@ def test_a_second_reply_without_a_script_still_ends_the_round(tmp_path, monkeypa
     monkeypatch.setattr(D, "user_prompt", lambda ctx: "go")
     res = D.find(tmp_path / "seed", tmp_path / "out", rounds=3)
     assert not res.found and "max_tokens" in res.error and len(client.asked) == 2
+
+
+def test_a_repo_path_root_cause_is_read_from_the_installed_file():
+    """#191 review: `src/pkg/a.py` (the fix's path) is `pkg/a.py` in the wheel."""
+    files = {"pkg/a.py": "def f():\n    return 1\n", "other/pkg/a.py": "x = 1\n"}
+    assert D.installed_path(files, "src/pkg/a.py") == "pkg/a.py"
+    assert D.installed_path(files, "pkg/a.py") == "pkg/a.py"
+    assert D.installed_path(files, "nowhere.py") == "nowhere.py"

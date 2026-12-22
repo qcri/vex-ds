@@ -78,6 +78,15 @@ class Found:
         return asdict(self)
 
 
+def installed_path(files: dict[str, str], path: str) -> str:
+    """A root cause's path as the release installs it: a repo path (`src/pkg/a.py`) is matched
+    to the wheel's `pkg/a.py` the way `entry.locate` matches it, longest match first (#191 review)."""
+    if path in files:
+        return path
+    hits = [f for f in files if path.endswith("/" + f) or f.endswith("/" + path)]
+    return max(hits, key=len) if hits else path
+
+
 def context(seed_dir: Path, report: bool = True, n_entries: int = 6) -> dict:
     """What the model is shown, from the seed and the two releases' wheels."""
     import yaml
@@ -94,7 +103,7 @@ def context(seed_dir: Path, report: bool = True, n_entries: int = 6) -> dict:
     roots = []
     for ent in rc:
         for p, q in ent.items():
-            a, b = _source(old, p, q), _source(new, p, q)
+            a, b = _source(old, installed_path(old, p), q), _source(new, installed_path(new, p), q)
             roots.append({"function": f"{p}: {q}", "affected_code": a[:MAX_CODE],
                           "fix_diff": _diff(a, b) if b else "(not in the fixed release)"})
     rep = None
@@ -232,6 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rounds", type=int, default=ROUNDS)
     ap.add_argument("--no-report", action="store_true")
     a = ap.parse_args(argv)
+    a.out.mkdir(parents=True, exist_ok=True)       # summary.json even when every seed stops early
     rows = []
     for d in a.seeds:
         r = find(d, a.out / d.name, a.rounds, not a.no_report)
