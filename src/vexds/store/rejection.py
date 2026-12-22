@@ -41,12 +41,15 @@ KIND_OF_STEP = {"synth": SYNTH_REJECTED, "mutate": MUT_REJECTED, "obfuscate": OB
 #: `report paper`'s CAUSES). V_dyn's are the causes `VDynResult.causes` names: a refusal
 #: before any run (the seed's chain is incomplete), then the predicates of the affected
 #: row of Table 2 as `<run>:<predicate>`, in the row's order (wiki/decisions/2026-12-21-
-#: vdyn-chain-observations.md). V_stat is named only when V_dyn passed: then it decided.
+#: vdyn-chain-observations.md), a failed Exploit named by why (Jawed, 2026-12-22: no
+#: effect, the PoC acted, no sink before the effect; `x_a:Exploit` itself when not measured;
+#: `rows.CAUSES_OF`). V_stat is named only when V_dyn passed: then it decided.
 #: The fixed-release run is not one of them since #186 (Jawed, 2026-12-17): that run is
 #: recorded only, an audit of the admitted PoCs.
 CHAIN_INCOMPLETE = "chain_incomplete"
 NO_ROW = "no_row"
-_AFFECTED = (("x_a", ("Recv", "Exploit", "api_c_in_Exec", "F_c_before_sink")),
+_AFFECTED = (("x_a", ("Recv", "Exploit_no_effect", "Exploit_poc_acted",
+                      "Exploit_no_sink_before_effect", "Exploit", "api_c_in_Exec", "F_c_before_sink")),
              ("x_h", ("Recv", "Ok", "notEff", "api_c_in_Exec")))
 V_DYN_CHECKS = (CHAIN_INCOMPLETE,) + tuple(f"{run}:{p}" for run, preds in _AFFECTED for p in preds)
 SYNTH_CHECKS = ("v_spec",) + V_DYN_CHECKS + ("v_stat",)
@@ -72,9 +75,13 @@ BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
 #: --reuse-app parent recorded before its blame was kept, its failed check as `blame`
 #: decides it (`report paper`'s CAUSES table). `other` names no one.
 BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed",
-                   # the attack: not delivered, no effect from P after the sink (or the PoC
-                   # acted itself): the PoC's; api_c or F_c not run during it: the consumer's
-                   "x_a:Recv": "poc", "x_a:Exploit": "poc", "x_a:api_c_in_Exec": "consumer",
+                   # the attack: not delivered, no effect at all, or the PoC acted itself:
+                   # the PoC's (retry it); an effect with no sink hit before it (P made it
+                   # without Lib's sink), api_c or F_c not run during it: the consumer's
+                   # (regenerate the app). Exploit not measured keeps the PoC's.
+                   "x_a:Recv": "poc", "x_a:Exploit_no_effect": "poc",
+                   "x_a:Exploit_poc_acted": "poc", "x_a:Exploit_no_sink_before_effect": "consumer",
+                   "x_a:Exploit": "poc", "x_a:api_c_in_Exec": "consumer",
                    "x_a:F_c_before_sink": "consumer",
                    # the harmless input: not delivered or an exploit: the PoC's; P not Ok on
                    # it, or api_c not run for it: the consumer's

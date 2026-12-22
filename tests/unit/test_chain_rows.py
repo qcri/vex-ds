@@ -197,6 +197,14 @@ def _no_effect(r):
     return replace(r, effects=[])
 
 
+def _poc_acted(r):
+    return replace(r, poc_actions=[{"event": "open", "target": "/watched/pwned"}])
+
+
+def _effect_before_sink(r):
+    return replace(r, effects=[effect_at(min(e["t"] for e in r.chain if e["ev"] == "line") - 1)])
+
+
 def _rc_after_sink(r):
     # F_c's first entry moved after the sink's first line.
     events = [e for e in r.chain if e.get("role") != "root_cause"]
@@ -222,7 +230,9 @@ def _other_args(r):
 # Ok needs Recv; VCCA's Args_eq_x_a compares with x_a's calls of api_c.
 CASES = [
     ("affected", "x_a", _undelivered, ["x_a:Recv"]),
-    ("affected", "x_a", _no_effect, ["x_a:Exploit"]),
+    ("affected", "x_a", _no_effect, ["x_a:Exploit_no_effect"]),
+    ("affected", "x_a", _poc_acted, ["x_a:Exploit_poc_acted"]),
+    ("affected", "x_a", _effect_before_sink, ["x_a:Exploit_no_sink_before_effect"]),
     ("affected", "x_a", lambda r: _without(r, "entry"), ["x_a:api_c_in_Exec"]),
     ("affected", "x_a", _rc_after_sink, ["x_a:F_c_before_sink"]),
     ("affected", "x_h", _undelivered, ["x_h:Recv", "x_h:Ok"]),
@@ -284,7 +294,10 @@ def test_every_predicate_of_every_row_is_covered_by_a_failing_case():
     for cls, row in R.TABLE2.items():
         for run_name, names in (("x_a", row.x_a), ("x_h", row.x_h)):
             for name in names:
-                assert (cls, f"{run_name}:{name}") in covered
+                # each reason a failure is split into; its not-measured form (the predicate's
+                # own name, last) is covered by the not-measured tests
+                for cause in R.causes_of(name)[:-1] or (name,):
+                    assert (cls, f"{run_name}:{cause}") in covered
 
 
 # ---- the cases the decision page names -------------------------------------------------
@@ -306,22 +319,49 @@ def test_effect_before_the_sink_is_no_exploit():
     xa, xh = affected_pair()
     sink_t = next(e["t"] for e in xa.chain if e["ev"] == "line")
     v = R.check("affected", replace(xa, effects=[effect_at(sink_t - 1)]), xh, CHAIN)
-    assert v.causes == ["x_a:Exploit"]
+    assert v.causes == ["x_a:Exploit_no_sink_before_effect"]
     assert "not after the first sink" in v.detail
 
 
 def test_effect_at_the_sinks_own_time_is_no_exploit():
     xa, xh = affected_pair()
     sink_t = next(e["t"] for e in xa.chain if e["ev"] == "line")
-    assert R.check("affected", replace(xa, effects=[effect_at(sink_t)]), xh, CHAIN).causes == ["x_a:Exploit"]
+    assert R.check("affected", replace(xa, effects=[effect_at(sink_t)]), xh, CHAIN).causes == \
+        ["x_a:Exploit_no_sink_before_effect"]
 
 
 def test_effect_caused_by_the_poc_itself_is_no_exploit():
     xa, xh = affected_pair()
     xa = replace(xa, poc_actions=[{"event": "open", "target": "/watched/pwned"}])
     v = R.check("affected", xa, xh, CHAIN)
-    assert v.causes == ["x_a:Exploit"]
+    assert v.causes == ["x_a:Exploit_poc_acted"]
     assert "did not stay a client" in v.detail
+
+
+def test_a_poc_that_acted_names_the_poc_before_the_sinks_order():
+    """Jawed, 2026-12-22: an effect beside a PoC that acted itself is the PoC's, even when it
+    also came before the sink (the order is not read then); with no effect at all the
+    cause is no effect."""
+    xa, xh = affected_pair()
+    sink_t = next(e["t"] for e in xa.chain if e["ev"] == "line")
+    acted = [{"event": "open", "target": "/watched/pwned"}]
+    early = replace(xa, poc_actions=acted, effects=[effect_at(sink_t - 1)])
+    assert R.check("affected", early, xh, CHAIN).causes == ["x_a:Exploit_poc_acted"]
+    assert R.check("affected", replace(xa, poc_actions=acted, effects=[]), xh, CHAIN).causes == \
+        ["x_a:Exploit_no_effect"]
+
+
+def test_an_effect_with_no_sink_during_the_request_is_no_sink_before_effect():
+    xa, xh = affected_pair()
+    v = R.check("affected", _without(xa, "sink"), xh, CHAIN)
+    assert v.causes[0] == "x_a:Exploit_no_sink_before_effect"
+    assert "the sink never executed during the request" in v.detail
+
+
+def test_exploit_is_split_by_reason_and_keeps_its_name_when_not_measured():
+    assert R.causes_of(R.EXPLOIT) == ("Exploit_no_effect", "Exploit_poc_acted",
+                                      "Exploit_no_sink_before_effect", "Exploit")
+    assert R.causes_of(R.RECV) == ("Recv",)
 
 
 def test_not_eff_stays_strict_an_effect_with_no_sink_fails_it():
@@ -426,7 +466,7 @@ def test_affected_names_the_unlocated_sink_when_it_fails():
     xa = _with_events(_without(xa, "sink"), {"ev": "resolve", "role": "sink", "fn": "C.construct",
                                              "found": False, "reason": "no call of eval"})
     v = R.check("affected", xa, xh, CHAIN)
-    assert v.causes == ["x_a:Exploit", "x_a:F_c_before_sink"]
+    assert v.causes == ["x_a:Exploit_no_sink_before_effect", "x_a:F_c_before_sink"]
     assert "not located: sink C.construct: no call of eval" in v.detail
 
 
@@ -555,7 +595,7 @@ def test_in_exec_and_exploit_count_only_the_request():
     first_call = min(e["t"] for e in xa.chain if e["ev"] == "call")
     late = max(e["t"] for e in xa.chain) + 1
     v = R.check("affected", _at(xa, late), xh, CHAIN)      # everything ran before the request
-    assert v.causes == ["x_a:Exploit", "x_a:api_c_in_Exec", "x_a:F_c_before_sink"]
+    assert v.causes == ["x_a:Exploit_no_sink_before_effect", "x_a:api_c_in_Exec", "x_a:F_c_before_sink"]
     assert "during the request" in v.detail
     assert R.check("affected", _at(xa, first_call), xh, CHAIN).holds
 
@@ -570,7 +610,7 @@ def test_exploit_takes_a_sink_hit_of_the_request_before_the_effect():
     assert R.check("affected", attack, xh, CHAIN).holds
     # An effect between the startup hit and the request's: not after a sink of the request.
     early = replace(attack, effects=[effect_at(request_t)])
-    assert R.check("affected", early, xh, CHAIN).causes == ["x_a:Exploit"]
+    assert R.check("affected", early, xh, CHAIN).causes == ["x_a:Exploit_no_sink_before_effect"]
 
 
 def test_notin_exec_counts_the_whole_run_startup_included():

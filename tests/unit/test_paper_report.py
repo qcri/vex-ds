@@ -39,7 +39,8 @@ def _verdict(spec=True, causes=()):
 
 @pytest.mark.parametrize("verdict, cause", [
     (_verdict(spec=False), "v_spec"),
-    (_verdict(causes=["x_a:Exploit", "x_a:F_c_before_sink"]), "x_a:Exploit"),
+    (_verdict(causes=["x_a:Exploit_no_sink_before_effect", "x_a:F_c_before_sink"]), "x_a:Exploit_no_sink_before_effect"),
+    (_verdict(causes=["x_a:Exploit", "x_a:F_c_before_sink"]), "x_a:Exploit"),   # not measured
     (_verdict(causes=["x_h:notEff", "x_a:api_c_in_Exec"]), "x_a:api_c_in_Exec"),
     (_verdict(causes=["x_h:Ok"]), "x_h:Ok"),
     (_verdict(), "other"),
@@ -209,11 +210,11 @@ def test_the_tables_use_the_paper_terms():
     assert "{rejected ($1$)}" in fig and r"\fill[cdisagreement," in fig
     assert "plans five candidates" in fig and "The others are rejected by $V$, or lost to" in fig
     assert fig.count("proportional to candidate count") == 2 and "sample count" not in fig
-    failures, _ = paper.failures_table([_row(rejection_causes=["v_spec", "x_h:Ok", "x_a:Exploit"],
+    failures, _ = paper.failures_table([_row(rejection_causes=["v_spec", "x_h:Ok", "x_a:Exploit_no_effect"],
                                              failed_attempts=3, pocs=4)])
     assert r"$V_{\text{spec}}$ refused the consumer & consumer & " in failures
     assert "consumer fails on a harmless input & consumer & " in failures
-    assert "(or the PoC causes it) & PoC & " in failures and "one consumer and one PoC" in failures
+    assert "the attack causes no effect & PoC & " in failures and "one consumer and one PoC" in failures
     for text in (tex, fig, failures):
         for old in ("apps", "App}", "wrapper", "oracle", "canonical", "disagreement ("):
             assert old not in text, old
@@ -601,11 +602,13 @@ def test_fixed_runs_count_parents_with_none_per_kind():
 def test_the_causes_table_has_a_row_for_each_predicate_of_the_affected_row():
     """The affected row's predicate names live in rows.TABLE2; the store's copy
     (rejection.SYNTH_CHECKS, BLAMED_BY_CAUSE) and this table must name the same ones, in the
-    row's order (review 12-21)."""
+    row's order (review 12-21), a failed Exploit by each of its reasons (12-22)."""
     from vexds.store import rejection
     from vexds.verify.chain import rows
     row = rows.TABLE2[rows.AFFECTED]
-    want = [f"x_a:{p}" for p in row.x_a] + [f"x_h:{p}" for p in row.x_h]
+    want = [f"{run}:{c}" for run, preds in (("x_a", row.x_a), ("x_h", row.x_h))
+            for p in preds for c in rows.causes_of(p)]
+    assert "x_a:Exploit_no_sink_before_effect" in want
     names = [c for c, _, _ in paper.CAUSES]
     assert [n for n in names if n.startswith(("x_a:", "x_h:"))] == want
     assert [c for c in rejection.V_DYN_CHECKS if c.startswith(("x_a:", "x_h:"))] == want

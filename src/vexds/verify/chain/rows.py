@@ -21,6 +21,13 @@ Predicate names (ASCII, stable, usable as rejection causes as `<run>:<name>`, e.
     Lib_absent                   Lib ∉ E(P)
     Args_eq_x_a                  Args(P,x_h,api_c) = Args(P,x_a,api_c)
 
+A failed Exploit is named by why it failed (Jawed, 2026-12-22; `causes_of`):
+
+    Exploit_no_effect              no effect event at all
+    Exploit_poc_acted              an effect, and the PoC acted itself (not Client(PoC))
+    Exploit_no_sink_before_effect  an effect with no sink hit before it during the request
+    Exploit                        not measured (the effect's time, Client or Exec unknown)
+
 An OBF variant takes its parent class's row (`row_of("OBF:VCNP")` is VCNP's).
 """
 
@@ -62,6 +69,17 @@ H_C_NOTIN = "H_c_notin_Exec"
 F_C_BEFORE_SINK = "F_c_before_sink"
 LIB_ABSENT = "Lib_absent"
 ARGS_EQ = "Args_eq_x_a"
+EXPLOIT_NO_EFFECT = f"{EXPLOIT}_{P.NO_EFFECT}"
+EXPLOIT_POC_ACTED = f"{EXPLOIT}_{P.POC_ACTED}"
+EXPLOIT_NO_SINK_BEFORE_EFFECT = f"{EXPLOIT}_{P.NO_SINK_BEFORE_EFFECT}"
+#: The names a failed predicate is recorded under when its failure is split by reason, the
+#: predicate's own name last (its not-measured form). Any other predicate: its own name.
+CAUSES_OF = {EXPLOIT: (EXPLOIT_NO_EFFECT, EXPLOIT_POC_ACTED, EXPLOIT_NO_SINK_BEFORE_EFFECT, EXPLOIT)}
+
+
+def causes_of(name: str) -> tuple[str, ...]:
+    """The names a failed predicate `name` can be recorded under (`CAUSES_OF`)."""
+    return CAUSES_OF.get(name, (name,))
 
 
 @dataclass(frozen=True)
@@ -124,9 +142,10 @@ def row_of(cls: str) -> Row:
     return TABLE2[base_class(cls)]
 
 
-# ---- the predicates: (record, the other run's record, chain, class) -> reason, None = holds
+# ---- the predicates: (record, the other run's record, chain, class) -> reason, None = holds.
+# A predicate whose failure is split by reason (`CAUSES_OF`) returns (name, reason).
 
-Pred = Callable[[RunRecord, RunRecord, Chain, str], "str | None"]
+Pred = Callable[[RunRecord, RunRecord, Chain, str], "str | tuple[str, str] | None"]
 
 
 def _recv(r, _o, _c, _k):
@@ -143,7 +162,8 @@ def _not_eff(r, _o, _c, _k):
 
 
 def _exploit(r, _o, c, _k):
-    return P.exploit_failure(r, c)
+    failure = P.exploit_failure(r, c)
+    return None if failure is None else (f"{EXPLOIT}_{failure[0]}", failure[1])
 
 
 def _unknown(ex: O.Exec, *kinds: str) -> None:
@@ -280,7 +300,8 @@ PREDICATES: dict[str, Pred] = {
 
 @dataclass(frozen=True)
 class RowVerdict:
-    """The row's verdict: `holds`, and each failed predicate as (run, predicate, reason)."""
+    """The row's verdict: `holds`, and each failed predicate as (run, name, reason): the
+    predicate's name, or the name of why it failed (`causes_of`)."""
     cls: str
     holds: bool
     failed: list[tuple[str, str, str]]
@@ -312,6 +333,8 @@ def check(cls: str, xa: RunRecord, xh: RunRecord, chain: Chain) -> RowVerdict:
                 why = PREDICATES[name](rec, other, chain, key)
             except O.NotMeasured as nm:
                 why = f"not measured: {nm}"
-            if why is not None:
+            if isinstance(why, tuple):
+                failed.append((rec.run, *why))
+            elif why is not None:
                 failed.append((rec.run, name, why))
     return RowVerdict(cls=cls, holds=not failed, failed=failed)

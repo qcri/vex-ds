@@ -125,7 +125,7 @@ def test_benign_support_is_read_from_the_code(tmp_path, script, knows):
 def _verdict(*, effect=False, harmless_eff=(), failed=(), runnable=True):
     return SimpleNamespace(
         v_spec=SimpleNamespace(ok=True), v_stat=SimpleNamespace(ok=True), v_stat_required=True,
-        v_dyn=fake_v_dyn(ok=False, failed=list(failed) or [("x_a", "Exploit")],
+        v_dyn=fake_v_dyn(ok=False, failed=list(failed) or [("x_a", "Exploit_no_effect")],
                          x_a=run_obs("x_a", started=runnable, eff=["fs_region"] if effect else []),
                          x_h=run_obs("x_h", eff=harmless_eff)))
 

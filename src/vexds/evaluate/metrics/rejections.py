@@ -185,9 +185,9 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
         pattern = "benign_effect"
     elif attack.get("client") is False:
         pattern = "poc_client_other"
-    elif causes & {"x_a:api_c_in_Exec", "x_a:F_c_before_sink"} or ("x_a:Exploit" in causes and attack.get("eff")):
+    elif causes & {"x_a:api_c_in_Exec", "x_a:F_c_before_sink", "x_a:Exploit_no_sink_before_effect"}:
         pattern = "not_reached"
-    elif "x_a:Exploit" in causes:
+    elif "x_a:Exploit_no_effect" in causes:
         pattern = "no_effect"
     elif stat:
         # V_dyn saw the attack work, only V_stat failed (e.g. snorkel-T: neither engine follows

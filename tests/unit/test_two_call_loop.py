@@ -63,7 +63,7 @@ def test_a_pocs_failure_to_deliver_does_not_blame_a_running_app():
     """PR #33 review: the app started (`runnable` is the APP's liveness, Recv's delivery is
     not part of it) and the PoC delivered nothing, so no effect: the PoC's fault, and
     the app is kept while only the PoC is regenerated."""
-    v = _breakdown(runnable=True, failed=[("x_a", "Recv"), ("x_a", "Exploit")])
+    v = _breakdown(runnable=True, failed=[("x_a", "Recv"), ("x_a", "Exploit_no_effect")])
     assert run.blame(v) == "poc"
 
 

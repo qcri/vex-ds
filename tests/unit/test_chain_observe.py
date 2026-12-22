@@ -239,8 +239,9 @@ SINKED = [ev(1, 200, "call", role="entry", fn="jinja2.Template", id=1, args={}),
 def test_the_audit_reference_is_exploit():
     """The audit's attack on Lib@vuln decides Exploit (`exploit_failure`)."""
     assert P.exploit_failure(rec(SINKED, effects=[EffectEvent("fs_region", 230)]), CHAIN) is None
-    assert P.exploit_failure(rec(SINKED, effects=[EffectEvent("fs_region", 215)]), CHAIN)
-    assert P.exploit_failure(rec(SINKED), CHAIN) == "no effect event"
+    assert P.exploit_failure(rec(SINKED, effects=[EffectEvent("fs_region", 215)]), CHAIN)[0] == \
+        P.NO_SINK_BEFORE_EFFECT
+    assert P.exploit_failure(rec(SINKED), CHAIN) == (P.NO_EFFECT, "no effect event")
     with pytest.raises(O.NotMeasured):
         P.exploit_failure(rec(SINKED, effects=None), CHAIN)
 

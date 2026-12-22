@@ -42,14 +42,26 @@ def blind(ex: O.Exec, *kinds: str) -> str | None:
             if names else None)
 
 
-def exploit_failure(r: RunRecord, chain: Chain) -> str | None:
-    """Why Exploit(P,x) does not hold, None when it does: a sink hit during the request
-    comes before the first effect event. Each observation is read only when the ones before
-    it leave Exploit open (no effect is false whatever the trace). Raises
-    `observe.NotMeasured`."""
+#: Why Exploit(P,x) fails, one rejection cause each (Jawed, 2026-12-22): no effect at all
+#: (the PoC's), the PoC acted itself, so the effect may be its own (the PoC's), an effect with
+#: no sink hit before it during the request (P made it without Lib's sink: the consumer's).
+NO_EFFECT = "no_effect"
+POC_ACTED = "poc_acted"
+NO_SINK_BEFORE_EFFECT = "no_sink_before_effect"
+
+
+def exploit_failure(r: RunRecord, chain: Chain) -> tuple[str, str] | None:
+    """Why Exploit(P,x) does not hold, as (`NO_EFFECT` | `POC_ACTED` |
+    `NO_SINK_BEFORE_EFFECT`, reason), None when it holds. Each observation is read only
+    when the ones before it leave Exploit open: no effect is a failure whatever the trace;
+    with an effect, Client comes before the sink's order, since an effect beside a PoC that
+    acted itself says nothing about P. Raises `observe.NotMeasured` (Eff's time, Client,
+    or Exec unknown)."""
     effects = O.eff(r)
     if not effects:
-        return "no effect event"
+        return NO_EFFECT, "no effect event"
+    if not O.client(r):
+        return POC_ACTED, "the PoC did not stay a client (it acted itself)"
     if effects[0].t is None:
         raise O.NotMeasured("Eff", f"the effect ({effects[0].channel}) occurred at an unknown time: "
                                    "no event names when, so its order after the sink cannot be read")
@@ -58,12 +70,11 @@ def exploit_failure(r: RunRecord, chain: Chain) -> str | None:
         why = blind(ex, "sink", "root_cause")
         if why:
             raise O.NotMeasured("Exec", why)
-        return "the sink never executed during the request" + unresolved_note(ex, "sink", "root_cause")
+        return NO_SINK_BEFORE_EFFECT, ("the sink never executed during the request"
+                                       + unresolved_note(ex, "sink", "root_cause"))
     if not effects[0].t > ex.first_sink_t:
-        return (f"the first effect ({effects[0].channel}, t={effects[0].t}) is not after the "
-                f"first sink of the request (t={ex.first_sink_t})")
-    if not O.client(r):
-        return "the PoC did not stay a client (it acted itself)"
+        return NO_SINK_BEFORE_EFFECT, (f"the first effect ({effects[0].channel}, t={effects[0].t}) "
+                                       f"is not after the first sink of the request (t={ex.first_sink_t})")
     return None
 
 

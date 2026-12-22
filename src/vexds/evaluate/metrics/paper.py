@@ -82,13 +82,17 @@ MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": 
 
 # Why a SYNTH attempt was rejected (its rej_cause): the first deciding check of V, in
 # this order (rejection.SYNTH_CHECKS): V_spec, V_dyn's refusal or the affected row of Table
-# 2 (`<run>:<predicate>`, wiki/decisions/2026-12-21-vdyn-chain-observations.md), V_stat,
+# 2 (`<run>:<predicate>`, a failed Exploit by why: `rows.CAUSES_OF`;
+# wiki/decisions/2026-12-21-vdyn-chain-observations.md), V_stat,
 # then the checks outside V. (cause, blamed on, text for the table)
 CAUSES = [
     ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
     (rej.CHAIN_INCOMPLETE, "seed", "the seed's chain cannot be checked"),
     ("x_a:Recv", "PoC", "the attack does not reach the consumer"),
-    ("x_a:Exploit", "PoC", r"no effect from the consumer after the sink (or the PoC causes it)"),
+    ("x_a:Exploit_no_effect", "PoC", "the attack causes no effect"),
+    ("x_a:Exploit_poc_acted", "PoC", "the PoC acts itself instead of only delivering the attack"),
+    ("x_a:Exploit_no_sink_before_effect", "consumer", "the effect comes without the sink running before it"),
+    ("x_a:Exploit", "PoC", "the attack's effect could not be attributed (not measured)"),
     ("x_a:api_c_in_Exec", "consumer", r"the attack does not call $api_c$"),
     ("x_a:F_c_before_sink", "consumer", r"the root cause $F_c$ does not run before the sink"),
     ("x_h:Recv", "PoC", "the harmless input does not reach the consumer"),

@@ -395,7 +395,7 @@ def test_a_builder_that_writes_the_effect_itself_is_not_admitted():
         (sb.workdir / "poc.py").write_text(cheat)
         res = verify(sb, seed, STDIN_APP, expect_affected=True)
     assert res.v_dyn.side_effect_observed, "the cheat should have produced the file"
-    assert _x_a(res)["client"] is False and res.v_dyn.failed_on("x_a", "Exploit"), res.v_dyn.detail
+    assert _x_a(res)["client"] is False and res.v_dyn.failed_on("x_a", "Exploit_poc_acted"), res.v_dyn.detail
     assert not res.v_dyn.ok and not res.admitted
 
 

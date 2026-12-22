@@ -281,10 +281,10 @@ def _exploit(rec: RunRecord | None, chain: Chain) -> tuple[bool, str | None]:
     if rec is None:
         return False, "the attack did not run"
     try:
-        why = P.exploit_failure(rec, chain)
+        failure = P.exploit_failure(rec, chain)
     except O.NotMeasured as nm:
-        why = f"not measured: {nm}"
-    return why is None, why
+        return False, f"not measured: {nm}"
+    return failure is None, failure and failure[1]
 
 
 def _runs(**records: RunRecord | None) -> dict:
