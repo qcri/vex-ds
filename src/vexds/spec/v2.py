@@ -160,10 +160,6 @@ class Library(_Strict):
     def dist_name(self) -> str:
         return self.purl.split("/", 1)[1]
 
-    @property
-    def top_import(self) -> str:
-        return self.import_name or self.dist_name.replace("-", "_").lower()
-
     @model_validator(mode="after")
     def _one_fixed_form(self):
         if self.fixed_version and self.fixed_commit:
