@@ -142,6 +142,27 @@ the additions and precisions, each with its reason. The module docstring is the 
 - `end` (`dropped`: {"role fn": n}) at atexit only: absent after os._exit or a kill, which lose nothing else
   (each event is written when it happens).
 
+- (12-22) **The consumer call c_P** (decision page 12-22). Config `consumer_call` [fq, ...] = `Chain.c_p`:
+  `[entry.fq_call]` for a direct seed, whose calls are then recorded once, under `entry` (no second role, so no
+  duplicate events; `Chain.consumer_role` says which role to read); the `reach_via` wrappers (dotted, from M's
+  top package) for a transitive one, recorded under the role `consumer_call` with `args`, `arg_sha`,
+  `args_short`, resolved like the entry point (static in site-packages, else at run time from sys.modules: a
+  wrapper staged beside app.py, as the pyyaml transitive fixture's `config_ingest`). Request window and cap as
+  api_c (`observe.args`). Args_eq_x_a and VCCA's constant (`build.run.parent_sink_calls(v, seed)`, qualname
+  = the seed's `Head.name` for api_c, the wrapper's dotted name for M.f) read c_P; "api_c in/not in Exec" stay
+  on api_c. A c_P not located with no call: Args not measured. A transitive seed without `reach_via` has no
+  c_P: `seed_chain` raises ValueError (the gate already refuses it before).
+- (12-22) **D6/P8** (`capture_args`, set by the driver on the harmless run only): at a recorded c_P call, an
+  argument that is a string naming an existing regular file (D6) or an http(s) URL on 127.0.0.0/8, ::1 or
+  localhost (P8), or such a string-keyed entry of a dict argument (first 50), is copied beside the trace as
+  `_vexds_arg_<sha256><ext>` (at most 1 MiB, else `too_big`), event `arg_file` {role, fn, id, arg, key?,
+  saved_as, size, sha256, ext | too_big | fetch_failed; url, source_url for a URL}. The URL is fetched once per
+  process at c_P's entry (no proxy, 5 s, a redirect followed only to loopback, else `fetch_failed:
+  redirect_off_loopback`); the tracer's own opens and connection are no audit events; a read canary or
+  delete marker is never copied. Only `str` values (a bytes or PathLike path is no plain literal: VCCA refuses
+  it anyway). `observe.args` puts the copies on the call (`files`, `entry_files`); `parent_sink_files` reads
+  them and the VCCA mutator ships `data_<sha256[:12]><ext>`. Admission reads none of it.
+
 **Rejection causes** (Jawed, 2026-12-22): a failed `x_a:Exploit` is named by why
 (`rows.CAUSES_OF`): `x_a:Exploit_no_effect` (no effect event; blames the PoC),
 `x_a:Exploit_poc_acted` (an effect and not Client(PoC); the PoC), `x_a:Exploit_no_sink_before_effect` (an

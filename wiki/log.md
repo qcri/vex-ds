@@ -993,3 +993,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-22] code | x_a:Exploit split by reason | claude (vex-ds-v4-hs)
 - x_a:Exploit is split by reason into Exploit_no_effect / Exploit_poc_acted (PoC) and Exploit_no_sink_before_effect (consumer); not measured keeps x_a:Exploit (Jawed's blame decision).
+
+## [2026-12-22] code | the consumer call c_P and D6/P8 in the tracer | claude (vex-ds-v4-hs)
+- Args and VCCA's constant are read at c_P (api_c, or the reach_via wrapper M.f); the tracer saves c_P's file and loopback-URL arguments on the harmless run and VCCA ships them (decisions/2026-12-21-vdyn-chain-observations, rows 12-22); handoff/2026-12-21-vdyn-chain interface updated.
