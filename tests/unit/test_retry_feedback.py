@@ -41,12 +41,12 @@ CHECKS = ["Exploit", "Blocked_t", "api_c_in_Exec", "api_c_notin_Exec", "H_c_in_E
 
 def _v(*, spec=True, stat=True, stat_required=True, runnable=True, effect=False,
        admitted=False, failed=(), acted=None, output=None,
-       detail="rejected by affected x_a:Exploit (no effect event)"):
+       detail="rejected by affected x_a:Exploit_no_effect (no effect event)"):
     """`failed`: the row's failed predicates [(run, predicate)]; `acted`: the PoC's own
     actions on the attack run (Client(PoC) then fails)."""
     x_a = run_obs("x_a", started=runnable, eff=["fs_region"] if effect else [],
                   client=False if acted is not None else True, poc_actions=acted or [])
-    failed = list(failed) or [("x_a", "Exploit")]
+    failed = list(failed) or [("x_a", "Exploit_no_effect")]
     return SimpleNamespace(
         v_spec=SimpleNamespace(ok=spec), v_stat=SimpleNamespace(ok=stat),
         v_stat_required=stat_required, admitted=admitted,
@@ -77,12 +77,28 @@ def test_the_pyyaml_case_tells_the_next_poc_what_the_app_said():
     (dict(effect=True), "app", "did not cause it"),
     (dict(acted=[{"event": "open", "target": "/x"}]), "poc", fb.POC_CAUSED_EFFECT),
     (dict(failed=[("x_h", "notEff")]), "poc", fb.POC_BENIGN_HAD_EFFECT),
-    (dict(failed=[("x_a", "Recv"), ("x_a", "Exploit")]), "poc", fb.POC_NOT_DELIVERED),
+    (dict(failed=[("x_a", "Recv"), ("x_a", "Exploit_no_effect")]), "poc", fb.POC_NOT_DELIVERED),
     (dict(), "poc", fb.EFFECT_DID_NOT_APPEAR),
 ])
 def test_each_failure_gets_its_sentence(kwargs, target, sentence):
     v = _v(**kwargs)
     assert run.blame(v) == target
+    assert sentence in fb.retry_feedback(v, target, SEED)
+
+
+@pytest.mark.parametrize("cause,kwargs,target,sentence", [
+    ("Exploit_no_effect", dict(), "poc", fb.EFFECT_DID_NOT_APPEAR),
+    ("Exploit_poc_acted", dict(effect=True, acted=[{"event": "open", "target": "/x"}]), "poc",
+     fb.POC_CAUSED_EFFECT),
+    ("Exploit_no_sink_before_effect", dict(effect=True), "app", "did not cause it"),
+])
+def test_each_reason_exploit_fails_blames_its_target(cause, kwargs, target, sentence):
+    """Jawed, 2026-12-22: no effect at all and a PoC that acted itself retry the PoC; an
+    effect with no sink hit before it regenerates the app, as BLAMED_BY_CAUSE says."""
+    from vexds.store import rejection
+    v = _v(failed=[("x_a", cause)], **kwargs)
+    assert run.blame(v) == target
+    assert rejection.BLAMED_BY_CAUSE[f"x_a:{cause}"] == rejection.BLAMED[target]
     assert sentence in fb.retry_feedback(v, target, SEED)
 
 
@@ -99,7 +115,8 @@ def test_the_app_failing_a_harmless_input_shows_its_benign_output():
 # --------------------------------------------------------------------------
 
 
-LEAKY = "x_a:Exploit (no effect) x_h:notEff api_c_in_Exec F_c_before_sink fs_region Blocked_t"
+LEAKY = ("x_a:Exploit (no effect) x_a:Exploit_no_sink_before_effect Exploit_poc_acted "
+         "x_h:notEff api_c_in_Exec F_c_before_sink fs_region Blocked_t")
 
 
 @pytest.mark.parametrize("kwargs,target", [
