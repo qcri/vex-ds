@@ -112,7 +112,7 @@ Each step's time is one of its executions.
 
 | Class | Attack run x_a | Harmless run x_h |
 |---|---|---|
-| affected | Reach(ε_c); Client(PoC) (= Exploit) | Reach(api_c); Ok; ¬Eff |
+| affected | Reach(ε_c); Client(PoC) (= Exploit) | Reach(H_c); Ok; ¬Eff |
 | VCCA | Reach(api_c); ¬Eff | Reach(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
 | VCNP | Halt(F_c); Blocked_t; ¬Eff | Reach(recv); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; H_c ∉ Exec |
 | VCNIEP | Halt(recv); Blocked_t; ¬Eff | Reach(recv); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; c_P ∉ Exec |
@@ -126,6 +126,10 @@ Each step's time is one of its executions.
 **Against the 12-21 form:**
 - **Unchanged in meaning:** affected, VCNP, VCNIEP and CNP. VCNIEP's "api_c ∉ Exec" is now "c_P ∉ Exec", which for a transitive seed means M.f never runs.
 - **Stricter:** VCCA's harmless run must now reach the root cause before the sink (it reached the sink before).
+- **Stricter (Jawed, 12-22):** the affected harmless run must reach the sink, after the root cause: Reach(H_c),
+  not Reach(api_c). The harmless input goes through the same chain as the attack and only the effect is
+  missing. To be checked against the rerun; if good harmless inputs fail it (one that never reaches the sink,
+  such as a local image in fpdf2), Jawed revisits it.
 
 **Rejection causes:** a cause names the run, the predicate and the step that failed, e.g. `x_a:Reach_F_c` or
 `x_a:Halt_H_c`. Blame keeps the 12-22 split:
