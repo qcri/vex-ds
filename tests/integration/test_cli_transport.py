@@ -367,14 +367,14 @@ def test_stdin_feature_off_mutants_are_admitted_by_their_raise(form):
 @pytest.mark.slow
 def test_crashing_cli_mutant_is_non_runnable_and_rejected():
     """A CLI app that dies on startup reaches no site of t and fails with an error outside
-    the sites, so Blocked_t fails -> it must NOT be admitted as not_affected."""
+    the sites, so Blocked_t fails (Blocked_site) -> it must NOT be admitted as not_affected."""
     seed = load_seed(SEED_STDIN)
     marker = WATCH_MARKER
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(_builder(marker))
         res = verify(sb, seed, CRASHING_APP, expect_affected=False,
                      justification=VexJustification.vulnerable_code_not_in_execute_path)
-    assert res.v_dyn.failed_on("x_a", "Blocked_t"), res.v_dyn.detail
+    assert res.v_dyn.failed_on("x_a", "Blocked_site"), res.v_dyn.detail
     assert _x_a(res)["ok"] is False and _x_a(res)["err"][0]["exc"] == "ImportError"
     assert not res.v_dyn.ok, res.v_dyn.detail
 

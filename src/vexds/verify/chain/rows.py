@@ -4,33 +4,34 @@ observations.md, "Table 2: the rows V_dyn checks (12-22: written over the chain)
 predicate of a row is required; one that cannot be evaluated (a collector gave nothing) fails,
 so the sample is rejected, naming it.
 
-    class     x_a                              x_h
-    affected  Reach(eps); Client               Reach(H_c); Ok; notEff
-    VCCA      Reach(api_c); notEff             Reach(H_c); Ok; notEff; Args = Args(P,x_a)
-    VCNP      Halt(F_c); Blocked_t; notEff     Reach(recv); Blocked_t or no site and Ok; notEff;
-                                               H_c not in Exec
-    VCNIEP    Halt(recv); Blocked_t; notEff    ... ; c_P not in Exec
-    CNP       Halt(recv); Blocked_t; notEff    ... ; Lib not in E(P)
+    class     x_a                  x_h
+    affected  Exploit              Reach(H_c); Ok; notEff
+    VCCA      Reach(api_c); notEff Reach(H_c); Ok; notEff; Args = Args(P,x_a)
+    VCNP      Blocked_t; notEff    Reach(recv); notEff; Blocked_t, or (no site, Ok, H_c not in Exec)
+    VCNIEP    Blocked_t; notEff    Reach(recv); notEff; Blocked_t, or (no site, Ok, c_P not in Exec)
+    CNP       Blocked_t; notEff    Reach(recv); notEff; Lib not in E(P); Blocked_t, or (no site, Ok)
 
 Predicate names (ASCII, stable):
 
-    Reach_<s>                    Reach(P,x,s), s a step of the chain (`reach.STEPS`)
-    Halt_<s>                     Halt(P,x,s)
-    Client                       Client(PoC)
-    Ok                           Ok(P,x)
-    notEff                       not Eff(P,x): no effect event at all
-    Blocked_t                    Blocked_t(P,x)
-    Blocked_t_or_noSite_and_Ok   Blocked_t, or Exec ∩ Sites_t = ∅ and Ok
-    H_c_notin_Exec               H_c ∩ Exec = ∅ (the whole run)
-    c_P_notin_Exec               c_P ∉ Exec (the whole run; api_c for a direct seed)
-    Lib_absent                   Lib ∉ E(P)
-    Args_eq_x_a                  Args(P,x_h,c_P) = Args(P,x_a,c_P), c_P the consumer call
+    Exploit              Exploit(P,x) = Reach(P,x,eps) ∧ Client(PoC)
+    Reach_<s>            Reach(P,x,s), s a step of σ_c (`reach.STEPS`)
+    Blocked_t            Blocked_t(P,x) = Halt(P,x,site_t) ∧ Err ⊆ Sites_t, along σ_t
+    Blocked_t_or_noSite  Blocked_t, or Exec ∩ Sites_t = ∅, Ok and (VCNP) H_c ∉ Exec /
+                         (VCNIEP) c_P ∉ Exec, the whole run
+    Ok                   Ok(P,x)
+    notEff               not Eff(P,x): no effect event at all
+    Lib_absent           Lib ∉ E(P)
+    Args_eq_x_a          Args(P,x_h,c_P) = Args(P,x_a,c_P), c_P the consumer call
 
-A failed predicate is a rejection cause `<run>:<name>` (`causes_of`): Reach and Halt name
-the step that failed, `<predicate>_<step>` (`x_a:Reach_F_c`, `x_a:Halt_H_c`), with `_order`
-when the step executed but never in order (`x_a:Reach_eps_order`: an effect, none after the
-sink); a step that cannot be read names the step, its reason `not measured: ...`. Any other
-predicate is its own name.
+A failed predicate is a rejection cause `<run>:<name>` (`causes_of`) that names the step or
+part that failed. Reach: `Reach_<step>` (`x_a:Reach_F_c`), with `_order` when the step
+executed but never in order (`x_a:Reach_eps_order`: an effect, none after the sink).
+Exploit: its Reach failure, or `Client` (named right after `Reach_recv`: an effect beside a
+PoC that acted itself says nothing about P). Blocked_t: `Blocked_<step>[_order]` along σ_t
+(`Blocked_site`: no site after recv), `Blocked_halt_<step>` (the step after the site ran),
+`Blocked_err` (an error raised elsewhere). Its clean branch: `noSite_Ok`, `noSite_H_c`,
+`noSite_c_P` (the part that failed), `noSite` (Sites_t not readable). A step that cannot be
+read names the step, its reason `not measured: ...`. Any other predicate is its own name.
 
 An OBF variant takes its parent class's row (`base_class("OBF:VCNP")` is VCNP).
 """
@@ -62,26 +63,25 @@ CLASS_OF_JUSTIFICATION = {
 OBF_PREFIX = "OBF:"
 
 REACH = "Reach"
-HALT = "Halt"
+EXPLOIT = "Exploit"
 CLIENT = "Client"
+BLOCKED = "Blocked_t"
+#: Blocked_t's causes are named `Blocked_...` (`Blocked_site`, `Blocked_halt_H_c`).
+BLOCKED_CAUSE = "Blocked"
+BLOCKED_OR_CLEAN = "Blocked_t_or_noSite"
+NO_SITE = "noSite"
 OK = "Ok"
 NOT_EFF = "notEff"
-BLOCKED = "Blocked_t"
-BLOCKED_OR_CLEAN = "Blocked_t_or_noSite_and_Ok"
-H_C_NOTIN = "H_c_notin_Exec"
-C_P_NOTIN = "c_P_notin_Exec"
 LIB_ABSENT = "Lib_absent"
 ARGS_EQ = "Args_eq_x_a"
+#: What the clean branch of a feature-off harmless run also needs, by class: the step of
+#: σ_c that must never run there (VCNP: H_c; VCNIEP: c_P; CNP: nothing, Lib is absent).
+CLEAN_NOT_IN = {VCNP: S.H_C, VCNIEP: S.C_P}
 
 
 def reach_(step: str) -> str:
     """The name of Reach(P,x,step) (`Reach_eps`)."""
     return f"{REACH}_{step}"
-
-
-def halt_(step: str) -> str:
-    """The name of Halt(P,x,step) (`Halt_F_c`)."""
-    return f"{HALT}_{step}"
 
 
 @dataclass(frozen=True)
@@ -93,56 +93,61 @@ class Row:
 
 #: Table 2, one row per class (the decision page's 12-22 table).
 TABLE2: dict[str, Row] = {r.cls: r for r in (
-    Row(AFFECTED, (reach_(S.EPS), CLIENT),
+    Row(AFFECTED, (EXPLOIT,),
                   (reach_(S.H_C), OK, NOT_EFF)),
     Row(VCCA,     (reach_(S.API_C), NOT_EFF),
                   (reach_(S.H_C), OK, NOT_EFF, ARGS_EQ)),
-    Row(VCNP,     (halt_(S.F_C), BLOCKED, NOT_EFF),
-                  (reach_(S.RECV), BLOCKED_OR_CLEAN, NOT_EFF, H_C_NOTIN)),
-    Row(VCNIEP,   (halt_(S.RECV), BLOCKED, NOT_EFF),
-                  (reach_(S.RECV), BLOCKED_OR_CLEAN, NOT_EFF, C_P_NOTIN)),
-    Row(CNP,      (halt_(S.RECV), BLOCKED, NOT_EFF),
-                  (reach_(S.RECV), BLOCKED_OR_CLEAN, NOT_EFF, LIB_ABSENT)),
+    Row(VCNP,     (BLOCKED, NOT_EFF),
+                  (reach_(S.RECV), NOT_EFF, BLOCKED_OR_CLEAN)),
+    Row(VCNIEP,   (BLOCKED, NOT_EFF),
+                  (reach_(S.RECV), NOT_EFF, BLOCKED_OR_CLEAN)),
+    Row(CNP,      (BLOCKED, NOT_EFF),
+                  (reach_(S.RECV), NOT_EFF, LIB_ABSENT, BLOCKED_OR_CLEAN)),
 )}
 
 
-def _step_causes(predicate: str, upto: str) -> list[str]:
-    """The failures of Reach/Halt at each step up to `upto`: never executed, out of order
-    (recv is first: never out of order)."""
+def _step_causes(predicate: str, steps: tuple[str, ...]) -> list[str]:
+    """The failures at each of `steps`: never executed, out of order (recv is first: never
+    out of order)."""
     out = []
-    for s in S.STEPS[:S.STEPS.index(upto) + 1]:
-        out.append(f"{predicate}_{s}")
-        if s != S.RECV:
-            out.append(f"{predicate}_{s}_{S.ORDER}")
+    for s in steps:
+        out += [f"{predicate}_{s}"] + ([] if s == S.RECV else [f"{predicate}_{s}_{S.ORDER}"])
     return out
+
+
+#: Blocked_t's causes over every class's σ_t: a step before the site, the site, the step
+#: after the site that ran (c_P or api_c for CNP/VCNIEP, H_c for VCNP), an error elsewhere.
+_BLOCKED_CAUSES = (tuple(_step_causes(BLOCKED_CAUSE, (S.RECV, S.C_P, S.API_C, S.SITE)))
+                   + tuple(f"{BLOCKED_CAUSE}_halt_{s}" for s in (S.C_P, S.API_C, S.H_C))
+                   + (f"{BLOCKED_CAUSE}_err",))
+_CLEAN_CAUSES = (f"{NO_SITE}_{OK}", f"{NO_SITE}_{S.H_C}", f"{NO_SITE}_{S.C_P}", NO_SITE)
 
 
 def causes_of(name: str) -> tuple[str, ...]:
     """The names a failed predicate `name` is recorded under, in the chain's order. Reach_s:
-    each step up to s (`Reach_<t>`, `Reach_<t>_order`). Halt_s: the same as `Halt_<t>`, and
-    the next step that executed (`Halt_c_P` or, for a direct seed, `Halt_api_c` after recv).
+    each step up to s (`Reach_<t>`, `Reach_<t>_order`). Exploit: Reach_eps's, Client right
+    after Reach_recv. Blocked_t: `_BLOCKED_CAUSES`; its clean branch adds `_CLEAN_CAUSES`.
     Any other predicate: its own name."""
     pred, _, step = name.partition("_")
     if pred == REACH and step in S.STEPS:
-        return tuple(_step_causes(REACH, step))
-    if pred == HALT and step in S.STEPS:
-        nxt = S.STEPS[S.STEPS.index(step) + 1:S.STEPS.index(step) + 2]
-        if step == S.RECV:
-            nxt = (S.C_P, S.API_C)
-        return tuple(_step_causes(HALT, step) + [f"{HALT}_{s}" for s in nxt])
+        return tuple(_step_causes(REACH, S.STEPS[:S.STEPS.index(step) + 1]))
+    if name == EXPLOIT:
+        reach = causes_of(reach_(S.EPS))
+        return reach[:1] + (CLIENT,) + reach[1:]
+    if name == BLOCKED:
+        return _BLOCKED_CAUSES
+    if name == BLOCKED_OR_CLEAN:
+        return _BLOCKED_CAUSES + _CLEAN_CAUSES
     return (name,)
 
 
 def affected_causes() -> dict[str, tuple[str, ...]]:
     """The affected row's causes per run, in the order a SYNTH attempt's cause is picked
     (`store.rejection.V_DYN_CHECKS`, which keeps a copy): the row's, each predicate expanded
-    by `causes_of`, except that x_a's Client comes right after the attack's delivery: an
-    effect beside a PoC that acted itself says nothing about P, so the PoC is named first
-    (Jawed, 12-22)."""
+    by `causes_of`."""
     row = TABLE2[AFFECTED]
-    xa = [c for p in row.x_a for c in causes_of(p) if p != CLIENT]
-    xa.insert(1, f"{CLIENT}")
-    return {RUN_ATTACK: tuple(xa), RUN_HARMLESS: tuple(c for p in row.x_h for c in causes_of(p))}
+    return {RUN_ATTACK: tuple(c for p in row.x_a for c in causes_of(p)),
+            RUN_HARMLESS: tuple(c for p in row.x_h for c in causes_of(p))}
 
 
 #: The rejection cause of a sample whose class has no row in Table 2 (IMAE, which
@@ -182,35 +187,55 @@ def _not_eff(r, _o, _c, _k):
     return f"effect event(s): {effects[0].channel} at t={effects[0].t}" if effects else None
 
 
-def _blocked(r, _o, c, _k):
-    ex, errors = O.exec_(r, c, request=True), O.err(r)
-    if P.blocked(ex, errors):
-        return None
-    if not ex.sites:
-        why = P.blind(ex, "site")
-        if why:
-            raise O.NotMeasured("Exec", why)
-        note = f" (site files not read: {'; '.join(ex.sites_unmeasured)})" if ex.sites_unmeasured else ""
-        return "no site of t executed during the request" + note
-    foreign = [e.point for e in errors if e.point not in ex.sites]
-    return f"an error escaped P outside the sites: {foreign[0]}"
+def _blocked(r, _o, c, k):
+    try:
+        got = S.blocked(r, c, k)
+    except S.StepNotMeasured as nm:
+        steps = S.steps_t(c, k)
+        name = (f"{BLOCKED_CAUSE}_{nm.step}" if nm.step in steps or nm.step == "err"
+                else f"{BLOCKED_CAUSE}_halt_{nm.step}")
+        return name, f"not measured: {nm}"
+    return None if got.holds else (got.name(BLOCKED_CAUSE), got.reason)
 
 
 def _blocked_or_clean(r, o, c, k):
-    if O.exec_(r, c, request=True).sites:
-        return _blocked(r, o, c, k)
+    """Blocked_t when a site of t ran (the whole run); else the clean branch: P Ok, and the
+    step `CLEAN_NOT_IN` names never ran (no site, so the chain went past where t cut it)."""
     whole = O.exec_(r, c)
     if whole.sites:
-        return (f"no site of t executed during the request, but {min(whole.sites, key=whole.sites.get)} "
-                "ran before it, so Exec ∩ Sites_t is not empty")
+        return _blocked(r, o, c, k)
     if whole.sites_unmeasured:
-        raise O.NotMeasured("Exec", f"Sites_t not located: {'; '.join(whole.sites_unmeasured)}")
+        return NO_SITE, f"not measured: Sites_t not located: {'; '.join(whole.sites_unmeasured)}"
     failure = O._ok_failure(r)
-    return None if failure is None else f"no site of t executed, and not Ok: {failure}"
+    if failure is not None:
+        return f"{NO_SITE}_{OK}", f"no site of t executed, and not Ok: {failure}"
+    step = CLEAN_NOT_IN.get(k)
+    if step is not None:
+        try:
+            ran = S.executions(r, c, step, k)
+        except S.StepNotMeasured as nm:
+            return f"{NO_SITE}_{step}", f"not measured: {nm}"
+        if ran:
+            return f"{NO_SITE}_{step}", f"no site of t executed, and {step} executed (first at t={ran[0]})"
+    return None
 
 
-def _client(r, _o, _c, _k):
-    return None if O.client(r) else "the PoC did not stay a client (it acted itself)"
+def _exploit(r, _o, c, _k):
+    """Exploit = Reach(eps) ∧ Client: an undelivered attack names recv, then an acting PoC
+    names Client before the chain's later steps."""
+    try:
+        got = S.reach(r, c, S.EPS)
+        failure = None if got.holds else (got.name(REACH), got.reason)
+    except S.StepNotMeasured as nm:
+        failure = (reach_(nm.step), f"not measured: {nm}")
+    if failure is not None and failure[0] == reach_(S.RECV):
+        return failure
+    try:
+        if not O.client(r):
+            return CLIENT, "the PoC did not stay a client (it acted itself)"
+    except O.NotMeasured as nm:
+        return CLIENT, f"not measured: {nm}"
+    return failure
 
 
 def _reach(step: str) -> Pred:
@@ -220,24 +245,6 @@ def _reach(step: str) -> Pred:
         except S.StepNotMeasured as nm:
             return reach_(nm.step), f"not measured: {nm}"
         return None if got.holds else (got.name(REACH), got.reason)
-    return pred
-
-
-def _halt(step: str) -> Pred:
-    def pred(r, _o, c, k):
-        try:
-            got = S.halt(r, c, step, k)
-        except S.StepNotMeasured as nm:
-            return halt_(nm.step), f"not measured: {nm}"
-        return None if got.holds else (got.name(HALT), got.reason)
-    return pred
-
-
-def _not_in(step: str, label: str) -> Pred:
-    """`step` never executes in the whole run (start-up included)."""
-    def pred(r, _o, c, k):
-        ran = S.executions(r, c, step, k)
-        return f"{label} executed (first at t={ran[0]})" if ran else None
     return pred
 
 
@@ -290,9 +297,8 @@ def _args_eq(r, o, c, _k):
 
 
 _FIXED: dict[str, Pred] = {
-    CLIENT: _client, OK: _ok, NOT_EFF: _not_eff, BLOCKED: _blocked,
-    BLOCKED_OR_CLEAN: _blocked_or_clean, H_C_NOTIN: _not_in(S.H_C, "a sink line"),
-    C_P_NOTIN: _not_in(S.C_P, "c_P"), LIB_ABSENT: _lib_absent, ARGS_EQ: _args_eq,
+    EXPLOIT: _exploit, BLOCKED: _blocked, BLOCKED_OR_CLEAN: _blocked_or_clean, OK: _ok,
+    NOT_EFF: _not_eff, LIB_ABSENT: _lib_absent, ARGS_EQ: _args_eq,
 }
 
 
@@ -300,8 +306,6 @@ def _predicate(name: str) -> Pred:
     pred, _, step = name.partition("_")
     if pred == REACH and step in S.STEPS:
         return _reach(step)
-    if pred == HALT and step in S.STEPS:
-        return _halt(step)
     return _FIXED[name]
 
 

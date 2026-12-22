@@ -1,8 +1,9 @@
-"""The chain predicates Reach(P,x,s) and Halt(P,x,s): how far a run got along the seed's
-chain, in order (wiki/decisions/2026-12-21-vdyn-chain-observations.md, "Table 2: the rows
-V_dyn checks (12-22: written over the chain)").
+"""The chain predicates Reach(P,x,s), Halt(P,x,s) and Blocked_t(P,x): how far a run got
+along the seed's chain, in order (wiki/decisions/2026-12-21-vdyn-chain-observations.md,
+"Table 2: the rows V_dyn checks (12-22: written over the chain)").
 
-    σ = ⟨ recv, c_P, api_c, F_c, H_c, eps ⟩
+    σ_c = ⟨ recv, c_P, api_c, F_c, H_c, eps ⟩            the seed's chain
+    σ_t = σ_c up to the step before cut(t), then site     the mutant's chain
 
     recv   x arrived: the driver's `request_t` (http: the PoC started delivering), the `run`
            event (cli: P's code started with the payload); only when Recv(P,x) holds
@@ -13,12 +14,16 @@ V_dyn checks (12-22: written over the chain)").
     H_c    a sink line executed; with the seed's sink `entry`, a root cause entered (not a
            VCNP stub)
     eps    an effect event outside P
+    site   site_t, a point of Sites_t executed (the feature-off raise t put in place of
+           cut(t): c_P for CNP and VCNIEP, F_c for VCNP; VCCA cuts nothing)
 
 Each step's time is one of its executions. Reach(s): every step up to s happens, each at or
 after the previous one's chosen time (strictly after it for eps); steps that are the same
 function may share a time. A greedy pass, each step at its earliest execution not before the
 previous step's, decides it: an earlier choice never removes a later option. Halt(s):
-Reach(s), and the step after s never executes in the whole run (start-up included).
+Reach(s), and the step of σ_c after s never executes in the whole run (start-up included);
+after site that is cut(t) for CNP and VCNIEP (c_P), H_c for VCNP. Blocked_t(P,x) =
+Halt(P,x,site) ∧ Err ⊆ Sites_t: a site run at start-up, before recv, does not count.
 
 "During the request" needs no rule of its own: every step comes after recv. An execution
 past the tracer's cap is unrecorded (its `cap` event stands for the first of them): a step
@@ -38,15 +43,33 @@ from vexds.verify.chain.record import RunRecord
 from vexds.verify.chain.seedchain import Chain
 
 RECV, C_P, API_C, F_C, H_C, EPS = "recv", "c_P", "api_c", "F_c", "H_c", "eps"
-#: σ, every step a transitive seed has; a direct seed's has no c_P (`steps_of`).
+#: σ_c, every step a transitive seed has; a direct seed's has no c_P (`steps_of`).
 STEPS = (RECV, C_P, API_C, F_C, H_C, EPS)
+#: site_t, the mutant's last step (`steps_t`).
+SITE = "site"
 #: The suffix of a step's failure name when the step executed, but never in order.
 ORDER = "order"
+#: cut(t): the step of σ_c each feature-off class disables (VCCA cuts nothing).
+CUT = {"CNP": C_P, "VCNIEP": C_P, "VCNP": F_C}
 
 
 def steps_of(chain: Chain) -> tuple[str, ...]:
-    """σ of the seed: without c_P when c_P is api_c (a direct seed)."""
+    """σ_c of the seed: without c_P when c_P is api_c (a direct seed)."""
     return STEPS if chain.consumer_role != "entry" else tuple(s for s in STEPS if s != C_P)
+
+
+def steps_t(chain: Chain, cls: str) -> tuple[str, ...]:
+    """σ_t: σ_c up to the step before cut(t), then site. CNP and VCNIEP: (recv, site);
+    VCNP: (recv, [c_P,] api_c, site)."""
+    sigma = steps_of(chain)
+    cut = c_p_step(chain) if CUT[cls] == C_P else CUT[cls]
+    return sigma[:sigma.index(cut)] + (SITE,)
+
+
+def after_site(chain: Chain, cls: str) -> str:
+    """The step of σ_c that must never run once site_t ran: cut(t) itself for CNP and
+    VCNIEP (c_P), cut(t)'s successor for VCNP (H_c)."""
+    return c_p_step(chain) if CUT[cls] == C_P else H_C
 
 
 def c_p_step(chain: Chain) -> str:
@@ -64,16 +87,24 @@ class StepNotMeasured(O.NotMeasured):
 
 @dataclass(frozen=True)
 class Outcome:
-    """Reach or Halt: `holds`, else the step that failed, `order` when it executed but never
-    in order (else it never executed; for Halt's next step, it did execute), and why."""
+    """Reach, Halt or Blocked_t: `holds`, else the step that failed, `order` when it executed
+    but never in order (else it never executed), `ran` when it is the step after Halt's
+    that executed, `err` for Blocked_t's error outside the sites, and why."""
     holds: bool
     step: str | None = None
     order: bool = False
     reason: str = ""
+    ran: bool = False
+    err: bool = False
 
     def name(self, predicate: str) -> str:
         """The failure's name: `<predicate>_<step>`, `_order` added for an order failure
-        (`Reach_F_c`, `Reach_eps_order`, `Halt_H_c`)."""
+        (`Reach_F_c`, `Reach_eps_order`, `Blocked_site`), `<predicate>_halt_<step>` for the
+        step after Halt's that ran (`Blocked_halt_H_c`), `<predicate>_err`."""
+        if self.err:
+            return f"{predicate}_err"
+        if self.ran:
+            return f"{predicate}_halt_{self.step}"
         return f"{predicate}_{self.step}" + (f"_{ORDER}" if self.order else "")
 
 
@@ -118,7 +149,10 @@ def _execs(r: RunRecord, chain: Chain, step: str) -> _Execs:
         events = O._chain(r, "Exec")
     except O.NotMeasured as nm:
         raise StepNotMeasured(step, nm.observation, nm.reason) from None
-    if step == H_C and chain.sink_is_entry:
+    if step == SITE:
+        found = [e for e in events if e.get("ev") in ("line", "cap") and e.get("role") == "site"
+                 and "file" in e]
+    elif step == H_C and chain.sink_is_entry:
         stubs = {str(e.get("fn")) for e in events if e.get("ev") == "resolve"
                  and e.get("role") == "sink" and e.get("stub")}
         found = [e for e in events if e.get("ev") in ("call", "cap") and e.get("role") == "root_cause"
@@ -147,14 +181,17 @@ def _unresolved_note(r: RunRecord, chain: Chain, step: str) -> str:
         ex = O.exec_(r, chain)
     except O.NotMeasured:
         return ""
+    if step == SITE:
+        return f" (site files not read: {'; '.join(ex.sites_unmeasured)})" if ex.sites_unmeasured else ""
     return P.unresolved_note(ex, *_roles(chain, step))
 
 
-def reach(r: RunRecord, chain: Chain, step: str) -> Outcome:
-    """Reach(P,x,step) on the run. Raises `StepNotMeasured` (the step whose executions
-    cannot be read, or that was capped, or an effect at an unknown time, before any order
-    could be found)."""
-    sigma = steps_of(chain)
+def reach(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Outcome:
+    """Reach(P,x,step) on the run, along σ_c, or along σ_t for the feature-off class `cls`
+    (where `step` may be `SITE`). Raises `StepNotMeasured` (the step whose executions cannot
+    be read, or that was capped, or an effect at an unknown time, before any order could be
+    found)."""
+    sigma = steps_t(chain, cls) if cls in CUT and step == SITE else steps_of(chain)
     step = c_p_step(chain) if step == C_P else step
     prev: int | None = None
     prev_step = None
@@ -198,17 +235,35 @@ def executions(r: RunRecord, chain: Chain, step: str, cls: str) -> tuple[int, ..
 
 
 def halt(r: RunRecord, chain: Chain, step: str, cls: str) -> Outcome:
-    """Halt(P,x,step): Reach(step), and the step after it never executes in the whole run.
-    Raises `StepNotMeasured`."""
-    sigma = steps_of(chain)
+    """Halt(P,x,step): Reach(step), and the step of σ_c after it never executes in the whole
+    run; after `SITE`, the step `after_site` names. Raises `StepNotMeasured`."""
     step = c_p_step(chain) if step == C_P else step
-    got = reach(r, chain, step)
+    got = reach(r, chain, step, cls)
     if not got.holds:
         return got
-    nxt = sigma[sigma.index(step) + 1]
+    sigma = steps_of(chain)
+    nxt = after_site(chain, cls) if step == SITE else sigma[sigma.index(step) + 1]
     ran = executions(r, chain, nxt, cls)
     if ran:
-        return Outcome(False, nxt, False, f"{nxt} executed (first at t={ran[0]})")
+        return Outcome(False, nxt, reason=f"{nxt} executed (first at t={ran[0]})", ran=True)
+    return Outcome(True)
+
+
+def blocked(r: RunRecord, chain: Chain, cls: str) -> Outcome:
+    """Blocked_t(P,x) = Halt(P,x,site_t) ∧ Err ⊆ Sites_t: the site ran after the input
+    arrived, the chain went no further, and the only errors escaping P were raised at a
+    site (an error raised at a site line means that line ran). Raises `StepNotMeasured`
+    (`step` "err" for Err)."""
+    got = halt(r, chain, SITE, cls)
+    if not got.holds:
+        return got
+    try:
+        sites = O.exec_(r, chain).sites
+        foreign = [e.point for e in O.err(r) if e.point not in sites]
+    except O.NotMeasured as nm:
+        raise StepNotMeasured("err", nm.observation, nm.reason) from None
+    if foreign:
+        return Outcome(False, reason=f"an error escaped P outside the sites: {foreign[0]}", err=True)
     return Outcome(True)
 
 

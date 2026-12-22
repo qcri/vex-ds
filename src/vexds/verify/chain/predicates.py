@@ -1,14 +1,9 @@
-"""The derived predicates over the observations that the chain predicates (`reach`) do not
-cover, the unlocated-point rule, and what the #188 fixed-release audit reads
-(wiki/decisions/2026-12-21-vdyn-chain-observations.md).
+"""The unlocated-point rule the chain predicates (`reach`) read, and what the #188
+fixed-release audit reads (wiki/decisions/2026-12-21-vdyn-chain-observations.md).
 
-    Blocked_t(P,x) <=> Exec ∩ Sites_t != ∅  and  Err ⊆ Sites_t           (the paper's)
-
-Err ⊆ Sites_t is read against the sites that executed: an error raised at a site line means
-that line ran. Blocked_t reads the sites that ran from the request on (`exec_(...,
-request=True)`). Exploit(P,x) = Reach(P,x,eps) ∧ Client(PoC) is `reach.exploit`. A chain
-point the tracer could not locate counts as not executed only where the mutation removes it
-(`removed`); anywhere else "never executes" on it is not measured (`not_located`).
+A chain point the tracer could not locate counts as not executed only where the mutation
+removes it (`removed`); anywhere else "never executes" on it is not measured
+(`not_located`). Blocked_t and Exploit are `reach.blocked` and `reach.exploit`.
 """
 
 from __future__ import annotations
@@ -23,19 +18,6 @@ from vexds.verify.chain.seedchain import Chain
 #: cannot be located), VCNP stubs the root cause (its sink lines are gone).
 CNP = "CNP"
 VCNP = "VCNP"
-
-
-def blocked(ex: O.Exec, errors: list[O.ErrorPoint]) -> bool:
-    """Blocked_t: a site of t executed, and every escaping error was raised at a site."""
-    return bool(ex.sites) and all(e.point in ex.sites for e in errors)
-
-
-def blind(ex: O.Exec, *kinds: str) -> str | None:
-    """Why `ex` cannot tell whether a point of `kinds` ran during the request (its recorded
-    hits ended at the tracer's cap before the request), None when it can."""
-    names = [b for b in ex.blind if b.split(" ", 1)[0] in kinds]
-    return (f"the tracer's cap was reached before the request for {'; '.join(names)}"
-            if names else None)
 
 
 def unresolved_note(ex: O.Exec, *roles: str) -> str:

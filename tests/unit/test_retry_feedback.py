@@ -34,8 +34,7 @@ CONSTRUCTOR_ERROR = (
     "'tag:yaml.org,2002:python/object/apply:builtins.open'\n"
     "----------------------------------------")
 #: The names of the checks: the predicates of Table 2's rows and the effect channels.
-CHECKS = ["Reach_", "Halt_", "Blocked_t", "c_P_notin_Exec", "H_c_notin_Exec", "Lib_absent",
-          "Args_eq_x_a", "notEff",
+CHECKS = ["Exploit", "Reach_", "Blocked_", "noSite", "Lib_absent", "Args_eq_x_a", "notEff",
           "fs_region", "ssrf_canary", "file_read_canary", "x_a", "x_h"]
 
 
@@ -115,8 +114,8 @@ def test_the_app_failing_a_harmless_input_shows_its_benign_output():
 # --------------------------------------------------------------------------
 
 
-LEAKY = ("x_a:Reach_eps (no effect) x_a:Reach_eps_order Halt_F_c Reach_H_c_order "
-         "x_h:notEff c_P_notin_Exec fs_region Blocked_t")
+LEAKY = ("x_a:Exploit x_a:Reach_eps (no effect) x_a:Reach_eps_order Blocked_halt_H_c Reach_H_c_order "
+         "x_h:notEff noSite_c_P fs_region Blocked_t_or_noSite")
 
 
 @pytest.mark.parametrize("kwargs,target", [

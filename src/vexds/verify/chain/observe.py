@@ -194,8 +194,8 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
     root-cause functions entered.
 
     `request=False`: the whole run, P's startup included (the unlocated-point rule reads it).
-    `request=True`: only what ran from the driver's `request_t` on (Blocked_t's sites, and the
-    record stored as `exec_request`); the whole run for cli, where `request_t` is None. The
+    `request=True`: only what ran from the driver's `request_t` on (the record stored as
+    `exec_request`); the whole run for cli, where `request_t` is None. The
     chain predicates order the steps themselves (`reach`). A `cap` event is a hit at its own
     time (the tracer writes it at the first hit past the cap); a point whose cap came before
     `request_t` with no hit after it is `blind`."""

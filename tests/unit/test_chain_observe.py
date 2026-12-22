@@ -199,23 +199,6 @@ def test_env():
 
 # ---- derived predicates ----------------------------------------------------------------
 
-def _x(sites=(), sink_t=None):
-    return O.Exec(entry=None, root_cause={}, sink={} if sink_t is None else {"s:1": sink_t},
-                  sites={s: 1 for s in sites})
-
-
-def _e(point):
-    f, line = point.rsplit(":", 1)
-    return O.ErrorPoint(f, int(line), "NotImplementedError", "", "handler", 1)
-
-
-def test_blocked():
-    assert P.blocked(_x(["/app/app.py:40"]), []) is True
-    assert P.blocked(_x(["/app/app.py:40"]), [_e("/app/app.py:40")]) is True
-    assert P.blocked(_x(["/app/app.py:40"]), [_e("/app/app.py:40"), _e("/app/app.py:41")]) is False
-    assert P.blocked(_x([]), []) is False
-
-
 def _exploit_holds(effects, sink_t, client_ok=True):
     chain = [ev(1, 5, "call", role="entry", fn="jinja2.Template", id=1, args={}),
              ev(2, 10, "call", role="root_cause", fn="Environment.from_string", id=2, args={})]

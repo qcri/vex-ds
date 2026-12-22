@@ -112,10 +112,10 @@ def test_halt_needs_the_next_step_never_to_run_in_the_whole_run():
     vcnp = rec(stub, call(10, "entry", "lib.api", 1), call(20, "root_cause", "rc", 2))
     assert S.halt(vcnp, CHAIN, "F_c", "VCNP").holds
     got = S.halt(rec(*CHAINED), CHAIN, "F_c", "VCNP")
-    assert (got.holds, got.step, got.name("Halt")) == (False, "H_c", "Halt_H_c")
+    assert (got.holds, got.step, got.ran) == (False, "H_c", True)
     # api_c at start-up still counts against Halt(recv)
     got = S.halt(rec(call(1, "entry", "lib.api", 1)), CHAIN, "recv", "VCNIEP")
-    assert got.name("Halt") == "Halt_api_c"
+    assert (got.step, got.ran) == ("api_c", True)
 
 
 def test_halt_on_an_unlocated_point_is_measured_only_where_the_mutation_removes_it():
@@ -133,3 +133,51 @@ def test_exploit_is_reach_eps_and_client():
     acted = replace(r, poc_actions=[{"event": "open", "target": "/w"}])
     assert S.exploit(acted, CHAIN)[1].startswith("Client")
     assert S.exploit(rec(*CHAINED), CHAIN) == (False, "Reach_eps: no effect event")
+
+
+# ---- σ_t and Blocked_t (12-22) -----------------------------------------------------------
+
+def site(t, line=40):
+    return {"ev": "line", "t": t, "role": "site", "fn": "h", "file": "/app/app.py", "line": line}
+
+
+def err(t, line=40):
+    return {"ev": "error", "t": t, "exc": "NotImplementedError", "msg": "", "file": "/app/app.py",
+            "line": line, "via": "handler"}
+
+
+def test_the_mutants_chain_ends_at_the_site_before_the_cut():
+    assert S.steps_t(CHAIN, "CNP") == S.steps_t(CHAIN, "VCNIEP") == ("recv", "site")
+    assert S.steps_t(CHAIN, "VCNP") == ("recv", "api_c", "site")
+    assert S.steps_t(TRANSITIVE, "VCNP") == ("recv", "c_P", "api_c", "site")
+    assert S.after_site(CHAIN, "VCNIEP") == "api_c" and S.after_site(TRANSITIVE, "CNP") == "c_P"
+    assert S.after_site(CHAIN, "VCNP") == "H_c"
+
+
+def test_blocked_t_is_halt_at_the_site_and_no_error_elsewhere():
+    assert S.blocked(rec(site(10), err(11)), CHAIN, "VCNIEP").holds
+    got = S.blocked(rec(site(10), err(11), err(12, line=41)), CHAIN, "VCNIEP")
+    assert (got.holds, got.name("Blocked")) == (False, "Blocked_err")
+    got = S.blocked(rec(site(10), call(12, "entry", "lib.api", 1)), CHAIN, "VCNIEP")
+    assert got.name("Blocked") == "Blocked_halt_api_c"
+
+
+def test_a_site_run_at_start_up_does_not_count():
+    got = S.blocked(rec(site(2), err(3), request_t=5), CHAIN, "VCNIEP")
+    assert got.name("Blocked") == "Blocked_site_order" and "never at or after recv" in got.reason
+
+
+def test_the_404_never_reaches_the_site_and_fails_blocked_t():
+    """The input never reaches the site and P answers without an error (a 404)."""
+    got = S.blocked(rec(), CHAIN, "VCNIEP")
+    assert got.name("Blocked") == "Blocked_site" and "site never executed" in got.reason
+
+
+def test_vcnp_reaches_api_c_then_the_stub_and_no_sink_line():
+    stub = {"ev": "resolve", "t": 1, "role": "sink", "fn": "rc", "found": False, "stub": True}
+    ok = rec(stub, call(10, "entry", "lib.api", 1), call(20, "root_cause", "rc", 2), site(21), err(22))
+    assert S.blocked(ok, CHAIN, "VCNP").holds
+    sinked = rec(stub, call(10, "entry", "lib.api", 1), site(21), line(30))
+    assert S.blocked(sinked, CHAIN, "VCNP").name("Blocked") == "Blocked_halt_H_c"
+    no_api = rec(stub, site(21))
+    assert S.blocked(no_api, CHAIN, "VCNP").name("Blocked") == "Blocked_api_c"
