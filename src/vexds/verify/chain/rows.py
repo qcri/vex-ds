@@ -32,7 +32,7 @@ when the step executed but never in order (`x_a:Reach_eps_order`: an effect, non
 sink); a step that cannot be read names the step, its reason `not measured: ...`. Any other
 predicate is its own name.
 
-An OBF variant takes its parent class's row (`row_of("OBF:VCNP")` is VCNP's).
+An OBF variant takes its parent class's row (`base_class("OBF:VCNP")` is VCNP).
 """
 
 from __future__ import annotations
@@ -156,17 +156,6 @@ class NoRow(ValueError):
     cause = NO_ROW
 
 
-def class_key(status: str, justification: str | None = None) -> str:
-    """The Table 2 class of a sample's label: `affected`, or a not_affected sample's
-    justification's class. An OBF variant carries its parent's label, so its parent's.
-    Raises `NoRow` for any other label."""
-    if status == "affected":
-        return AFFECTED
-    if status == "not_affected" and justification in CLASS_OF_JUSTIFICATION:
-        return CLASS_OF_JUSTIFICATION[justification]
-    raise NoRow(f"no Table 2 row for status {status!r}, justification {justification!r}")
-
-
 def base_class(cls: str) -> str:
     """The Table 2 key of a class name: `affected`, `CNP`, `VCNP`, `VCNIEP`, `VCCA`, a
     justification's full name, or an OBF variant `OBF:<parent class>` (its parent's).
@@ -178,13 +167,8 @@ def base_class(cls: str) -> str:
     return key
 
 
-def row_of(cls: str) -> Row:
-    """The row of a class (`base_class`). Raises `NoRow`."""
-    return TABLE2[base_class(cls)]
-
-
 # ---- the predicates: (record, the other run's record, chain, class) -> reason, None = holds.
-# A predicate whose failure is split by reason (`CAUSES_OF`) returns (name, reason).
+# A predicate whose failure names its step or part (`causes_of`) returns (name, reason).
 
 Pred = Callable[[RunRecord, RunRecord, Chain, str], "str | tuple[str, str] | None"]
 

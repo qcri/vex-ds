@@ -630,17 +630,13 @@ def test_cnp_lib_absent_and_the_clean_branch():
 
 
 def test_obf_variant_uses_its_parents_row():
-    assert R.row_of("OBF:VCNP") is R.TABLE2["VCNP"]
-    assert R.row_of("vulnerable_code_not_present") is R.TABLE2["VCNP"]
-    assert R.class_key("not_affected", "vulnerable_code_not_present") == "VCNP"
-    assert R.class_key("affected") == "affected"
+    assert R.base_class("OBF:VCNP") == R.base_class("vulnerable_code_not_present") == "VCNP"
+    assert R.base_class("affected") == "affected"
     xa, xh = vcnp_pair()
     xa = _sink_line(xa)
     assert R.check("OBF:VCNP", xa, xh, CHAIN).causes == R.check("VCNP", xa, xh, CHAIN).causes
     with pytest.raises(ValueError):
-        R.row_of("inline_mitigations_already_exist")
-    with pytest.raises(ValueError):
-        R.class_key("not_affected", "inline_mitigations_already_exist")
+        R.base_class("inline_mitigations_already_exist")
 
 
 def test_check_takes_x_a_then_x_h():
@@ -745,7 +741,7 @@ def test_a_cap_event_in_the_request_is_an_execution():
 
 def test_a_class_with_no_row_is_no_row():
     with pytest.raises(R.NoRow) as exc:
-        R.class_key("not_affected", "inline_mitigations_already_exist")
+        R.base_class("inline_mitigations_already_exist")
     assert exc.value.cause == R.NO_ROW == "no_row"
     xa, xh = vcca_pair()
     with pytest.raises(R.NoRow):

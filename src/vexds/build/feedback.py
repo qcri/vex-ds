@@ -6,7 +6,7 @@ the app or the PoC with the same prompt. pyyaml (#63) needed 9 attempts: the 8 r
 its traceback, and no attempt saw it.
 
 The feedback is built from verdict FIELDS into fixed sentences, plus what the app
-itself printed. It never copies the verdict's `detail` (it holds probe names) and
+itself printed. It never copies the verdict's `detail` (it holds predicate names) and
 never says how a check works (decision 8 of wiki/decisions/2026-09-30-synth-
 targets.md): no predicate or run name, no workdir. `scrub` is the
 last guard over the app's own text. Decision: wiki/decisions/2026-10-28-synth-
