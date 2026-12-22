@@ -808,6 +808,48 @@ def _poc_actions(trace: Path) -> list[dict] | None:
     return out if started else None
 
 
+def _cli_payload(sandbox: Sandbox, seed: Seed, harmless: bool) -> tuple[bool, CliPlacement]:
+    """A CLI run's input: what the PoC prints as a BUILDER (decision 15), before P exists,
+    placed where the seed's transport says (stdin, argv, a file, an env var). (whether the
+    builder printed it, the placement)."""
+    payload, status = b"", "no-script"
+    if has_poc_script(sandbox):
+        payload, status = _run_poc_payload(sandbox, seed, benign=harmless)
+    return status == "ok", _place_cli_payload(seed, payload, sandbox.workdir)
+
+
+def _wait_or_stop(proc, timeout: float) -> int | None:
+    """P's exit code, or None when it had to be stopped (a server never exits by itself, a
+    CLI app that hangs is stopped): SIGTERM, a grace for the tracer's atexit, SIGKILL."""
+    try:
+        proc.wait(timeout=timeout)
+        return proc.returncode
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        try:
+            proc.wait(timeout=_SIGTERM_TRACE_GRACE_S)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc, signal.SIGKILL)
+        return None
+
+
+def _app_output(proc, drain: "_PipeDrain | None", wd: Path, harmless: bool) -> tuple[str, str]:
+    """P's stdout and stderr once it ended ("" when unreadable); its stdout is also kept
+    beside the run's other captures."""
+    app_stdout = app_stderr = ""
+    try:
+        raw_out, raw_err = (drain.collect(timeout=2) if drain is not None
+                            else proc.communicate(timeout=2))
+        app_stdout, app_stderr = _as_text(raw_out), _as_text(raw_err)
+    except Exception:
+        pass
+    try:
+        (wd / _capture_name(APP_STDOUT, harmless)).write_text(app_stdout)
+    except OSError:
+        pass
+    return app_stdout, app_stderr
+
+
 def run_program(sandbox: Sandbox, seed: Seed, chain: Chain, *, run: str, image: str = "vuln",
                 sites: Iterable[str] = ()) -> tuple[RunRecord, dict]:
     """One run of P on the attack (`x_a`: `poc.py`) or the harmless input (`x_h`:
@@ -842,12 +884,7 @@ def run_program(sandbox: Sandbox, seed: Seed, chain: Chain, *, run: str, image: 
     # itself (before P exists) is seen, and Client(PoC) names it.
     channel.prepare()
     if not is_http:
-        # The payload is what the PoC prints as a BUILDER (decision 15), before P exists.
-        payload, status = b"", "no-script"
-        if has_poc_script(sandbox):
-            payload, status = _run_poc_payload(sandbox, seed, benign=harmless)
-        delivered = status == "ok"
-        placement = _place_cli_payload(seed, payload, wd)
+        delivered, placement = _cli_payload(sandbox, seed, harmless)
         env.update(placement.env)
         if placement.stdin is not None:
             stdin_mode = subprocess.PIPE
@@ -886,29 +923,11 @@ def run_program(sandbox: Sandbox, seed: Seed, chain: Chain, *, run: str, image: 
             _run_poc_client(sandbox, seed, port_up=port_up, benign=harmless)
             after = tcp_passive_opens() if before is not None else None
             delivered = None if before is None or after is None else after - before > 0
-        try:
-            proc.wait(timeout=_HTTP_SETTLE_S if is_http else seed.verification.v_dyn.timeout_seconds)
-            exit_code = proc.returncode
-        except subprocess.TimeoutExpired:
-            # A server never exits by itself, a CLI app that hangs is stopped: no exit code.
-            _kill_group(proc)
-            try:
-                proc.wait(timeout=_SIGTERM_TRACE_GRACE_S)
-            except subprocess.TimeoutExpired:
-                _kill_group(proc, signal.SIGKILL)
+        exit_code = _wait_or_stop(proc, _HTTP_SETTLE_S if is_http else seed.verification.v_dyn.timeout_seconds)
     finally:
         if proc.poll() is None:
             _kill_group(proc, signal.SIGKILL)
-        try:
-            raw_out, raw_err = (drain.collect(timeout=2) if drain is not None
-                                else proc.communicate(timeout=2))
-            app_stdout, app_stderr = _as_text(raw_out), _as_text(raw_err)
-        except Exception:
-            pass
-        try:
-            (wd / _capture_name(APP_STDOUT, harmless)).write_text(app_stdout)
-        except OSError:
-            pass
+        app_stdout, app_stderr = _app_output(proc, drain, wd, harmless)
         # Close the effect window before reading it: no late event lands in between.
         channel.stop()
 
