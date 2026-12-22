@@ -52,7 +52,8 @@ _REACH_API_C = ("Reach_recv", "Reach_c_P", "Reach_c_P_order", "Reach_api_c", "Re
 _AFFECTED = (("x_a", ("Reach_recv", "Client") + _REACH_API_C[1:]
                      + ("Reach_F_c", "Reach_F_c_order", "Reach_H_c", "Reach_H_c_order",
                         "Reach_eps", "Reach_eps_order")),
-             ("x_h", _REACH_API_C + ("Ok", "notEff")))
+             ("x_h", _REACH_API_C + ("Reach_F_c", "Reach_F_c_order", "Reach_H_c", "Reach_H_c_order",
+                                     "Ok", "notEff")))
 V_DYN_CHECKS = (CHAIN_INCOMPLETE,) + tuple(f"{run}:{p}" for run, preds in _AFFECTED for p in preds)
 SYNTH_CHECKS = ("v_spec",) + V_DYN_CHECKS + ("v_stat",)
 #: SYNTH causes outside V's checks: the comment strip (P12), a PoC without --benign
@@ -86,10 +87,13 @@ BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed
                    "x_a:Reach_eps_order": "consumer",
                    **{f"x_a:Reach_{s}{o}": "consumer" for s in ("c_P", "api_c", "F_c", "H_c")
                       for o in ("", "_order")},
-                   # the harmless input: not delivered or an exploit: the PoC's; P not Ok on
-                   # it, or c_P / api_c not run for it: the consumer's
+                   # the harmless input: not delivered, an exploit, or (Jawed, 12-22: it must
+                   # reach the sink like the attack, Reach(H_c)) the root cause or the sink not
+                   # reached in order: the PoC's harmless input; P not Ok on it, or c_P / api_c
+                   # not run for it: the consumer's
                    "x_h:Reach_recv": "poc", "x_h:Ok": "consumer", "x_h:notEff": "poc",
                    **{f"x_h:Reach_{s}{o}": "consumer" for s in ("c_P", "api_c") for o in ("", "_order")},
+                   **{f"x_h:Reach_{s}{o}": "poc" for s in ("F_c", "H_c") for o in ("", "_order")},
                    "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
                    COMMENT_STRIP: "consumer"}
 

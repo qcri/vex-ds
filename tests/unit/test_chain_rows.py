@@ -112,7 +112,9 @@ def effect_at(t: int) -> EffectEvent:
 def affected_pair():
     xa = Trace().call("entry", "yaml.load", {"stream": "'!!python/object...'"})
     xa.call("root_cause", "C.construct").line("sink", SINK)
+    # the harmless input goes through the same chain, the sink included; only no effect
     xh = Trace().call("entry", "yaml.load", {"stream": "'a: 1'"}).call("root_cause", "C.construct")
+    xh.line("sink", SINK)
     return (run("x_a", xa, effects=[effect_at(xa.t + 5)], statuses=(500,)),
             run("x_h", xh))
 
@@ -158,7 +160,7 @@ def test_every_row_holds_on_its_pair(cls):
 def test_table2_is_the_decision_pages_12_22_table():
     rows = {c: (r.x_a, r.x_h) for c, r in R.TABLE2.items()}
     assert rows == {
-        "affected": (("Reach_eps", "Client"), ("Reach_api_c", "Ok", "notEff")),
+        "affected": (("Reach_eps", "Client"), ("Reach_H_c", "Ok", "notEff")),
         "VCCA": (("Reach_api_c", "notEff"), ("Reach_H_c", "Ok", "notEff", "Args_eq_x_a")),
         "VCNP": (("Halt_F_c", "Blocked_t", "notEff"),
                  ("Reach_recv", "Blocked_t_or_noSite_and_Ok", "notEff", "H_c_notin_Exec")),
@@ -265,6 +267,9 @@ CASES = [
     ("affected", "x_a", _poc_acted, ["x_a:Client"]),
     ("affected", "x_h", _undelivered, ["x_h:Reach_recv", "x_h:Ok"]),
     ("affected", "x_h", lambda r: _without(r, "entry"), ["x_h:Reach_api_c"]),
+    ("affected", "x_h", _without_rc, ["x_h:Reach_F_c"]),
+    ("affected", "x_h", lambda r: _without(r, "sink"), ["x_h:Reach_H_c"]),
+    ("affected", "x_h", _sink_before_rc, ["x_h:Reach_H_c_order"]),
     ("affected", "x_h", _server_error, ["x_h:Ok"]),
     ("affected", "x_h", _effect, ["x_h:notEff"]),
     ("CNP", "x_a", _undelivered, ["x_a:Halt_recv"]),
@@ -396,15 +401,14 @@ def test_steps_of_one_activation_share_its_time():
 TRANSITIVE = replace(CHAIN, consumer_call=("cfg.parse",))
 
 
-def _transitive(trace: Trace, attack: bool = True) -> Trace:
+def _transitive(trace: Trace) -> Trace:
     trace.call("consumer_call", "cfg.parse", {"text": "'a: 1'"}).call("entry", "yaml.load")
-    trace.call("root_cause", "C.construct")
-    return trace.line("sink", SINK) if attack else trace
+    return trace.call("root_cause", "C.construct").line("sink", SINK)
 
 
 def test_a_transitive_chain_has_c_p_before_api_c():
     xa = _transitive(Trace())
-    xh = _transitive(Trace(), attack=False)
+    xh = _transitive(Trace())
     assert R.check("affected", run("x_a", xa, effects=[effect_at(xa.t + 1)]), run("x_h", xh), TRANSITIVE).holds
     v = R.check("affected", _without(run("x_a", xa, effects=[effect_at(xa.t + 1)]), "consumer_call"),
                 run("x_h", xh), TRANSITIVE)
@@ -435,6 +439,7 @@ def test_a_cli_run_is_received_when_p_starts():
     started = Trace()._add("run", app="app.py", transport="stdin")
     started.call("entry", "yaml.load").call("root_cause", "C.construct").line("sink", SINK)
     ok_h = Trace()._add("run", app="app.py", transport="stdin").call("entry", "yaml.load")
+    ok_h.call("root_cause", "C.construct").line("sink", SINK)
     assert R.check("affected", run("x_a", started, effects=[effect_at(started.t + 1)], **cli),
                    run("x_h", ok_h, **cli), CHAIN).holds
     no_run = Trace().call("entry", "yaml.load")

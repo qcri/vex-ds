@@ -5,7 +5,7 @@ predicate of a row is required; one that cannot be evaluated (a collector gave n
 so the sample is rejected, naming it.
 
     class     x_a                              x_h
-    affected  Reach(eps); Client               Reach(api_c); Ok; notEff
+    affected  Reach(eps); Client               Reach(H_c); Ok; notEff
     VCCA      Reach(api_c); notEff             Reach(H_c); Ok; notEff; Args = Args(P,x_a)
     VCNP      Halt(F_c); Blocked_t; notEff     Reach(recv); Blocked_t or no site and Ok; notEff;
                                                H_c not in Exec
@@ -94,7 +94,7 @@ class Row:
 #: Table 2, one row per class (the decision page's 12-22 table).
 TABLE2: dict[str, Row] = {r.cls: r for r in (
     Row(AFFECTED, (reach_(S.EPS), CLIENT),
-                  (reach_(S.API_C), OK, NOT_EFF)),
+                  (reach_(S.H_C), OK, NOT_EFF)),
     Row(VCCA,     (reach_(S.API_C), NOT_EFF),
                   (reach_(S.H_C), OK, NOT_EFF, ARGS_EQ)),
     Row(VCNP,     (halt_(S.F_C), BLOCKED, NOT_EFF),
