@@ -81,7 +81,59 @@ Derived predicates, no function of their own:
 Dropped with no replacement: `app_audit` (diagnostic; the raw events stay in the trace file), the nonce check,
 `effect_after_sink` and `poc_client` as separate readings (inside Exploit).
 
-## Table 2: the rows V_dyn checks
+## Table 2: the rows V_dyn checks (12-22: written over the chain)
+
+Decided by Jawed on 2026-12-22. This replaces the 12-21 form of this table, kept below for the record. The
+chain predicates say how far a run got along the seed's chain, in order. Recv, "api_c ∈ / ∉ Exec", the
+root-cause check, "H_c ∩ Exec" and Exploit's ordering all become cases of them.
+
+**The chain of steps** σ = ⟨ recv, c_P, api_c, F_c, H_c, ε_c ⟩:
+- `recv`: x arrived. http: the PoC's first accepted request. CLI: P started with the payload.
+- `c_P`: P's call. It is the same step as api_c for a direct seed.
+- `api_c`: the entry point entered.
+- `F_c`: a root-cause function entered.
+- `H_c`: a sink line executed.
+- `ε_c`: an effect event outside P.
+
+Each step's time is one of its executions.
+
+| Predicate | Definition |
+|---|---|
+| **Reach(P,x,s)** | every step of σ up to s happens, each at or after the previous one (strictly after it for ε_c); each step's time can be any of its executions |
+| **Halt(P,x,s)** | Reach(P,x,s), and the step after s never executes in the run (start-up included) |
+| Exploit(P,x) | Reach(P,x,ε_c) ∧ Client(PoC) |
+| Blocked_t(P,x) | Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t (unchanged: why the chain stopped) |
+
+**What follows from the ordering:**
+- "During the request" needs no rule of its own: every step comes after recv.
+- "The root cause before the sink" is the order F_c ≤ H_c.
+- Steps that are the same function (c_P = api_c; an entry point that is also the root cause or the sink;
+  `harmful_calls: entry`) may share a time.
+
+| Class | Attack run x_a | Harmless run x_h |
+|---|---|---|
+| affected | Reach(ε_c); Client(PoC) (= Exploit) | Reach(api_c); Ok; ¬Eff |
+| VCCA | Reach(api_c); ¬Eff | Reach(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
+| VCNP | Halt(F_c); Blocked_t; ¬Eff | Reach(recv); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; H_c ∉ Exec |
+| VCNIEP | Halt(recv); Blocked_t; ¬Eff | Reach(recv); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; c_P ∉ Exec |
+| CNP | Halt(recv); Blocked_t; ¬Eff | Reach(recv); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; Lib ∉ E(P) |
+| OBF variant | its parent class's row | its parent class's row |
+
+**Where the chain stops:**
+- CNP and VCNIEP stop right after the input arrives: the guarded call c_P never runs.
+- VCNP stops at the root cause: the stub runs and raises, and no sink line ever runs.
+
+**Against the 12-21 form:**
+- **Unchanged in meaning:** affected, VCNP, VCNIEP and CNP. VCNIEP's "api_c ∉ Exec" is now "c_P ∉ Exec", which for a transitive seed means M.f never runs.
+- **Stricter:** VCCA's harmless run must now reach the root cause before the sink (it reached the sink before).
+
+**Rejection causes:** a cause names the run, the predicate and the step that failed, e.g. `x_a:Reach_F_c` or
+`x_a:Halt_H_c`. Blame keeps the 12-22 split:
+- a missing effect blames the PoC;
+- an effect that comes before the sink blames the app;
+- `Client` blames the PoC.
+
+The 12-21 form, kept for the record:
 
 Bold = new compared with the paper (head e148422). "before" is time order, not call nesting (mlflow's root cause
 runs in an earlier request than its sink).
