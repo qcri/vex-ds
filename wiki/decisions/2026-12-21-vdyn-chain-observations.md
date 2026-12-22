@@ -102,7 +102,8 @@ Each step's time is one of its executions.
 | **Reach(P,x,s)** | every step of σ up to s happens, each at or after the previous one (strictly after it for ε_c); each step's time can be any of its executions |
 | **Halt(P,x,s)** | Reach(P,x,s), and the step after s never executes in the run (start-up included) |
 | Exploit(P,x) | Reach(P,x,ε_c) ∧ Client(PoC) |
-| Blocked_t(P,x) | Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t (unchanged: why the chain stopped) |
+| Blocked_t(P,x) | Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t (the paper's, unchanged: a site of t ran and no other error escaped) |
+| **Stopped_t(P,x,s)** | Halt(P,x,s) ∧ Blocked_t(P,x): the chain stopped at s, because of the mutation's site, with no other error (Jawed, 12-22) |
 
 **What follows from the ordering:**
 - "During the request" needs no rule of its own: every step comes after recv.
@@ -114,9 +115,9 @@ Each step's time is one of its executions.
 |---|---|---|
 | affected | Reach(ε_c); Client(PoC) (= Exploit) | Reach(H_c); Ok; ¬Eff |
 | VCCA | Reach(api_c); ¬Eff | Reach(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
-| VCNP | Halt(F_c); Blocked_t; ¬Eff | Reach(recv); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; H_c ∉ Exec |
-| VCNIEP | Halt(recv); Blocked_t; ¬Eff | Reach(recv); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; c_P ∉ Exec |
-| CNP | Halt(recv); Blocked_t; ¬Eff | Reach(recv); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; Lib ∉ E(P) |
+| VCNP | Stopped_t(F_c); ¬Eff | Reach(recv); Stopped_t(F_c), or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; H_c ∉ Exec |
+| VCNIEP | Stopped_t(recv); ¬Eff | Reach(recv); Stopped_t(recv), or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; c_P ∉ Exec |
+| CNP | Stopped_t(recv); ¬Eff | Reach(recv); Stopped_t(recv), or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; Lib ∉ E(P) |
 | OBF variant | its parent class's row | its parent class's row |
 
 **Where the chain stops:**
