@@ -27,13 +27,14 @@ observations"); Args at every chain level is recorded for every run (the evidenc
   2. Attack x_a on both images. First the affected image, the reference (Mohannad, #186):
      the audit runs later than admission, as a separate command, so a watcher set up
      wrongly or an image rebuilt since would make every fixed image read as blocked:
-       no verdict, effect_not_reproduced  Exploit does not hold on the affected image (no
-                                          effect, the effect not after a sink of the
-                                          request, or the PoC acted itself)
+       no verdict, effect_not_reproduced  Exploit = Reach(eps) ∧ Client does not hold on
+                                          the affected image (the chain stops before the
+                                          effect, no effect after the sink, or the PoC
+                                          acted itself)
      Then the fixed image:
        effect_persists        Eff: the effect appears
-       blocked                not Eff, Recv, and api_c ∈ Exec (api_c ran while P handled
-                              the attack); an error the attack causes does not prevent it
+       blocked                not Eff, Recv, and Reach(api_c) (api_c ran after the attack
+                              arrived); an error the attack causes does not prevent it
                               (a fix often rejects the input so)
        no verdict, no_reading             Eff not measured (the effect channel gave no
                                           reading, or the attack did not run)
@@ -83,6 +84,7 @@ from vexds.spec.models import Seed, load_seed, load_stored_seed
 from vexds.store import progstore
 from vexds.verify.chain import observe as O
 from vexds.verify.chain import predicates as P
+from vexds.verify.chain import reach as S
 from vexds.verify.chain.record import RUN_HARMLESS, RunRecord
 from vexds.verify.chain.seedchain import Chain, seed_chain
 from vexds.verify.dyn import OldVerdict, is_old_v_dyn
@@ -267,7 +269,7 @@ def _harmless_view(rec: RunRecord | None) -> dict:
 
 
 def _attack_view(rec: RunRecord | None, chain: Chain) -> dict:
-    """What an attack run showed: Eff, Recv and api_c ∈ Exec (each None when not measured,
+    """What an attack run showed: Eff, Recv and Reach(api_c) (each None when not measured,
     `not_measured` names why), and on the affected image whether Exploit holds."""
     if rec is None:
         return {"ran": False}
@@ -277,14 +279,14 @@ def _attack_view(rec: RunRecord | None, chain: Chain) -> dict:
 
 
 def _exploit(rec: RunRecord | None, chain: Chain) -> tuple[bool, str | None]:
-    """Exploit on the affected image's attack (the reference): (holds, why not)."""
+    """Exploit = Reach(P,x,eps) ∧ Client on the affected image's attack (the reference):
+    (holds, why not)."""
     if rec is None:
         return False, "the attack did not run"
     try:
-        failure = P.exploit_failure(rec, chain)
+        return S.exploit(rec, chain)
     except O.NotMeasured as nm:
         return False, f"not measured: {nm}"
-    return failure is None, failure and failure[1]
 
 
 def _runs(**records: RunRecord | None) -> dict:

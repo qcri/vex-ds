@@ -89,6 +89,10 @@ PATTERNS = [
     ("other", "other", "other"),
 ]
 PATTERN_TEXT = {k: t for k, t, _ in PATTERNS}
+#: The attack's chain stopped inside P (c_P, api_c, the root cause or a sink line not reached
+#: in order), or the effect came with no sink hit before it: `not_reached`.
+_NOT_REACHED = frozenset({f"x_a:Reach_{s}{o}" for s in ("c_P", "api_c", "F_c", "H_c")
+                          for o in ("", "_order")} | {"x_a:Reach_eps_order"})
 
 # Refusal reasons (`skipped` of a mutant with applied: false), first match wins.
 REFUSALS = [
@@ -169,6 +173,7 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
              (["v_stat" if v_stat_mode == "hard" else "v_stat?"] if stat else []) + \
              [c + ("?" if why.startswith("not measured") else "") for c, why in failed]
     causes = {c for c, _ in failed}
+    measured = {c for c, why in failed if not why.startswith("not measured")}
     attack = _run(dyn, "x_a")
     acted = attack.get("client") is False and any("event" in a for a in attack.get("poc_actions") or ())
     if dyn.get("refused"):
@@ -179,15 +184,15 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
         pattern = "benign_crash"
     elif acted:
         pattern = "poc_attacks"
-    elif "x_a:Recv" in causes:
+    elif "x_a:Reach_recv" in causes:
         pattern = "poc_not_delivered"
     elif "x_h:notEff" in causes:
         pattern = "benign_effect"
     elif attack.get("client") is False:
         pattern = "poc_client_other"
-    elif causes & {"x_a:api_c_in_Exec", "x_a:F_c_before_sink", "x_a:Exploit_no_sink_before_effect"}:
+    elif causes & _NOT_REACHED:
         pattern = "not_reached"
-    elif "x_a:Exploit_no_effect" in causes:
+    elif "x_a:Reach_eps" in measured:
         pattern = "no_effect"
     elif stat:
         # V_dyn saw the attack work, only V_stat failed (e.g. snorkel-T: neither engine follows

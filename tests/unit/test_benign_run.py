@@ -100,7 +100,8 @@ def test_no_harmless_run_is_not_measured_and_the_row_rejects(tmp_path, script, w
                        [{"ev": "start", "t": 0, "seq": 0, "lib_found": True}], [], [])
     v = rows.check("VCCA", attack, rec, seed_chain(HTTP_SEED))
     x_h = [(n, w) for r, n, w in v.failed if r == RUN_HARMLESS]
-    assert {n for n, _ in x_h} == set(rows.TABLE2["VCCA"].x_h)
+    cells = rows.TABLE2["VCCA"].x_h            # Reach_H_c is named by its first step, recv
+    assert [n for n, _ in x_h] == ["Reach_recv", *cells[1:]]
     assert all(why in w for _, w in x_h)
 
 
@@ -125,7 +126,7 @@ def test_benign_support_is_read_from_the_code(tmp_path, script, knows):
 def _verdict(*, effect=False, harmless_eff=(), failed=(), runnable=True):
     return SimpleNamespace(
         v_spec=SimpleNamespace(ok=True), v_stat=SimpleNamespace(ok=True), v_stat_required=True,
-        v_dyn=fake_v_dyn(ok=False, failed=list(failed) or [("x_a", "Exploit_no_effect")],
+        v_dyn=fake_v_dyn(ok=False, failed=list(failed) or [("x_a", "Reach_eps")],
                          x_a=run_obs("x_a", started=runnable, eff=["fs_region"] if effect else []),
                          x_h=run_obs("x_h", eff=harmless_eff)))
 

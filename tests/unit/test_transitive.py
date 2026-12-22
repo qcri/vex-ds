@@ -227,7 +227,7 @@ def _bd(vspec_ok, vstat_ok, side_effect, lib_reach, v_stat_required=True):
         v_spec=VSpecResult(ok=vspec_ok, location_calls_found=1, detail=""),
         v_stat=VStatResult(ok=vstat_ok, rule="codeql", issues_for_rule=0, raw={}, detail=""),
         v_dyn=fake_v_dyn(ok=side_effect and lib_reach,
-                         failed=() if side_effect and lib_reach else [("x_a", "Exploit_no_effect")]),
+                         failed=() if side_effect and lib_reach else [("x_a", "Reach_eps")]),
         v_stat_required=v_stat_required,
     )
 

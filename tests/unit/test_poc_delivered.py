@@ -93,9 +93,9 @@ def test_the_counter_moves_when_a_listener_accepts_a_connection():
 def test_runnable_is_the_apps_liveness_not_delivery():
     """`VDynResult.runnable` has always meant "the app ran" (blame keeps a running app when
     only the PoC failed to deliver, PR #33 review): P started on the attack run."""
-    started = fake_v_dyn(ok=False, failed=[("x_a", "Recv")], x_a=run_obs("x_a", delivered=False))
+    started = fake_v_dyn(ok=False, failed=[("x_a", "Reach_recv")], x_a=run_obs("x_a", delivered=False))
     assert started.runnable is True
-    dead = fake_v_dyn(ok=False, failed=[("x_a", "Recv")], x_a=run_obs("x_a", started=False))
+    dead = fake_v_dyn(ok=False, failed=[("x_a", "Reach_recv")], x_a=run_obs("x_a", started=False))
     assert dead.runnable is False
 
 

@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vexds.verify.chain import predicates as P
+from vexds.verify.chain import reach as S
 from vexds.verify.chain import rows as R
 from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord, load_chain_events
 from vexds.verify.chain.seedchain import Chain, ChainFunction, tracer_config
@@ -65,7 +65,7 @@ def test_a_sink_outside_the_root_cause_is_traced_and_the_affected_row_holds(tmp_
     effect = EffectEvent("fs_region", max(e["t"] for e in events) + 1, {"file": "pwned"})
     xa = RunRecord("x_a", "vuln", DriverRecord("http", True, True, (200,), request_t=request_t),
                    events, [effect], [])
-    assert P.exploit_failure(xa, CHAIN) is None
+    assert S.exploit(xa, CHAIN) == (True, None)
     xh = RunRecord("x_h", "vuln", DriverRecord("http", True, True, (200,), request_t=request_t),
                    events, [], [])
     v = R.check("affected", xa, xh, CHAIN)

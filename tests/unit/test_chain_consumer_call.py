@@ -60,7 +60,7 @@ def _trace(py: str, tmp_path: Path, chain: Chain, app: str, *argv: str, capture:
 
 
 def _run(name: str, events: list[dict]) -> RunRecord:
-    return RunRecord(name, "vuln", DriverRecord("cli", True, True, (), exit_code=0), events, [], [])
+    return RunRecord(name, "vuln", DriverRecord("http", True, True, (200,), request_t=0), events, [], [])
 
 
 def _calls(events, role):
@@ -106,8 +106,8 @@ def test_args_eq_compares_the_wrappers_arguments_not_api_cs(py, tmp_path):
     assert why and "c_P's (chainwrap.read_config" in why and "arguments differ" in why
     # The same runs read at api_c, as a direct seed would: the temp paths differ.
     assert "differ" in args_eq(xh, xa, DIRECT, R.VCCA)
-    # api_c in Exec stays on api_c
-    assert R.PREDICATES[R.API_C_IN](xa, xh, TRANSITIVE, R.VCCA) is None
+    # Reach(api_c) reads api_c, after c_P
+    assert R.PREDICATES["Reach_api_c"](xa, xh, TRANSITIVE, R.VCCA) is None
 
 
 def test_an_unlocated_c_p_with_no_call_is_not_measured(py, tmp_path):

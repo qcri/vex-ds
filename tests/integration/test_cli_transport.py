@@ -395,7 +395,7 @@ def test_a_builder_that_writes_the_effect_itself_is_not_admitted():
         (sb.workdir / "poc.py").write_text(cheat)
         res = verify(sb, seed, STDIN_APP, expect_affected=True)
     assert res.v_dyn.side_effect_observed, "the cheat should have produced the file"
-    assert _x_a(res)["client"] is False and res.v_dyn.failed_on("x_a", "Exploit_poc_acted"), res.v_dyn.detail
+    assert _x_a(res)["client"] is False and res.v_dyn.failed_on("x_a", "Client"), res.v_dyn.detail
     assert not res.v_dyn.ok and not res.admitted
 
 
@@ -563,7 +563,7 @@ def test_a_client_that_never_reached_the_app_does_not_confirm_a_not_affected_mut
             (sb.workdir / "poc.py").write_text(BROKEN_CLIENTS[case])
         res = verify(sb, seed, source, expect_affected=False,
                      justification=spec.target_justification)
-    assert _x_a(res)["driver"]["delivered"] is False and res.v_dyn.failed_on("x_a", "Recv")
+    assert _x_a(res)["driver"]["delivered"] is False and res.v_dyn.failed_on("x_a", "Reach_recv")
     assert not res.v_dyn.side_effect_observed
     assert not res.v_dyn.ok, "a mutant nobody attacked must not be confirmed"
 
@@ -587,7 +587,7 @@ def test_a_builder_that_printed_no_payload_does_not_confirm_a_not_affected_mutan
             (sb.workdir / "poc.py").write_text(BROKEN_BUILDERS[case])
         res = verify(sb, seed, mut.new_source, expect_affected=False,
                      justification=spec.target_justification)
-    assert _x_a(res)["driver"]["delivered"] is False and res.v_dyn.failed_on("x_a", "Recv")
+    assert _x_a(res)["driver"]["delivered"] is False and res.v_dyn.failed_on("x_a", "Reach_recv")
     assert not res.v_dyn.ok
 
 

@@ -33,7 +33,7 @@ def _verdict(admitted: bool) -> VerdictBreakdown:
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=fake_v_dyn(ok=admitted, failed=() if admitted else [("x_a", "Exploit_no_effect")], detail="dyn"))
+        v_dyn=fake_v_dyn(ok=admitted, failed=() if admitted else [("x_a", "Reach_eps")], detail="dyn"))
 
 
 def _attempt(d: Path, verdict: dict | None, error: str | None = None) -> None:
@@ -108,9 +108,9 @@ def _summary(*, spec=True, stat=True, dyn=False, causes=(), refused=None):
 
 @pytest.mark.parametrize("verdict, error, cause", [
     (_summary(spec=False, stat=False), None, "v_spec"),
-    (_summary(causes=["x_a:Exploit_no_effect"]), None, "x_a:Exploit_no_effect"),
+    (_summary(causes=["x_a:Reach_eps"]), None, "x_a:Reach_eps"),
     # the first in the row's order, x_a before x_h
-    (_summary(causes=["x_h:Ok", "x_a:F_c_before_sink"]), None, "x_a:F_c_before_sink"),
+    (_summary(causes=["x_h:Ok", "x_a:Reach_F_c"]), None, "x_a:Reach_F_c"),
     (_summary(causes=["x_h:notEff", "x_h:Ok"]), None, "x_h:Ok"),
     # refused before any run: V_spec did not run either, the refusal is the cause
     (_summary(spec=False, stat=False, causes=["chain_incomplete"], refused="chain_incomplete"), None,
@@ -134,14 +134,14 @@ def test_a_verdict_stored_before_the_chain_trace_is_not_read():
 
 
 def test_the_synth_checks_are_the_affected_row_of_table_2():
-    """V_spec, then V_dyn's refusal and the affected row's predicates in its order (x_a,
-    then x_h), then V_stat. The store keeps its own copy (it cannot import vexds.verify):
-    it must equal Table 2."""
+    """V_spec, then V_dyn's refusal and the affected row's causes (x_a, then x_h; Reach by
+    the step that failed, 12-22), then V_stat. The store keeps its own copy (it cannot
+    import vexds.verify): it must equal Table 2's, in `rows.affected_causes`' order."""
     from vexds.verify.chain import rows
-    row = rows.TABLE2[rows.AFFECTED]
+    order = rows.affected_causes()
     assert rejection.V_DYN_CHECKS == ((rejection.CHAIN_INCOMPLETE,)
-                                      + tuple(f"x_a:{c}" for p in row.x_a for c in rows.causes_of(p))
-                                      + tuple(f"x_h:{c}" for p in row.x_h for c in rows.causes_of(p)))
+                                      + tuple(f"x_a:{c}" for c in order["x_a"])
+                                      + tuple(f"x_h:{c}" for c in order["x_h"]))
     assert rejection.SYNTH_CHECKS == ("v_spec",) + rejection.V_DYN_CHECKS + ("v_stat",)
     assert (rejection.CHAIN_INCOMPLETE, rejection.NO_ROW) == ("chain_incomplete", rows.NO_ROW)
     assert all(c in rejection.BLAMED_BY_CAUSE for c in rejection.SYNTH_CHECKS)
@@ -150,13 +150,16 @@ def test_the_synth_checks_are_the_affected_row_of_table_2():
 
 
 @pytest.mark.parametrize("failed, x_a", [
-    ([("x_a", "Recv"), ("x_a", "Exploit_no_effect")], {}),
-    ([("x_a", "Exploit_no_effect")], {}),                         # no effect at all
-    ([("x_a", "Exploit_poc_acted")], {"eff": ["fs_region"], "client": False,
-                                      "poc_actions": [{"event": "open", "target": "/w/x"}]}),
-    ([("x_a", "Exploit_no_sink_before_effect")], {"eff": ["fs_region"]}),   # P made it itself
-    ([("x_a", "api_c_in_Exec")], {"eff": ["fs_region"]}),   # Exploit held: the effect came
-    ([("x_a", "F_c_before_sink")], {"eff": ["fs_region"]}),
+    ([("x_a", "Reach_recv")], {}),
+    ([("x_a", "Reach_eps")], {}),                         # no effect at all
+    ([("x_a", "Reach_eps_order"), ("x_a", "Client")],     # the PoC acted: named first
+     {"eff": ["fs_region"], "client": False, "poc_actions": [{"event": "open", "target": "/w/x"}]}),
+    ([("x_a", "Reach_eps_order")], {"eff": ["fs_region"]}),   # P made it itself
+    # the chain stopped inside P, with an effect: the consumer's
+    ([("x_a", "Reach_c_P")], {"eff": ["fs_region"]}),
+    ([("x_a", "Reach_api_c_order")], {"eff": ["fs_region"]}),
+    ([("x_a", "Reach_F_c")], {"eff": ["fs_region"]}),
+    ([("x_a", "Reach_H_c")], {"eff": ["fs_region"]}),
     ([("x_h", "Ok")], {}),
     ([("x_h", "notEff")], {}),
 ])
@@ -166,7 +169,7 @@ def test_the_blame_of_a_cause_is_synths(failed, x_a):
     v = NS(v_spec=NS(ok=True), v_stat=NS(ok=True), v_stat_required=True,
            v_dyn=fake_v_dyn(ok=False, failed=failed, x_a=run_obs("x_a", **x_a)))
     cause = rejection.synth_cause(_summary(causes=v.v_dyn.causes))
-    assert cause == v.v_dyn.cause
+    assert cause == min(v.v_dyn.causes, key=rejection.V_DYN_CHECKS.index)
     assert rejection.BLAMED_BY_CAUSE[cause] == rejection.blamed(run.blame(v))
 
 
@@ -236,7 +239,7 @@ def test_synth_archives_a_rejected_pair_with_its_blame_and_drops_an_infra_error(
     assert [a["error"] is None for a in out["attempts"]] == [True, False]
     assert sorted(p.name for p in (tmp_path / "D_rej").iterdir()) == ["synth.attempt-0"]
     assert json.loads((tmp_path / "D_rej" / "synth.attempt-0" / "rejection.json").read_text()) == \
-        {"rej_kind": "synth_rejected", "rej_cause": "x_a:Exploit_no_effect", "rej_blamed": "poc", "rej_reused": False}
+        {"rej_kind": "synth_rejected", "rej_cause": "x_a:Reach_eps", "rej_blamed": "poc", "rej_reused": False}
 
 
 def test_rejected_attempts_get_a_program_and_a_verdict_row_once(tmp_path):
@@ -265,7 +268,7 @@ def test_rejected_attempts_get_a_program_and_a_verdict_row_once(tmp_path):
     assert dbmod.stats(rec.conn)["programs_by_store"] == {"D_rej": 2}
     kinds = rec.conn.execute("SELECT rej_kind, rej_cause, rej_blamed FROM programs "
                              "ORDER BY transform").fetchall()
-    assert [tuple(r) for r in kinds] == [("synth_rejected", "x_a:Exploit_no_effect", None),
+    assert [tuple(r) for r in kinds] == [("synth_rejected", "x_a:Reach_eps", None),
                                          ("synth_rejected", "unverified", None)]
 
 
@@ -410,7 +413,7 @@ def test_migrate_moves_every_candidate_to_its_store(tmp_path):
             ("mut-vcca", "mut-cnp.obf-alias_imports", "synth.attempt-0")} == {
         "mut-vcca": ("mut_rejected", "v_dyn", None, 0),
         "mut-cnp.obf-alias_imports": ("obf_rejected", "v_dyn", None, 0),
-        "synth.attempt-0": ("synth_rejected", "x_a:Exploit_no_effect", "consumer", 0)}   # metrics.json's blame
+        "synth.attempt-0": ("synth_rejected", "x_a:Reach_eps", "consumer", 0)}   # metrics.json's blame
     assert all(rows[p]["rej_kind"] is None for p in rows if "/D_rej/" not in p)
     refused = rows[f"{sd.name}/D_rej/mut-cnp.obf-rename_locals"]
     assert refused["parent_program_id"] == rows[f"{sd.name}/D/mut-cnp"]["program_id"]
@@ -593,7 +596,7 @@ def test_migrate_types_attempts_from_the_build_that_made_them(tmp_path):
     assert sorted(p.name for p in (new / sd.name / "D_rej").glob("synth.*")) == \
         ["synth.attempt-0", "synth.attempt-2"]
     assert rejection.read(new / sd.name / "D_rej" / "synth.attempt-0") == \
-        {"rej_kind": "synth_rejected", "rej_cause": "x_a:Exploit_no_effect", "rej_blamed": "poc", "rej_reused": False}
+        {"rej_kind": "synth_rejected", "rej_cause": "x_a:Reach_eps", "rej_blamed": "poc", "rej_reused": False}
     # The fixed run blames the seed (#169 review: it was left NULL).
     assert rejection.read(new / sd.name / "D_rej" / "synth.attempt-2") == \
         {"rej_kind": "synth_rejected", "rej_cause": "fixed_run", "rej_blamed": "seed", "rej_reused": False}
@@ -607,7 +610,7 @@ def test_migrate_types_attempts_from_the_build_that_made_them(tmp_path):
     for path, cause, blamed, reused_ in rows:       # every row as its rejection.json
         assert rejection.read(new / path) == {"rej_kind": "synth_rejected", "rej_cause": cause,
                                               "rej_blamed": blamed, "rej_reused": bool(reused_)}
-    assert {r[1:] for r in rows} == {("x_a:Exploit_no_effect", "poc", 0), ("fixed_run", "seed", 0),
+    assert {r[1:] for r in rows} == {("x_a:Reach_eps", "poc", 0), ("fixed_run", "seed", 0),
                                      ("v_stat", "consumer", 1), ("fixed_run", "seed", 1)}
 
 
@@ -704,7 +707,7 @@ def test_vexds_run_types_its_rejected_and_refused_twins(tmp_path, monkeypatch):
     from vexds import cli
     seed = load_seed(DIRECT_SEED)
     dead = _verdict(False)
-    dead.v_dyn = fake_v_dyn(ok=False, failed=[("x_a", "Recv")], x_a=run_obs("x_a", started=False))
+    dead.v_dyn = fake_v_dyn(ok=False, failed=[("x_a", "Reach_recv")], x_a=run_obs("x_a", started=False))
     queue = [_verdict(False), dead]
     monkeypatch.setattr(cli, "supported_obfuscators", lambda: ["alias_imports", "rename_locals"])
     monkeypatch.setattr(cli, "apply_obfuscator", lambda src, oid, **kw: SimpleNamespace(
@@ -808,7 +811,7 @@ def test_migrate_retypes_a_dataset_typed_with_reuse_gate(tmp_path):
     typed = tmp_path / "typed"
     rej_dir = typed / sd.name / "D_rej"
     # attempt-0's verdict names no check: the detail gives it
-    for n, verdict, detail in ((5, _summary(stat=False, dyn=True), "v_stat"), (6, _verdict_dict(), "x_a:Exploit_no_effect")):
+    for n, verdict, detail in ((5, _summary(stat=False, dyn=True), "v_stat"), (6, _verdict_dict(), "x_a:Reach_eps")):
         d = rej_dir / f"synth.attempt-{n}"
         _attempt(d, verdict)
         (d / "rejection.json").write_text(json.dumps({
@@ -830,7 +833,7 @@ def test_migrate_retypes_a_dataset_typed_with_reuse_gate(tmp_path):
         "SELECT repo_path, rej_cause, rej_reused, rej_blamed FROM programs WHERE store = 'D_rej'")}
     # A reused parent with no blame of its own takes its cause's (#169 review fix).
     assert rows["synth.attempt-5"] == ("v_stat", 1, "consumer")
-    assert rows["synth.attempt-6"] == ("x_a:Exploit_no_effect", 1, "poc")
+    assert rows["synth.attempt-6"] == ("x_a:Reach_eps", 1, "poc")
     assert all(r[1] == 0 for k, r in rows.items() if k not in ("synth.attempt-5", "synth.attempt-6"))
     again = tmp_path / "again" / sd.name / "D_rej"
     assert json.loads((again / "synth.attempt-5" / "rejection.json").read_text()) == {

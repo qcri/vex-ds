@@ -1,6 +1,7 @@
-"""Table 2 over synthetic chain traces (wiki/decisions/2026-12-21-vdyn-chain-observations.md):
-every row passes on a run pair built for it, and each predicate fails alone with its name.
-No Docker: the run records are written by hand in the tracer's event format."""
+"""Table 2 over synthetic chain traces (wiki/decisions/2026-12-21-vdyn-chain-observations.md,
+12-22: written over the chain): every row passes on a run pair built for it, and each
+predicate fails alone with its name and, for Reach and Halt, the step that failed. No Docker:
+the run records are written by hand in the tracer's event format."""
 
 from __future__ import annotations
 
@@ -59,10 +60,15 @@ class Trace:
         return self
 
     def call(self, role: str, fn: str, args: dict | None = None, result: str = "None",
-             whole: dict | None = None) -> "Trace":
+             whole: dict | None = None, same: bool = False) -> "Trace":
         """A call of a chain function; `whole`: each argument's whole repr when it differs
-        from the capped one in `args` (its hash is what Args compares)."""
-        self._id += 1
+        from the capped one in `args` (its hash is what Args compares); `same`: the same
+        activation as the previous call (a function that is two chain points: one call
+        event per role, as the tracer writes them)."""
+        if same:
+            self.events = [e for e in self.events if not (e["ev"] == "return" and e["id"] == self._id)]
+        else:
+            self._id += 1
         args = args or {}
         self._add("call", role=role, fn=fn, id=self._id, args=args, **_hashed(args, whole))
         return self._add("return", role=role, fn=fn, id=self._id, result=result)
@@ -87,7 +93,7 @@ def _hashed(args: dict, whole: dict | None = None) -> dict:
 
 
 def run(name: str, trace: Trace | None, *, effects=(), poc=(), delivered=True, statuses=(200,),
-        transport="http", exit_code=None, answer="ok", request_t=None) -> RunRecord:
+        transport="http", exit_code=None, answer="ok", request_t=0) -> RunRecord:
     return RunRecord(run=name, image="vuln",
                      driver=DriverRecord(transport=transport, started=True, delivered=delivered,
                                          statuses=tuple(statuses), exit_code=exit_code,
@@ -149,10 +155,17 @@ def test_every_row_holds_on_its_pair(cls):
     assert v.failed == [] and v.causes == [] and v.detail == ""
 
 
-def test_table2_has_the_decided_rows():
-    assert set(R.TABLE2) == {"affected", "CNP", "VCNP", "VCNIEP", "VCCA"}
-    assert R.TABLE2["affected"].x_a == ("Recv", "Exploit", "api_c_in_Exec", "F_c_before_sink")
-    assert R.TABLE2["VCCA"].x_h == ("Recv", "Ok", "notEff", "Args_eq_x_a", "H_c_in_Exec")
+def test_table2_is_the_decision_pages_12_22_table():
+    rows = {c: (r.x_a, r.x_h) for c, r in R.TABLE2.items()}
+    assert rows == {
+        "affected": (("Reach_eps", "Client"), ("Reach_api_c", "Ok", "notEff")),
+        "VCCA": (("Reach_api_c", "notEff"), ("Reach_H_c", "Ok", "notEff", "Args_eq_x_a")),
+        "VCNP": (("Halt_F_c", "Blocked_t", "notEff"),
+                 ("Reach_recv", "Blocked_t_or_noSite_and_Ok", "notEff", "H_c_notin_Exec")),
+        "VCNIEP": (("Halt_recv", "Blocked_t", "notEff"),
+                   ("Reach_recv", "Blocked_t_or_noSite_and_Ok", "notEff", "c_P_notin_Exec")),
+        "CNP": (("Halt_recv", "Blocked_t", "notEff"),
+                ("Reach_recv", "Blocked_t_or_noSite_and_Ok", "notEff", "Lib_absent"))}
     assert set(R.PREDICATES) == {n for row in R.TABLE2.values() for n in row.x_a + row.x_h}
 
 
@@ -226,52 +239,69 @@ def _other_args(r):
                              else e for e in r.chain])
 
 
+def _without_rc(r):
+    return _without(r, "root_cause")
+
+
+def _sink_before_rc(r):
+    # The sink line only before F_c's first entry: F_c is entered, but no sink line runs
+    # at or after it (VCCA's harmless run now needs F_c before H_c, 12-22).
+    sink = [e for e in r.chain if e.get("role") == "sink" and e["ev"] == "line"]
+    rest = [e for e in r.chain if not (e.get("role") == "sink" and e["ev"] == "line")]
+    first_call = min(e["t"] for e in r.chain if e["ev"] == "call")
+    return replace(r, chain=rest + [{**e, "t": first_call - 1} for e in sink])
+
+
 # (class, run, mutation, expected causes). A cause listed with a second one is implied by it:
-# Ok needs Recv; VCCA's Args_eq_x_a compares with x_a's calls of api_c.
+# Ok needs Recv; VCCA's Args_eq_x_a compares with x_a's calls of c_P.
 CASES = [
-    ("affected", "x_a", _undelivered, ["x_a:Recv"]),
-    ("affected", "x_a", _no_effect, ["x_a:Exploit_no_effect"]),
-    ("affected", "x_a", _poc_acted, ["x_a:Exploit_poc_acted"]),
-    ("affected", "x_a", _effect_before_sink, ["x_a:Exploit_no_sink_before_effect"]),
-    ("affected", "x_a", lambda r: _without(r, "entry"), ["x_a:api_c_in_Exec"]),
-    ("affected", "x_a", _rc_after_sink, ["x_a:F_c_before_sink"]),
-    ("affected", "x_h", _undelivered, ["x_h:Recv", "x_h:Ok"]),
+    ("affected", "x_a", _undelivered, ["x_a:Reach_recv"]),
+    ("affected", "x_a", lambda r: _without(r, "entry"), ["x_a:Reach_api_c"]),
+    ("affected", "x_a", _without_rc, ["x_a:Reach_F_c"]),
+    ("affected", "x_a", lambda r: _without(r, "sink"), ["x_a:Reach_H_c"]),
+    ("affected", "x_a", _rc_after_sink, ["x_a:Reach_H_c_order"]),
+    ("affected", "x_a", _no_effect, ["x_a:Reach_eps"]),
+    ("affected", "x_a", _effect_before_sink, ["x_a:Reach_eps_order"]),
+    ("affected", "x_a", _poc_acted, ["x_a:Client"]),
+    ("affected", "x_h", _undelivered, ["x_h:Reach_recv", "x_h:Ok"]),
+    ("affected", "x_h", lambda r: _without(r, "entry"), ["x_h:Reach_api_c"]),
     ("affected", "x_h", _server_error, ["x_h:Ok"]),
     ("affected", "x_h", _effect, ["x_h:notEff"]),
-    ("affected", "x_h", lambda r: _without(r, "entry"), ["x_h:api_c_in_Exec"]),
-    ("CNP", "x_a", _undelivered, ["x_a:Recv"]),
-    ("CNP", "x_a", _effect, ["x_a:notEff"]),
+    ("CNP", "x_a", _undelivered, ["x_a:Halt_recv"]),
+    ("CNP", "x_a", _api_c_call, ["x_a:Halt_api_c"]),
     ("CNP", "x_a", _foreign_error, ["x_a:Blocked_t"]),
-    ("CNP", "x_a", _api_c_call, ["x_a:api_c_notin_Exec"]),
-    ("CNP", "x_h", _undelivered, ["x_h:Recv"]),
+    ("CNP", "x_a", _effect, ["x_a:notEff"]),
+    ("CNP", "x_h", _undelivered, ["x_h:Reach_recv"]),
     ("CNP", "x_h", _foreign_error, ["x_h:Blocked_t_or_noSite_and_Ok"]),
-    ("CNP", "x_h", _lib_found, ["x_h:Lib_absent"]),
     ("CNP", "x_h", _effect, ["x_h:notEff"]),
-    ("VCNP", "x_a", _undelivered, ["x_a:Recv"]),
-    ("VCNP", "x_a", _effect, ["x_a:notEff"]),
+    ("CNP", "x_h", _lib_found, ["x_h:Lib_absent"]),
+    ("VCNP", "x_a", _undelivered, ["x_a:Halt_recv"]),
+    ("VCNP", "x_a", lambda r: _without(r, "entry"), ["x_a:Halt_api_c"]),
+    ("VCNP", "x_a", _without_rc, ["x_a:Halt_F_c"]),
+    ("VCNP", "x_a", _sink_line, ["x_a:Halt_H_c"]),
     ("VCNP", "x_a", _no_site, ["x_a:Blocked_t"]),
-    ("VCNP", "x_a", lambda r: _without(r, "entry"), ["x_a:api_c_in_Exec"]),
-    ("VCNP", "x_a", _sink_line, ["x_a:H_c_notin_Exec"]),
-    ("VCNP", "x_h", _undelivered, ["x_h:Recv"]),
+    ("VCNP", "x_a", _effect, ["x_a:notEff"]),
+    ("VCNP", "x_h", _undelivered, ["x_h:Reach_recv"]),
     ("VCNP", "x_h", _foreign_error, ["x_h:Blocked_t_or_noSite_and_Ok"]),
     ("VCNP", "x_h", _effect, ["x_h:notEff"]),
     ("VCNP", "x_h", _sink_line, ["x_h:H_c_notin_Exec"]),
-    ("VCNIEP", "x_a", _undelivered, ["x_a:Recv"]),
-    ("VCNIEP", "x_a", _effect, ["x_a:notEff"]),
+    ("VCNIEP", "x_a", _undelivered, ["x_a:Halt_recv"]),
+    ("VCNIEP", "x_a", _api_c_call, ["x_a:Halt_api_c"]),
     ("VCNIEP", "x_a", _no_site, ["x_a:Blocked_t"]),
-    ("VCNIEP", "x_a", _api_c_call, ["x_a:api_c_notin_Exec"]),
-    ("VCNIEP", "x_h", _undelivered, ["x_h:Recv", "x_h:Blocked_t_or_noSite_and_Ok"]),
+    ("VCNIEP", "x_a", _effect, ["x_a:notEff"]),
+    ("VCNIEP", "x_h", _undelivered, ["x_h:Reach_recv", "x_h:Blocked_t_or_noSite_and_Ok"]),
     ("VCNIEP", "x_h", _server_error, ["x_h:Blocked_t_or_noSite_and_Ok"]),
     ("VCNIEP", "x_h", _effect, ["x_h:notEff"]),
-    ("VCNIEP", "x_h", _api_c_call, ["x_h:api_c_notin_Exec"]),
-    ("VCCA", "x_a", _undelivered, ["x_a:Recv"]),
+    ("VCNIEP", "x_h", _api_c_call, ["x_h:c_P_notin_Exec"]),
+    ("VCCA", "x_a", _undelivered, ["x_a:Reach_recv"]),
+    ("VCCA", "x_a", lambda r: _without(r, "entry"), ["x_a:Reach_api_c", "x_h:Args_eq_x_a"]),
     ("VCCA", "x_a", _effect, ["x_a:notEff"]),
-    ("VCCA", "x_a", lambda r: _without(r, "entry"), ["x_a:api_c_in_Exec", "x_h:Args_eq_x_a"]),
-    ("VCCA", "x_h", _undelivered, ["x_h:Recv", "x_h:Ok"]),
+    ("VCCA", "x_h", _undelivered, ["x_h:Reach_recv", "x_h:Ok"]),
+    ("VCCA", "x_h", lambda r: _without(r, "sink"), ["x_h:Reach_H_c"]),
+    ("VCCA", "x_h", _sink_before_rc, ["x_h:Reach_H_c_order"]),
     ("VCCA", "x_h", _server_error, ["x_h:Ok"]),
     ("VCCA", "x_h", _effect, ["x_h:notEff"]),
     ("VCCA", "x_h", _other_args, ["x_h:Args_eq_x_a"]),
-    ("VCCA", "x_h", lambda r: _without(r, "sink"), ["x_h:H_c_in_Exec"]),
 ]
 
 
@@ -290,17 +320,15 @@ def test_each_predicate_fails_alone_with_its_name(cls, which, mutate, expected):
 
 
 def test_every_predicate_of_every_row_is_covered_by_a_failing_case():
+    """Each predicate of each row fails in some case; Reach and Halt at their own step."""
     covered = {(c, e[0]) for c, _, _, e in CASES}
     for cls, row in R.TABLE2.items():
         for run_name, names in (("x_a", row.x_a), ("x_h", row.x_h)):
             for name in names:
-                # each reason a failure is split into; its not-measured form (the predicate's
-                # own name, last) is covered by the not-measured tests
-                for cause in R.causes_of(name)[:-1] or (name,):
-                    assert (cls, f"{run_name}:{cause}") in covered
+                assert (cls, f"{run_name}:{name}") in covered, (cls, run_name, name)
 
 
-# ---- the cases the decision page names -------------------------------------------------
+# ---- Reach and Halt: the chain in order (12-22) ----------------------------------------
 
 def test_mlflow_root_cause_in_an_earlier_request_than_the_sink_still_passes():
     # Request 1 enters F_c (the root cause stores the payload) and returns; request 2 runs the
@@ -315,58 +343,117 @@ def test_mlflow_root_cause_in_an_earlier_request_than_the_sink_still_passes():
     assert v.holds, v.detail
 
 
-def test_effect_before_the_sink_is_no_exploit():
+def test_effect_before_the_sink_is_out_of_order():
     xa, xh = affected_pair()
     sink_t = next(e["t"] for e in xa.chain if e["ev"] == "line")
     v = R.check("affected", replace(xa, effects=[effect_at(sink_t - 1)]), xh, CHAIN)
-    assert v.causes == ["x_a:Exploit_no_sink_before_effect"]
-    assert "not after the first sink" in v.detail
+    assert v.causes == ["x_a:Reach_eps_order"]
+    assert "never after H_c" in v.detail
 
 
-def test_effect_at_the_sinks_own_time_is_no_exploit():
+def test_effect_at_the_sinks_own_time_is_out_of_order():
+    # eps is strictly after the sink
     xa, xh = affected_pair()
     sink_t = next(e["t"] for e in xa.chain if e["ev"] == "line")
     assert R.check("affected", replace(xa, effects=[effect_at(sink_t)]), xh, CHAIN).causes == \
-        ["x_a:Exploit_no_sink_before_effect"]
+        ["x_a:Reach_eps_order"]
 
 
-def test_effect_caused_by_the_poc_itself_is_no_exploit():
-    xa, xh = affected_pair()
-    xa = replace(xa, poc_actions=[{"event": "open", "target": "/watched/pwned"}])
-    v = R.check("affected", xa, xh, CHAIN)
-    assert v.causes == ["x_a:Exploit_poc_acted"]
-    assert "did not stay a client" in v.detail
-
-
-def test_a_poc_that_acted_names_the_poc_before_the_sinks_order():
-    """Jawed, 2026-12-22: an effect beside a PoC that acted itself is the PoC's, even when it
-    also came before the sink (the order is not read then); with no effect at all the
-    cause is no effect."""
+def test_a_poc_that_acted_fails_client_and_is_named_before_the_order():
+    """An effect beside a PoC that acted itself is the PoC's (12-22): both cells fail, and
+    the SYNTH cause order (`affected_causes`) puts Client before the chain's steps."""
     xa, xh = affected_pair()
     sink_t = next(e["t"] for e in xa.chain if e["ev"] == "line")
     acted = [{"event": "open", "target": "/watched/pwned"}]
-    early = replace(xa, poc_actions=acted, effects=[effect_at(sink_t - 1)])
-    assert R.check("affected", early, xh, CHAIN).causes == ["x_a:Exploit_poc_acted"]
+    v = R.check("affected", replace(xa, poc_actions=acted, effects=[effect_at(sink_t - 1)]), xh, CHAIN)
+    assert v.causes == ["x_a:Reach_eps_order", "x_a:Client"]
+    order = R.affected_causes()["x_a"]
+    assert order.index("Client") < order.index("Reach_eps_order") and order[0] == "Reach_recv"
     assert R.check("affected", replace(xa, poc_actions=acted, effects=[]), xh, CHAIN).causes == \
-        ["x_a:Exploit_no_effect"]
+        ["x_a:Reach_eps", "x_a:Client"]
 
 
-def test_an_effect_with_no_sink_during_the_request_is_no_sink_before_effect():
+def test_an_effect_with_no_sink_fails_at_the_sink():
     xa, xh = affected_pair()
     v = R.check("affected", _without(xa, "sink"), xh, CHAIN)
-    assert v.causes[0] == "x_a:Exploit_no_sink_before_effect"
-    assert "the sink never executed during the request" in v.detail
+    assert v.causes == ["x_a:Reach_H_c"] and "H_c never executed" in v.detail
 
 
-def test_exploit_is_split_by_reason_and_keeps_its_name_when_not_measured():
-    assert R.causes_of(R.EXPLOIT) == ("Exploit_no_effect", "Exploit_poc_acted",
-                                      "Exploit_no_sink_before_effect", "Exploit")
-    assert R.causes_of(R.RECV) == ("Recv",)
+def test_steps_of_one_activation_share_its_time():
+    """api_c is itself the root cause and the sink (`harmful_calls: entry`): one activation,
+    one call event per role (the root cause's written first): the steps share a time."""
+    chain = replace(CHAIN, root_cause=(ChainFunction("yaml/__init__.py", "load"),), sink="entry")
+    xa = Trace().call("root_cause", "load").call("entry", "yaml.load", same=True)
+    xh = Trace().call("root_cause", "load").call("entry", "yaml.load", same=True)
+    v = R.check("affected", run("x_a", xa, effects=[effect_at(xa.t + 1)]), run("x_h", xh), chain)
+    assert v.holds, v.detail
+    # another activation of the root cause before api_c's is out of order
+    early = Trace().call("root_cause", "load").call("entry", "yaml.load")
+    v = R.check("affected", run("x_a", early, effects=[effect_at(early.t + 1)]), run("x_h", xh), chain)
+    assert v.causes == ["x_a:Reach_F_c_order"]
+
+
+TRANSITIVE = replace(CHAIN, consumer_call=("cfg.parse",))
+
+
+def _transitive(trace: Trace, attack: bool = True) -> Trace:
+    trace.call("consumer_call", "cfg.parse", {"text": "'a: 1'"}).call("entry", "yaml.load")
+    trace.call("root_cause", "C.construct")
+    return trace.line("sink", SINK) if attack else trace
+
+
+def test_a_transitive_chain_has_c_p_before_api_c():
+    xa = _transitive(Trace())
+    xh = _transitive(Trace(), attack=False)
+    assert R.check("affected", run("x_a", xa, effects=[effect_at(xa.t + 1)]), run("x_h", xh), TRANSITIVE).holds
+    v = R.check("affected", _without(run("x_a", xa, effects=[effect_at(xa.t + 1)]), "consumer_call"),
+                run("x_h", xh), TRANSITIVE)
+    assert v.causes == ["x_a:Reach_c_P"] and "c_P never executed" in v.detail
+    # api_c called by M at start-up, before c_P: out of order on the request
+    late = Trace().call("entry", "yaml.load").call("consumer_call", "cfg.parse", {"text": "'a: 1'"})
+    v = R.check("affected", run("x_a", xa, effects=[effect_at(xa.t + 1)]), run("x_h", late), TRANSITIVE)
+    assert v.causes == ["x_h:Reach_api_c_order"]
+
+
+def test_vcniep_transitive_reads_c_p_not_api_c():
+    """c_P ∉ Exec: for a transitive seed M.f never runs; api_c called elsewhere is no matter."""
+    xa = Trace().line("site", SITE).error(SITE)
+    xh = Trace().call("entry", "yaml.load")
+    assert R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh), TRANSITIVE).holds
+    xh2 = Trace().call("consumer_call", "cfg.parse", {"text": "'a'"})
+    v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh2), TRANSITIVE)
+    assert v.causes == ["x_h:c_P_notin_Exec"]
+    v = R.check("VCNIEP", run("x_a", Trace().call("consumer_call", "cfg.parse").line("site", SITE).error(SITE),
+                              statuses=(500,)), run("x_h", xh), TRANSITIVE)
+    assert v.causes == ["x_a:Halt_c_P"]
+
+
+def test_a_cli_run_is_received_when_p_starts():
+    """recv for a CLI run: the `run` event (P's code started with the payload)."""
+    xa, xh = affected_pair()
+    cli = dict(transport="cli", exit_code=0, statuses=(), request_t=None)
+    started = Trace()._add("run", app="app.py", transport="stdin")
+    started.call("entry", "yaml.load").call("root_cause", "C.construct").line("sink", SINK)
+    ok_h = Trace()._add("run", app="app.py", transport="stdin").call("entry", "yaml.load")
+    assert R.check("affected", run("x_a", started, effects=[effect_at(started.t + 1)], **cli),
+                   run("x_h", ok_h, **cli), CHAIN).holds
+    no_run = Trace().call("entry", "yaml.load")
+    v = R.check("affected", xa, run("x_h", no_run, **cli), CHAIN)
+    assert v.causes == ["x_h:Reach_recv"] and "not measured" in v.detail and "`run` event" in v.detail
+
+
+def test_causes_of_names_each_step_and_its_order():
+    assert R.causes_of("Reach_F_c") == ("Reach_recv", "Reach_c_P", "Reach_c_P_order", "Reach_api_c",
+                                        "Reach_api_c_order", "Reach_F_c", "Reach_F_c_order")
+    assert R.causes_of("Halt_recv") == ("Halt_recv", "Halt_c_P", "Halt_api_c")
+    assert R.causes_of("Halt_F_c")[-1] == "Halt_H_c"
+    assert R.causes_of("Ok") == ("Ok",)
+    names = {c for row in R.TABLE2.values() for n in row.x_a + row.x_h for c in R.causes_of(n)}
+    assert all(c.isascii() and " " not in c for c in names)
 
 
 def test_not_eff_stays_strict_an_effect_with_no_sink_fails_it():
-    # A not_affected run with an effect event and no sink at all: notEff fails anyway (Exploit's
-    # time and client conditions are not read for not_affected rows).
+    # A not_affected run with an effect event and no sink at all: notEff fails anyway.
     xa, xh = vcnp_pair()
     assert not any(e.get("role") == "sink" and e["ev"] == "line" for e in xa.chain)
     v = R.check("VCNP", replace(xa, effects=[effect_at(1)], poc_actions=[{"event": "open", "target": "x"}]),
@@ -384,7 +471,7 @@ def test_vcnp_site_with_api_c_active_and_no_sink_passes():
 
 def test_vcnp_stubbed_sink_lines_mean_no_sink():
     # The stubbed F_c has no harmful call left: the tracer reports its sink `stub`, removed by
-    # the mutation, so H_c ∩ Exec = ∅ holds.
+    # the mutation, so Halt(F_c) and H_c ∩ Exec = ∅ hold.
     xa, xh = vcnp_pair()
     assert any(e.get("stub") for e in xa.chain)
     v = R.check("VCNP", xa, xh, CHAIN)
@@ -406,13 +493,13 @@ def _resolve_instead(r: RunRecord, role: str, **fields) -> RunRecord:
 
 def test_vcnp_sink_not_located_otherwise_is_not_measured():
     # A sink line that cannot be found in a root cause that is not a stub (a wrong
-    # harmful_calls) is not removed by the mutation: H_c ∩ Exec = ∅ is not measured.
+    # harmful_calls) is not removed by the mutation: Halt(F_c) is not measured at H_c.
     xa, xh = vcnp_pair()
     missing = {"found": False, "reason": "no call to ['eval'] in C.construct"}
     xa = _resolve_instead(xa, "sink", **missing)
     xa = _resolve_instead(xa, "root_cause", found=False, reason="yaml/constructor.py not found under site-packages")
     v = R.check("VCNP", xa, xh, CHAIN)
-    assert v.causes == ["x_a:H_c_notin_Exec"]
+    assert v.causes == ["x_a:Halt_H_c"]
     assert "not measured" in v.detail and "not located: root_cause C.construct" in v.detail
 
 
@@ -431,11 +518,11 @@ def test_no_sink_line_found_anywhere_is_not_measured():
     {"found": False, "reason": "lazy; not seen at run time"},
 ])
 def test_vcniep_with_an_unresolvable_fq_call_is_rejected(entry):
-    # A wrong fq_call can no longer make api_c ∉ Exec hold (decision page, 12-21 review).
+    # A wrong fq_call can no longer make "api_c never runs" hold (decision page, 12-21 review).
     xa, xh = vcniep_pair()
     v = R.check("VCNIEP", _resolve_instead(xa, "entry", **entry), _resolve_instead(xh, "entry", **entry),
                 CHAIN)
-    assert v.causes == ["x_a:api_c_notin_Exec", "x_h:api_c_notin_Exec"]
+    assert v.causes == ["x_a:Halt_api_c", "x_h:c_P_notin_Exec"]
     assert all(why.startswith("not measured: Exec not measured: not located: entry yaml.load")
                for _, _, why in v.failed)
 
@@ -466,7 +553,7 @@ def test_affected_names_the_unlocated_sink_when_it_fails():
     xa = _with_events(_without(xa, "sink"), {"ev": "resolve", "role": "sink", "fn": "C.construct",
                                              "found": False, "reason": "no call of eval"})
     v = R.check("affected", xa, xh, CHAIN)
-    assert v.causes == ["x_a:Exploit_no_sink_before_effect", "x_a:F_c_before_sink"]
+    assert v.causes == ["x_a:Reach_H_c"]
     assert "not located: sink C.construct: no call of eval" in v.detail
 
 
@@ -480,13 +567,13 @@ def test_sink_entry_entering_f_c_is_the_sink():
     unstubbed = [{**e, "found": True, "stub": False} if e["ev"] == "resolve" and e["role"] == "sink" else e
                  for e in vca.chain]
     v = R.check("VCNP", replace(vca, chain=unstubbed), vch, chain)   # entering F_c is the sink
-    assert v.causes == ["x_a:H_c_notin_Exec"]
+    assert v.causes == ["x_a:Halt_H_c"]
 
 
 @pytest.mark.parametrize("field,predicates", [
-    ("chain", ["x_a:Blocked_t", "x_a:api_c_notin_Exec"]),
+    ("chain", ["x_a:Halt_api_c", "x_a:Blocked_t"]),
     ("effects", ["x_a:notEff"]),
-    ("driver", ["x_a:Recv"]),
+    ("driver", ["x_a:Halt_recv"]),
 ])
 def test_a_collector_that_gave_nothing_rejects_naming_the_predicate(field, predicates):
     xa, xh = cnp_pair()
@@ -502,10 +589,16 @@ def test_no_start_event_is_not_measured():
     assert "never started" in v.detail
 
 
-def test_exploit_not_measured_when_the_poc_tracer_gave_nothing():
+def test_client_not_measured_when_the_poc_tracer_gave_nothing():
     xa, xh = affected_pair()
     v = R.check("affected", replace(xa, poc_actions=None), xh, CHAIN)
-    assert v.causes == ["x_a:Exploit"] and "not measured: Client" in v.detail
+    assert v.causes == ["x_a:Client"] and "not measured: Client" in v.detail
+
+
+def test_an_effect_at_an_unknown_time_is_not_measured_at_eps():
+    xa, xh = affected_pair()
+    v = R.check("affected", replace(xa, effects=[EffectEvent("file_delete", None, {})]), xh, CHAIN)
+    assert v.causes == ["x_a:Reach_eps"] and "not measured" in v.detail and "unknown time" in v.detail
 
 
 def test_vcca_args_compare_only_the_request_and_refuse_a_capped_trace():
@@ -516,8 +609,8 @@ def test_vcca_args_compare_only_the_request_and_refuse_a_capped_trace():
     xh2 = replace(xh, chain=[xh.chain[0], startup] + xh.chain[1:],
                   driver=replace(xh.driver, request_t=5))
     assert R.check("VCCA", xa, xh2, CHAIN).holds
-    assert R.check("VCCA", xa, replace(xh2, driver=replace(xh.driver, request_t=None)),
-                   CHAIN).causes == ["x_h:Args_eq_x_a"]
+    assert "x_h:Args_eq_x_a" in R.check("VCCA", xa, replace(xh2, driver=replace(xh.driver, request_t=None)),
+                                        CHAIN).causes
     many = [{"seq": 100 + i, "t": 900 + i, "ev": "call", "role": "entry", "fn": "yaml.load", "id": 500 + i,
              "args": {"stream": "'a: 1'"}, **_hashed({"stream": "'a: 1'"})} for i in range(50)]
     v = R.check("VCCA", replace(xa, chain=xa.chain + many), xh, CHAIN)
@@ -584,23 +677,23 @@ def test_complete_chain_reads_the_seed_fields():
     assert seed_chain(_seed_with(harmful_calls="entry")).sink_is_entry
 
 
-# ---- what ran during the request (decision page, 12-21 review) -------------------------
+# ---- during the request: every step after recv (12-22) ----------------------------------
 
 def _at(r: RunRecord, request_t: int) -> RunRecord:
     return replace(r, driver=replace(r.driver, request_t=request_t))
 
 
-def test_in_exec_and_exploit_count_only_the_request():
+def test_the_chain_counts_only_what_ran_after_the_input_arrived():
     xa, xh = affected_pair()
     first_call = min(e["t"] for e in xa.chain if e["ev"] == "call")
     late = max(e["t"] for e in xa.chain) + 1
     v = R.check("affected", _at(xa, late), xh, CHAIN)      # everything ran before the request
-    assert v.causes == ["x_a:Exploit_no_sink_before_effect", "x_a:api_c_in_Exec", "x_a:F_c_before_sink"]
-    assert "during the request" in v.detail
+    assert v.causes == ["x_a:Reach_api_c_order"]
+    assert "never at or after recv" in v.detail
     assert R.check("affected", _at(xa, first_call), xh, CHAIN).holds
 
 
-def test_exploit_takes_a_sink_hit_of_the_request_before_the_effect():
+def test_a_sink_hit_of_the_request_before_the_effect():
     # The sink line ran at startup and again in the request; the effect follows the second.
     xa = Trace().call("root_cause", "C.construct").line("sink", SINK)
     request_t = xa.t + 1
@@ -610,34 +703,37 @@ def test_exploit_takes_a_sink_hit_of_the_request_before_the_effect():
     assert R.check("affected", attack, xh, CHAIN).holds
     # An effect between the startup hit and the request's: not after a sink of the request.
     early = replace(attack, effects=[effect_at(request_t)])
-    assert R.check("affected", early, xh, CHAIN).causes == ["x_a:Exploit_no_sink_before_effect"]
+    assert R.check("affected", early, xh, CHAIN).causes == ["x_a:Reach_eps_order"]
 
 
-def test_notin_exec_counts_the_whole_run_startup_included():
+def test_halt_and_notin_count_the_whole_run_startup_included():
     xa, xh = vcniep_pair()
     startup = Trace().call("entry", "yaml.load")
     xh2 = run("x_h", startup, request_t=startup.t + 100)
-    v = R.check("VCNIEP", xa, xh2, CHAIN)
-    assert v.causes == ["x_h:api_c_notin_Exec"]
+    assert R.check("VCNIEP", xa, xh2, CHAIN).causes == ["x_h:c_P_notin_Exec"]
+    boot = Trace().call("entry", "yaml.load")       # api_c at start-up, before the attack arrives
+    request_t = boot.t + 1
+    xa2 = run("x_a", boot.line("site", SITE).error(SITE), statuses=(500,), request_t=request_t)
+    assert R.check("VCNIEP", xa2, xh, CHAIN).causes == ["x_a:Halt_api_c"]
 
 
-def test_a_point_capped_before_the_request_is_not_measured_during_it():
+def test_a_point_capped_before_the_request_is_not_measured_after_it():
     xa, xh = affected_pair()
     cap = {"ev": "cap", "role": "entry", "fn": "yaml.load", "limit": 50}
     xa = _with_events(_without(xa, "entry"), cap)
     v = R.check("affected", _at(xa, max(e["t"] for e in xa.chain) + 1), xh, CHAIN)
-    assert ("x_a", "api_c_in_Exec") in [(r, n) for r, n, _ in v.failed]
-    why = next(w for r, n, w in v.failed if n == "api_c_in_Exec")
-    assert why.startswith("not measured") and "cap was reached before the request" in why
+    assert v.causes == ["x_a:Reach_api_c"]
+    why = v.failed[0][2]
+    assert why.startswith("not measured") and "cap was reached" in why
 
 
-def test_a_cap_event_in_the_request_is_a_hit():
+def test_a_cap_event_in_the_request_is_an_execution():
     xa, xh = affected_pair()
     late = max(e["t"] for e in xa.chain) + 1
     cap = {"ev": "cap", "role": "entry", "fn": "yaml.load", "limit": 50}
     xa = _with_events(_at(xa, late), cap)
     v = R.check("affected", xa, xh, CHAIN)
-    assert "x_a:api_c_in_Exec" not in v.causes
+    assert not [c for c in v.causes if c.startswith("x_a:Reach_api_c")]
 
 
 # ---- a class with no row ---------------------------------------------------------------
@@ -649,7 +745,6 @@ def test_a_class_with_no_row_is_no_row():
     xa, xh = vcca_pair()
     with pytest.raises(R.NoRow):
         R.check("IMAE", xa, xh, CHAIN)
-
 
 
 # ---- Args compares whole values, not the capped reprs (review, 12-21) ------------------
@@ -675,3 +770,4 @@ def test_args_with_no_whole_repr_are_not_measured():
                             else e for e in xh.chain])
     v = R.check("VCCA", xa, xh, CHAIN)
     assert v.causes == ["x_h:Args_eq_x_a"] and "not measured: Args" in v.detail
+

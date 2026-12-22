@@ -39,18 +39,20 @@ KIND_OF_STEP = {"synth": SYNTH_REJECTED, "mutate": MUT_REJECTED, "obfuscate": OB
 
 #: V's checks a SYNTH attempt is rejected by, first deciding one first (the order of
 #: `report paper`'s CAUSES). V_dyn's are the causes `VDynResult.causes` names: a refusal
-#: before any run (the seed's chain is incomplete), then the predicates of the affected
-#: row of Table 2 as `<run>:<predicate>`, in the row's order (wiki/decisions/2026-12-21-
-#: vdyn-chain-observations.md), a failed Exploit named by why (Jawed, 2026-12-22: no
-#: effect, the PoC acted, no sink before the effect; `x_a:Exploit` itself when not measured;
-#: `rows.CAUSES_OF`). V_stat is named only when V_dyn passed: then it decided.
-#: The fixed-release run is not one of them since #186 (Jawed, 2026-12-17): that run is
+#: before any run (the seed's chain is incomplete), then the affected row of Table 2 as
+#: `<run>:<predicate>`, Reach named by the step that failed (`Reach_F_c`, `Reach_eps_order`;
+#: wiki/decisions/2026-12-21-vdyn-chain-observations.md, 12-22: written over the chain), in
+#: the order `rows.affected_causes` gives (this module cannot import vexds.verify: a test
+#: ties the copy). V_stat is named only when V_dyn passed: then it decided. The
+#: fixed-release run is not one of them since #186 (Jawed, 2026-12-17): that run is
 #: recorded only, an audit of the admitted PoCs.
 CHAIN_INCOMPLETE = "chain_incomplete"
 NO_ROW = "no_row"
-_AFFECTED = (("x_a", ("Recv", "Exploit_no_effect", "Exploit_poc_acted",
-                      "Exploit_no_sink_before_effect", "Exploit", "api_c_in_Exec", "F_c_before_sink")),
-             ("x_h", ("Recv", "Ok", "notEff", "api_c_in_Exec")))
+_REACH_API_C = ("Reach_recv", "Reach_c_P", "Reach_c_P_order", "Reach_api_c", "Reach_api_c_order")
+_AFFECTED = (("x_a", ("Reach_recv", "Client") + _REACH_API_C[1:]
+                     + ("Reach_F_c", "Reach_F_c_order", "Reach_H_c", "Reach_H_c_order",
+                        "Reach_eps", "Reach_eps_order")),
+             ("x_h", _REACH_API_C + ("Ok", "notEff")))
 V_DYN_CHECKS = (CHAIN_INCOMPLETE,) + tuple(f"{run}:{p}" for run, preds in _AFFECTED for p in preds)
 SYNTH_CHECKS = ("v_spec",) + V_DYN_CHECKS + ("v_stat",)
 #: SYNTH causes outside V's checks: the comment strip (P12), a PoC without --benign
@@ -75,18 +77,19 @@ BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
 #: --reuse-app parent recorded before its blame was kept, its failed check as `blame`
 #: decides it (`report paper`'s CAUSES table). `other` names no one.
 BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed",
-                   # the attack: not delivered, no effect at all, or the PoC acted itself:
-                   # the PoC's (retry it); an effect with no sink hit before it (P made it
-                   # without Lib's sink), api_c or F_c not run during it: the consumer's
-                   # (regenerate the app). Exploit not measured keeps the PoC's.
-                   "x_a:Recv": "poc", "x_a:Exploit_no_effect": "poc",
-                   "x_a:Exploit_poc_acted": "poc", "x_a:Exploit_no_sink_before_effect": "consumer",
-                   "x_a:Exploit": "poc", "x_a:api_c_in_Exec": "consumer",
-                   "x_a:F_c_before_sink": "consumer",
+                   # the attack: not delivered, no effect at all (Reach_eps, also when its
+                   # time is not measured), or the PoC acted itself (Client): the PoC's (retry
+                   # it); c_P, api_c, F_c or a sink line not reached in order, or an effect
+                   # with no sink hit before it (Reach_eps_order: P made it without Lib's
+                   # sink): the consumer's (regenerate the app)
+                   "x_a:Reach_recv": "poc", "x_a:Client": "poc", "x_a:Reach_eps": "poc",
+                   "x_a:Reach_eps_order": "consumer",
+                   **{f"x_a:Reach_{s}{o}": "consumer" for s in ("c_P", "api_c", "F_c", "H_c")
+                      for o in ("", "_order")},
                    # the harmless input: not delivered or an exploit: the PoC's; P not Ok on
-                   # it, or api_c not run for it: the consumer's
-                   "x_h:Recv": "poc", "x_h:Ok": "consumer", "x_h:notEff": "poc",
-                   "x_h:api_c_in_Exec": "consumer",
+                   # it, or c_P / api_c not run for it: the consumer's
+                   "x_h:Reach_recv": "poc", "x_h:Ok": "consumer", "x_h:notEff": "poc",
+                   **{f"x_h:Reach_{s}{o}": "consumer" for s in ("c_P", "api_c") for o in ("", "_order")},
                    "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
                    COMMENT_STRIP: "consumer"}
 

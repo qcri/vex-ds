@@ -10,6 +10,7 @@ import pytest
 
 from vexds.verify.chain import observe as O
 from vexds.verify.chain import predicates as P
+from vexds.verify.chain import reach as S
 from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord, load_chain_events
 from vexds.verify.chain.seedchain import Chain, ChainFunction, tracer_config
 
@@ -21,7 +22,8 @@ START = {"seq": 0, "t": 100, "ev": "start", "py": "3.11.9", "lib_found": True}
 
 def rec(chain=(), *, driver=None, effects=(), poc=(), run="x_a") -> RunRecord:
     return RunRecord(run=run, image="vuln",
-                     driver=driver if driver is not None else DriverRecord("http", True, True, (200,)),
+                     driver=driver if driver is not None else DriverRecord("http", True, True, (200,),
+                                                                           request_t=0),
                      chain=None if chain is None else [START, *chain],
                      effects=None if effects is None else list(effects),
                      poc_actions=None if poc is None else list(poc))
@@ -114,8 +116,8 @@ def test_exec_keeps_each_points_first_time():
               ev(6, 340, "resolve", role="sink", fn="Other.f", found=False, reason="no such def")]
     x = O.exec_(rec(events), CHAIN)
     assert x.entry == 200
-    assert x.root_cause == {"Environment.from_string": 310} and x.first_root_cause_t == 310
-    assert x.sink == {"/l/jinja2/env.py:50": 320} and x.first_sink_t == 320
+    assert x.root_cause == {"Environment.from_string": 310}
+    assert x.sink == {"/l/jinja2/env.py:50": 320}
     assert x.sites == {"/app/app.py:7": 330}
     assert [str(u) for u in x.unresolved] == ["sink Other.f: no such def"]
 
@@ -215,14 +217,17 @@ def test_blocked():
 
 
 def _exploit_holds(effects, sink_t, client_ok=True):
-    chain = [ev(1, 10, "call", role="root_cause", fn="Environment.from_string", id=1, args={})]
+    chain = [ev(1, 5, "call", role="entry", fn="jinja2.Template", id=1, args={}),
+             ev(2, 10, "call", role="root_cause", fn="Environment.from_string", id=2, args={})]
     if sink_t is not None:
-        chain.append(ev(2, sink_t, "line", role="sink", file="/l/jinja2/env.py", line=50, fn="x"))
+        chain.append(ev(3, sink_t, "line", role="sink", file="/l/jinja2/env.py", line=50, fn="x"))
     poc = [] if client_ok else [{"event": "open", "target": "/w/x"}]
-    return P.exploit_failure(rec(chain, effects=effects, poc=poc), CHAIN) is None
+    return S.exploit(rec(chain, effects=effects, poc=poc), CHAIN)[0]
 
 
-def test_exploit_time_order_and_client():
+def test_exploit_is_reach_eps_and_client():
+    """Exploit = Reach(P,x,eps) ∧ Client (12-22): the effect strictly after a sink hit that
+    follows the root cause, and the PoC a client."""
     effects = [EffectEvent("fs_region", 50)]
     assert _exploit_holds(effects, 40) is True
     assert _exploit_holds(effects, 50) is False
@@ -240,13 +245,13 @@ SINKED = [ev(1, 200, "call", role="entry", fn="jinja2.Template", id=1, args={}),
 
 
 def test_the_audit_reference_is_exploit():
-    """The audit's attack on Lib@vuln decides Exploit (`exploit_failure`)."""
-    assert P.exploit_failure(rec(SINKED, effects=[EffectEvent("fs_region", 230)]), CHAIN) is None
-    assert P.exploit_failure(rec(SINKED, effects=[EffectEvent("fs_region", 215)]), CHAIN)[0] == \
-        P.NO_SINK_BEFORE_EFFECT
-    assert P.exploit_failure(rec(SINKED), CHAIN) == (P.NO_EFFECT, "no effect event")
+    """The audit's attack on Lib@vuln decides Exploit (`reach.exploit`)."""
+    assert S.exploit(rec(SINKED, effects=[EffectEvent("fs_region", 230)]), CHAIN) == (True, None)
+    holds, why = S.exploit(rec(SINKED, effects=[EffectEvent("fs_region", 215)]), CHAIN)
+    assert not holds and why.startswith("Reach_eps_order: ")
+    assert S.exploit(rec(SINKED), CHAIN) == (False, "Reach_eps: no effect event")
     with pytest.raises(O.NotMeasured):
-        P.exploit_failure(rec(SINKED, effects=None), CHAIN)
+        S.exploit(rec(SINKED, effects=None), CHAIN)
 
 
 def test_fixed_attack_readings():

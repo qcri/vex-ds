@@ -24,7 +24,7 @@ from vexds.spec.v2 import VDyn
 from vexds.verify import dyn
 from vexds.verify.chain import effects as E
 from vexds.verify.chain import observe
-from vexds.verify.chain import predicates as P
+from vexds.verify.chain import reach as S
 from vexds.verify.chain import rows as R
 from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord, load_chain_events
 from vexds.verify.chain.seedchain import Chain, ChainFunction
@@ -112,7 +112,7 @@ def _run(name: str, effects, *, sink_t: int = 20) -> RunRecord:
 
 def test_a_known_removal_after_the_sink_is_an_exploit():
     xa = _run("x_a", [EffectEvent(E.FILE_DELETE, 30)])
-    assert P.exploit_failure(xa, CHAIN) is None
+    assert S.exploit(xa, CHAIN) == (True, None)
     assert R.check("affected", xa, _run("x_h", []), CHAIN).holds
 
 
@@ -120,9 +120,9 @@ def test_an_unknown_time_holds_eff_but_leaves_exploit_not_measured():
     xa = _run("x_a", [EffectEvent(E.FILE_DELETE, None, {"time": "unknown"})])
     assert observe.eff(xa)                                   # Eff holds
     with pytest.raises(observe.NotMeasured, match="unknown time"):
-        P.exploit_failure(xa, CHAIN)
+        S.exploit(xa, CHAIN)
     v = R.check("affected", xa, _run("x_h", []), CHAIN)
-    assert v.causes == ["x_a:Exploit"] and "not measured" in v.detail
+    assert v.causes == ["x_a:Reach_eps"] and "not measured" in v.detail
     # not Eff stays strict: a not_affected run with the marker gone fails it, time or not
     v = R.check("VCCA", _run("x_a", [EffectEvent(E.FILE_DELETE, None)]), _run("x_h", []), CHAIN)
     assert "x_a:notEff" in v.causes

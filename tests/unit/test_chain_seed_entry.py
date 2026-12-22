@@ -65,7 +65,7 @@ def _trace(tmp_path: Path, seed) -> list[dict]:
 
 
 def _run(name: str, events: list[dict]) -> RunRecord:
-    return RunRecord(run=name, image="vuln", driver=DriverRecord("cli", True, True, exit_code=0),
+    return RunRecord(run=name, image="vuln", driver=DriverRecord("http", True, True, (200,), request_t=0),
                      chain=events, effects=[], poc_actions=[])
 
 
@@ -77,9 +77,9 @@ def test_a_head_name_fq_call_is_traced(tmp_path):
     assert res and res[-1]["found"] is True, res
     calls = [e for e in events if e["ev"] == "call" and e["role"] == "entry"]
     assert calls and calls[0]["fn"] == "chainlib.Template.render"
-    # api_c ran: VCCA's "api_c ∈ Exec" holds on it.
+    # api_c ran: VCCA's Reach(api_c) holds on it.
     v = R.check("VCCA", _run("x_a", events), _run("x_h", events), seed_chain(seed))
-    assert "x_a:api_c_in_Exec" not in v.causes, v.detail
+    assert "x_a:Reach_api_c" not in v.causes, v.detail
 
 
 def test_an_unresolvable_fq_call_is_not_located_and_the_row_rejects(tmp_path):
@@ -89,9 +89,11 @@ def test_an_unresolvable_fq_call_is_not_located_and_the_row_rejects(tmp_path):
     assert res and res[-1]["found"] is False, res
     assert not [e for e in events if e["ev"] == "call" and e["role"] == "entry"]
     chain = seed_chain(seed)
-    # api_c not located: "api_c ∉ Exec" is not measured (VCNIEP), "api_c ∈ Exec" fails.
+    # api_c not located: "never runs" is not measured (VCNIEP's Halt(recv) and c_P ∉ Exec),
+    # Reach(api_c) fails.
     v = R.check("VCNIEP", _run("x_a", events), _run("x_h", events), chain)
-    assert "x_a:api_c_notin_Exec" in v.causes and "x_h:api_c_notin_Exec" in v.causes
-    assert all("not measured" in why for _, name, why in v.failed if name == "api_c_notin_Exec")
+    assert "x_a:Halt_api_c" in v.causes and "x_h:c_P_notin_Exec" in v.causes
+    assert all("not measured" in why for _, name, why in v.failed
+               if name in ("Halt_api_c", "c_P_notin_Exec"))
     v = R.check("VCCA", _run("x_a", events), _run("x_h", events), chain)
-    assert "x_a:api_c_in_Exec" in v.causes and "not located: entry" in v.detail
+    assert "x_a:Reach_api_c" in v.causes and "not located: entry" in v.detail

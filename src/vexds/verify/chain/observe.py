@@ -85,15 +85,6 @@ class Exec:
     lib_found: bool = True
     sink_located: bool = True
 
-    @property
-    def first_root_cause_t(self) -> int | None:
-        return min(self.root_cause.values()) if self.root_cause else None
-
-    @property
-    def first_sink_t(self) -> int | None:
-        return min(self.sink.values()) if self.sink else None
-
-
 
 @dataclass(frozen=True)
 class ErrorPoint:
@@ -202,12 +193,12 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
     executed, with its first time. With the seed's sink `entry`, the sink points are the
     root-cause functions entered.
 
-    `request=False`: the whole run, P's startup included (the "∉ Exec" and "H_c ∩ Exec = ∅"
-    predicates). `request=True`: only what ran from the driver's `request_t` on (the "∈ Exec"
-    predicates, Exploit, "F_c before the sink"; decision page, "What ran during the
-    request"); the whole run for cli, where `request_t` is None. A `cap` event is a hit at
-    its own time (the tracer writes it at the first hit past the cap); a point whose cap
-    came before `request_t` with no hit after it is `blind`."""
+    `request=False`: the whole run, P's startup included (the unlocated-point rule reads it).
+    `request=True`: only what ran from the driver's `request_t` on (Blocked_t's sites, and the
+    record stored as `exec_request`); the whole run for cli, where `request_t` is None. The
+    chain predicates order the steps themselves (`reach`). A `cap` event is a hit at its own
+    time (the tracer writes it at the first hit past the cap); a point whose cap came before
+    `request_t` with no hit after it is `blind`."""
     events = _chain(r, "Exec")
     since = r.driver.request_t if (request and r.driver is not None) else None
     entry: int | None = None

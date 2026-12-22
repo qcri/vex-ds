@@ -71,7 +71,7 @@ def _verdict(admitted: bool):
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=fake_v_dyn(ok=admitted, failed=() if admitted else [("x_a", "Exploit_no_effect")], detail="dyn"))
+        v_dyn=fake_v_dyn(ok=admitted, failed=() if admitted else [("x_a", "Reach_eps")], detail="dyn"))
 
 
 def _stub_sandbox_and_verify(monkeypatch, tmp_path: Path, admitted: bool):

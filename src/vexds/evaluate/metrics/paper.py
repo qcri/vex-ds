@@ -82,23 +82,31 @@ MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": 
 
 # Why a SYNTH attempt was rejected (its rej_cause): the first deciding check of V, in
 # this order (rejection.SYNTH_CHECKS): V_spec, V_dyn's refusal or the affected row of Table
-# 2 (`<run>:<predicate>`, a failed Exploit by why: `rows.CAUSES_OF`;
-# wiki/decisions/2026-12-21-vdyn-chain-observations.md), V_stat,
-# then the checks outside V. (cause, blamed on, text for the table)
+# 2 (`<run>:<predicate>`, Reach named by the step that failed: `rows.affected_causes`;
+# wiki/decisions/2026-12-21-vdyn-chain-observations.md, 12-22), V_stat, then the checks
+# outside V. (cause, blamed on, text for the table)
 CAUSES = [
     ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
     (rej.CHAIN_INCOMPLETE, "seed", "the seed's chain cannot be checked"),
-    ("x_a:Recv", "PoC", "the attack does not reach the consumer"),
-    ("x_a:Exploit_no_effect", "PoC", "the attack causes no effect"),
-    ("x_a:Exploit_poc_acted", "PoC", "the PoC acts itself instead of only delivering the attack"),
-    ("x_a:Exploit_no_sink_before_effect", "consumer", "the effect comes without the sink running before it"),
-    ("x_a:Exploit", "PoC", "the attack's effect could not be attributed (not measured)"),
-    ("x_a:api_c_in_Exec", "consumer", r"the attack does not call $api_c$"),
-    ("x_a:F_c_before_sink", "consumer", r"the root cause $F_c$ does not run before the sink"),
-    ("x_h:Recv", "PoC", "the harmless input does not reach the consumer"),
+    ("x_a:Reach_recv", "PoC", "the attack does not reach the consumer"),
+    ("x_a:Client", "PoC", "the PoC acts itself instead of only delivering the attack"),
+    ("x_a:Reach_c_P", "consumer", r"the attack does not reach the consumer's call $c_P$"),
+    ("x_a:Reach_c_P_order", "consumer", r"$c_P$ runs, but not after the attack arrives"),
+    ("x_a:Reach_api_c", "consumer", r"the attack does not call $api_c$"),
+    ("x_a:Reach_api_c_order", "consumer", r"$api_c$ runs, but not after the attack arrives (and $c_P$)"),
+    ("x_a:Reach_F_c", "consumer", r"the root cause $F_c$ does not run"),
+    ("x_a:Reach_F_c_order", "consumer", r"the root cause $F_c$ runs, but not after $api_c$"),
+    ("x_a:Reach_H_c", "consumer", r"no sink line of $H_c$ runs"),
+    ("x_a:Reach_H_c_order", "consumer", r"a sink line runs, but not after the root cause $F_c$"),
+    ("x_a:Reach_eps", "PoC", "the attack causes no effect"),
+    ("x_a:Reach_eps_order", "consumer", "the effect comes without the sink running before it"),
+    ("x_h:Reach_recv", "PoC", "the harmless input does not reach the consumer"),
+    ("x_h:Reach_c_P", "consumer", r"the harmless input does not reach $c_P$"),
+    ("x_h:Reach_c_P_order", "consumer", r"$c_P$ runs, but not after the harmless input arrives"),
+    ("x_h:Reach_api_c", "consumer", r"the harmless input does not call $api_c$"),
+    ("x_h:Reach_api_c_order", "consumer", r"$api_c$ runs, but not after the harmless input arrives (and $c_P$)"),
     ("x_h:Ok", "consumer", "consumer fails on a harmless input"),
     ("x_h:notEff", "PoC", "the harmless input causes the effect"),
-    ("x_h:api_c_in_Exec", "consumer", r"the harmless input does not call $api_c$"),
     ("v_stat", "consumer", r"$V_{\text{stat}}$ finds no path to the sink"),
     (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
     (rej.COMMENT_STRIP, "-", "comment strip changes the app"),

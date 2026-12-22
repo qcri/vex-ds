@@ -309,7 +309,7 @@ def blame(v) -> str:
     if not v.v_dyn.runnable:        # the APP never started (delivery is not part of it)
         return TARGET_APP
     # A script that wrote the effect itself or drove a process is the PoC's fault
-    # whatever else was observed (x_a:Exploit_poc_acted with an effect): an effect seen
+    # whatever else was observed (x_a:Client with an effect): an effect seen
     # beside it proves nothing about the app. A library load in the script with neither
     # execution in the app nor an effect is not acting itself: it falls through
     # (`fb.poc_acted_itself`).
@@ -325,11 +325,11 @@ def blame(v) -> str:
     if v.v_dyn.failed_on(RUN_HARMLESS, OK):
         return TARGET_APP
     # An effect from a PoC that stayed a client is the app's: with no sink hit before it
-    # (x_a:Exploit_no_sink_before_effect) the app made it without going through Lib's sink;
-    # otherwise api_c or F_c did not run for it.
+    # (x_a:Reach_eps_order) the app made it without going through Lib's sink; or the chain
+    # stopped inside P before the sink (x_a:Reach_c_P ... x_a:Reach_H_c).
     if v.v_dyn.side_effect_observed:
         return TARGET_APP
-    # No effect at all (x_a:Exploit_no_effect), or the attack not delivered: retry the PoC.
+    # No effect at all (x_a:Reach_eps), or the attack not delivered: retry the PoC.
     return TARGET_POC
 
 

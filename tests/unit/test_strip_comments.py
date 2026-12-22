@@ -619,7 +619,7 @@ NO_DOCS = APP.replace('"""Config service. Lines starting with # are skipped."""\
 
 def _not_admitted(source):
     v = _admitted()
-    v.v_dyn = fake_v_dyn(ok=False, failed=[("x_a", "Exploit_no_effect")])
+    v.v_dyn = fake_v_dyn(ok=False, failed=[("x_a", "Reach_eps")])
     return v
 
 

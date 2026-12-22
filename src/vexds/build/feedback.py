@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 
 from vexds.build.prompt import TARGET_APP
-from vexds.verify.chain import record, rows
+from vexds.verify.chain import reach, record, rows
 
 #: How many rejected attempts a prompt carries, the most recent ones (#80, Jawed).
 KEEP = 3
@@ -74,11 +74,11 @@ POC_NO_BENIGN = ("Your script does not handle `--benign`. With `--benign`, it mu
 
 def _forbidden() -> list[str]:
     """Names that would tell the model how the checks work: the predicates of Table 2's
-    rows (`rows.PREDICATES`, `Exploit`, `Blocked_t`, `api_c_in_Exec`, ...) and the names a
-    failure is split into (`Exploit_no_effect`, ...: `rows.CAUSES_OF`), the effect channels
-    and the runs' names. `Ok` is left out: the plain word must stay readable."""
+    rows (`rows.PREDICATES`: `Reach_eps`, `Halt_F_c`, `Blocked_t`, ...) and the names their
+    failures take (`Reach_H_c_order`, ...: `rows.causes_of`), the effect channels and the
+    runs' names. `Ok` and `Client` are left out: the plain words must stay readable."""
     from vexds.verify.chain import effects
-    words = {c for n in rows.PREDICATES if n != rows.OK for c in rows.causes_of(n)}
+    words = {c for n in rows.PREDICATES if n not in (rows.OK, rows.CLIENT) for c in rows.causes_of(n)}
     words |= {effects.FS_REGION, effects.SSRF_CANARY, effects.FILE_READ_CANARY, "x_a", "x_h"}
     return sorted(words, key=len, reverse=True)
 
@@ -142,7 +142,7 @@ def retry_feedback(v, target: str, seed) -> str:
         return _join(POC_CAUSED_EFFECT, _what_the_script_did(out.get("poc_actions"), cli=cli))
     if v.v_dyn.failed_on(record.RUN_HARMLESS, rows.NOT_EFF):
         return POC_BENIGN_HAD_EFFECT
-    if v.v_dyn.failed_on(record.RUN_ATTACK, rows.RECV):
+    if v.v_dyn.failed_on(record.RUN_ATTACK, rows.reach_(reach.RECV)):
         return POC_NOT_DELIVERED
     return _join(EFFECT_DID_NOT_APPEAR, _reported(out, "stderr", "answer"))
 
