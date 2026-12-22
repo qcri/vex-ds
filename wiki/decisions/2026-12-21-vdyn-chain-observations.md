@@ -234,11 +234,11 @@ not read by the new code, and no name map is kept: they are rebuilt with the cor
 
 ## For the paper (to send Mohannad)
 
-1. Def. run: Exec and Eff carry the time of first occurrence; Args is read at the consumer call c_P (api_c, or M.f
+1. Def. run: Exec and Eff carry the time of each occurrence (Reach may use any of them); Args is read at the consumer call c_P (api_c, or M.f
    when transitive) and recorded per chain function.
 2. A derived predicate Exploit next to Blocked_t.
 3. Table `tab:roles`: the bold cells above.
-4. Def. 3.1 defines H_c as calls within F_c: drop that, H_c is a set of calls in the code of P and E(P), and F_c
+4. Def. 3.1 defines H_c as calls within F_c: drop that, H_c is a set of calls of E(P) (the vulnerable code is never in P, l.179), reached after F_c, and F_c
    need not contain them (mlflow).
 5. A fourth effect kind, a deleted file (`file_delete`).
 
