@@ -1,9 +1,9 @@
-"""The unlocated-point rule the chain predicates (`reach`) read, and what the #188
+"""The unlocated-point rule the chain predicates (`steps`) read, and what the #188
 fixed-release audit reads (wiki/decisions/2026-12-21-vdyn-chain-observations.md).
 
 A chain point the tracer could not locate counts as not executed only where the mutation
 removes it (`removed`); anywhere else "never executes" on it is not measured
-(`not_located`). Blocked and Exploit are `reach.blocked` and `reach.exploit`.
+(`not_located`). Blocked and Exploit are `steps.blocked` and `steps.exploit`.
 """
 
 from __future__ import annotations
@@ -54,11 +54,11 @@ def not_located(ex: O.Exec, cls: str, *roles: str) -> str | None:
 
 @dataclass(frozen=True)
 class FixedAttack:
-    """What the audit's attack on Lib@fix reads: Eff, Recv and Reach(api_c), each None
+    """What the audit's attack on Lib@fix reads: Eff, Recv and Pass(api_c), each None
     when not measured (`not_measured` names why). The decision page's mapping:
 
         eff                                      effect_persists
-        not eff, recv and api_c_executed         blocked  (Reach(P,x,api_c))
+        not eff, recv and api_c_executed         blocked  (Pass(P,x,api_c))
         otherwise                                as #188 (no_reading when eff is None,
                                                  attack_not_delivered, delivery_not_recorded)
     Args at every level is recorded (`observe.args`), never decided on."""
@@ -69,8 +69,8 @@ class FixedAttack:
 
 
 def fixed_attack(xa_fix: RunRecord, chain: Chain) -> FixedAttack:
-    """The Lib@fix attack's readings (`FixedAttack`): api_c ∈ Exec is Reach(P,x,api_c)."""
-    from vexds.verify.chain import reach as S      # here: reach imports this module
+    """The Lib@fix attack's readings (`FixedAttack`): api_c ∈ Exec is Pass(P,x,api_c)."""
+    from vexds.verify.chain import steps as S      # here: steps imports this module
     missing: dict[str, str] = {}
 
     def read(name, fn):
@@ -82,7 +82,7 @@ def fixed_attack(xa_fix: RunRecord, chain: Chain) -> FixedAttack:
 
     effects = read("Eff", lambda: O.eff(xa_fix))
     got = read("Recv", lambda: O.recv(xa_fix))
-    reached = read("Exec", lambda: S.reach(xa_fix, chain, S.API_C))
+    reached = read("Exec", lambda: S.passes(xa_fix, chain, S.API_C))
     ran = None if reached is None else reached.holds
     if ran is False and reached.step == S.API_C and not reached.order and "not located" in reached.reason:
         # api_c not located on Lib@fix (a fix that moved or renamed it): "not called" is not

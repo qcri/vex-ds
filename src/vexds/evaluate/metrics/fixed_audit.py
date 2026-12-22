@@ -21,7 +21,7 @@ Writes, into --out:
   fixed-audit.csv    one row per seed: kind, seed, fixed release, outcome or cause, where
                      the audit stopped, flags, and the evidence (both harmless readings,
                      the answers compared, Exploit on the affected image, and Eff, Recv
-                     and Reach(api_c) of the attack on the fixed image)
+                     and Pass(api_c) of the attack on the fixed image)
   fixed-audit.json   the rows and every count: overall and per kind, outcomes, causes of
                      no verdict, flags
 and prints the counts. A seed in two parts counts in each (the kinds differ).

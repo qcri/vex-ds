@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 from vexds.verify.chain import observe as O
-from vexds.verify.chain import reach as S
+from vexds.verify.chain import steps as S
 from vexds.verify.chain import rows as R
 from vexds.verify.chain.record import DriverRecord, RunRecord, load_chain_events
 from vexds.verify.chain.seedchain import Chain, ChainFunction, tracer_config
@@ -107,8 +107,8 @@ def test_args_eq_compares_the_wrappers_arguments_not_api_cs(py, tmp_path):
     assert why and "c_P's (chainwrap.read_config" in why and "arguments differ" in why
     # The same runs read at api_c, as a direct seed would: the temp paths differ.
     assert "differ" in args_eq(xh, xa, DIRECT, R.VCCA)
-    # Reach(api_c) reads api_c, after c_P
-    assert S.reach(xa, TRANSITIVE, S.API_C).holds
+    # Pass(api_c) reads api_c, after c_P
+    assert S.passes(xa, TRANSITIVE, S.API_C).holds
 
 
 def test_an_unlocated_c_p_with_no_call_is_not_measured(py, tmp_path):

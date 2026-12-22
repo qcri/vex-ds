@@ -31,7 +31,7 @@ def _v(client: bool | None, actions=(), *, effect=False, output=None):
         v_spec=SimpleNamespace(ok=True), v_stat=SimpleNamespace(ok=True), v_stat_required=False,
         admitted=False,
         v_dyn=fake_v_dyn(ok=False, failed=[("x_a", "Client" if effect and client is False
-                                             else "Reach_eps")], x_a=x_a, app_output=output))
+                                             else "Pass_eps")], x_a=x_a, app_output=output))
 
 
 def test_a_payload_built_with_the_library_that_never_worked_is_told_what_the_app_said():

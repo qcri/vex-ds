@@ -1,4 +1,4 @@
-"""The chain predicates Reach(P,x,s), Halt(P,x,s) and Blocked(P,x,t): how far a run got
+"""The chain predicates Pass(P,x,s), Halt(P,x,s) and Blocked(P,x,t): how far a run got
 along the seed's chain, in order (wiki/decisions/2026-12-21-vdyn-chain-observations.md,
 "Table 2: the rows V_dyn checks (12-22: written over the chain)").
 
@@ -17,11 +17,11 @@ along the seed's chain, in order (wiki/decisions/2026-12-21-vdyn-chain-observati
     site   site_t, a point of Sites_t executed (the feature-off raise t put in place of
            cut(t): c_P for CNP and VCNIEP, F_c for VCNP; VCCA cuts nothing)
 
-Each step's time is one of its executions. Reach(s): every step up to s happens, each at or
+Each step's time is one of its executions. Pass(s): every step up to s happens, each at or
 after the previous one's chosen time (strictly after it for eps); steps that are the same
 function may share a time. A greedy pass, each step at its earliest execution not before the
 previous step's, decides it: an earlier choice never removes a later option. Halt(s):
-Reach(s), and the step of σ_c after s never executes in the whole run (start-up included);
+Pass(s), and the step of σ_c after s never executes in the whole run (start-up included);
 after site that is cut(t) for CNP and VCNIEP (c_P), H_c for VCNP. Blocked(P,x,t) =
 Halt(P,x,site) ∧ Err ⊆ Sites_t: a site run at start-up, before recv, does not count.
 
@@ -87,7 +87,7 @@ class StepNotMeasured(O.NotMeasured):
 
 @dataclass(frozen=True)
 class Outcome:
-    """Reach, Halt or Blocked: `holds`, else the step that failed, `order` when it executed
+    """Pass, Halt or Blocked: `holds`, else the step that failed, `order` when it executed
     but never in order (else it never executed), `ran` when it is the step after Halt's
     that executed, `err` for Blocked's error outside the sites, and why."""
     holds: bool
@@ -99,7 +99,7 @@ class Outcome:
 
     def name(self, predicate: str) -> str:
         """The failure's name: `<predicate>_<step>`, `_order` added for an order failure
-        (`Reach_F_c`, `Reach_eps_order`, `Blocked_site`), `<predicate>_halt_<step>` for the
+        (`Pass_F_c`, `Pass_eps_order`, `Blocked_site`), `<predicate>_halt_<step>` for the
         step after Halt's that ran (`Blocked_halt_H_c`), `<predicate>_err`."""
         if self.err:
             return f"{predicate}_err"
@@ -186,8 +186,8 @@ def _unresolved_note(r: RunRecord, chain: Chain, step: str) -> str:
     return P.unresolved_note(ex, *_roles(chain, step))
 
 
-def reach(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Outcome:
-    """Reach(P,x,step) on the run, along σ_c, or along σ_t for the feature-off class `cls`
+def passes(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Outcome:
+    """Pass(P,x,step) on the run, along σ_c, or along σ_t for the feature-off class `cls`
     (where `step` may be `SITE`). Raises `StepNotMeasured` (the step whose executions cannot
     be read, or that was capped, or an effect at an unknown time, before any order could be
     found)."""
@@ -235,10 +235,10 @@ def executions(r: RunRecord, chain: Chain, step: str, cls: str) -> tuple[int, ..
 
 
 def halt(r: RunRecord, chain: Chain, step: str, cls: str) -> Outcome:
-    """Halt(P,x,step): Reach(step), and the step of σ_c after it never executes in the whole
+    """Halt(P,x,step): Pass(step), and the step of σ_c after it never executes in the whole
     run; after `SITE`, the step `after_site` names. Raises `StepNotMeasured`."""
     step = c_p_step(chain) if step == C_P else step
-    got = reach(r, chain, step, cls)
+    got = passes(r, chain, step, cls)
     if not got.holds:
         return got
     sigma = steps_of(chain)
@@ -268,11 +268,11 @@ def blocked(r: RunRecord, chain: Chain, cls: str) -> Outcome:
 
 
 def exploit(r: RunRecord, chain: Chain) -> tuple[bool, str | None]:
-    """Exploit(P,x) = Reach(P,x,eps) ∧ Client(PoC): (holds, why not). The #188 audit's
+    """Exploit(P,x) = Pass(P,x,eps) ∧ Client(PoC): (holds, why not). The #188 audit's
     reference run on Lib@vuln decides it. Raises `observe.NotMeasured`."""
-    got = reach(r, chain, EPS)
+    got = passes(r, chain, EPS)
     if not got.holds:
-        return False, f"{got.name('Reach')}: {got.reason}"
+        return False, f"{got.name('Pass')}: {got.reason}"
     if not O.client(r):
         return False, "Client: the PoC did not stay a client (it acted itself)"
     return True, None

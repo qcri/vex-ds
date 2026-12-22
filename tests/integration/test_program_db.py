@@ -42,7 +42,7 @@ def _breakdown(admitted: bool) -> VerdictBreakdown:
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=ok, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=ok, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=fake_v_dyn(ok=ok, failed=() if ok else [("x_a", "Reach_eps")], detail="dyn"),
+        v_dyn=fake_v_dyn(ok=ok, failed=() if ok else [("x_a", "Pass_eps")], detail="dyn"),
     )
 
 

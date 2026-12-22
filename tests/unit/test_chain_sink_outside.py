@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vexds.verify.chain import reach as S
+from vexds.verify.chain import steps as S
 from vexds.verify.chain import rows as R
 from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord, load_chain_events
 from vexds.verify.chain.seedchain import Chain, ChainFunction, tracer_config

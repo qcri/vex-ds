@@ -374,7 +374,7 @@ def _verdict(*, runnable: bool, ok: bool, infra_error: str | None = None):
         infra_error=infra_error,
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=fake_v_dyn(ok=ok, failed=() if ok else [("x_a", "Reach_eps")],
+        v_dyn=fake_v_dyn(ok=ok, failed=() if ok else [("x_a", "Pass_eps")],
                          x_a=run_obs("x_a", started=runnable),
                          detail="dyn" if runnable else "program did not run"))
 

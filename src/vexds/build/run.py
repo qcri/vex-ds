@@ -325,11 +325,11 @@ def blame(v) -> str:
     if v.v_dyn.failed_on(RUN_HARMLESS, OK):
         return TARGET_APP
     # An effect from a PoC that stayed a client is the app's: with no sink hit before it
-    # (x_a:Reach_eps_order) the app made it without going through Lib's sink; or the chain
-    # stopped inside P before the sink (x_a:Reach_c_P ... x_a:Reach_H_c).
+    # (x_a:Pass_eps_order) the app made it without going through Lib's sink; or the chain
+    # stopped inside P before the sink (x_a:Pass_c_P ... x_a:Pass_H_c).
     if v.v_dyn.side_effect_observed:
         return TARGET_APP
-    # No effect at all (x_a:Reach_eps), or the attack not delivered: retry the PoC.
+    # No effect at all (x_a:Pass_eps), or the attack not delivered: retry the PoC.
     return TARGET_POC
 
 

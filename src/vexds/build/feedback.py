@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 
 from vexds.build.prompt import TARGET_APP
-from vexds.verify.chain import reach, record, rows
+from vexds.verify.chain import record, rows, steps
 
 #: How many rejected attempts a prompt carries, the most recent ones (#80, Jawed).
 KEEP = 3
@@ -74,8 +74,8 @@ POC_NO_BENIGN = ("Your script does not handle `--benign`. With `--benign`, it mu
 
 def _forbidden() -> list[str]:
     """Names that would tell the model how the checks work: the predicates of Table 2's
-    rows (`rows.PREDICATES`: `Exploit`, `Reach_H_c`, `Blocked`, ...) and the names their
-    failures take (`Reach_H_c_order`, `Blocked_halt_H_c`, ...: `rows.causes_of`), the effect channels and the
+    rows (`rows.PREDICATES`: `Exploit`, `Pass_H_c`, `Blocked`, ...) and the names their
+    failures take (`Pass_H_c_order`, `Blocked_halt_H_c`, ...: `rows.causes_of`), the effect channels and the
     runs' names. `Ok` and `Client` are left out: the plain words must stay readable."""
     from vexds.verify.chain import effects
     words = {c for n in rows.PREDICATES for c in (n, *rows.causes_of(n))} - {rows.OK, rows.CLIENT}
@@ -142,7 +142,7 @@ def retry_feedback(v, target: str, seed) -> str:
         return _join(POC_CAUSED_EFFECT, _what_the_script_did(out.get("poc_actions"), cli=cli))
     if v.v_dyn.failed_on(record.RUN_HARMLESS, rows.NOT_EFF):
         return POC_BENIGN_HAD_EFFECT
-    if v.v_dyn.failed_on(record.RUN_ATTACK, rows.reach_(reach.RECV)):
+    if v.v_dyn.failed_on(record.RUN_ATTACK, rows.pass_(steps.RECV)):
         return POC_NOT_DELIVERED
     return _join(EFFECT_DID_NOT_APPEAR, _reported(out, "stderr", "answer"))
 

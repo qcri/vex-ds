@@ -164,43 +164,43 @@ the additions and precisions, each with its reason. The module docstring is the 
   them and the VCCA mutator ships `data_<sha256[:12]><ext>`. Admission reads none of it.
 
 **Table 2 over the chain** (Jawed, 2026-12-22, decision page "12-22: written over the chain", 064066d1;
-`verify/chain/reach.py`, `rows.TABLE2`). σ_c = (recv, c_P, api_c, F_c, H_c, eps); a direct seed has no c_P step
+`verify/chain/steps.py`, `rows.TABLE2`). σ_c = (recv, c_P, api_c, F_c, H_c, eps); a direct seed has no c_P step
 (c_P is api_c). Step times: recv = `request_t` (http) or the `run` event (cli), only when Recv holds; c_P /
 api_c / F_c = call (or cap) events of their roles, one activation sharing its first time across roles; H_c =
 sink lines (with `harmful_calls: entry`, non-stub root-cause entries); eps = effect events; site = a line of
 Sites_t. cut(t) = c_P (CNP, VCNIEP), F_c (VCNP); σ_t = σ_c up to the step before cut(t), then site
-(`reach.steps_t`). `reach(r, chain, s[, cls])`: greedy earliest execution at or after the previous step's (eps
-strictly after). `halt(r, chain, s, cls)`: reach(s) and the next step of σ_c (after site: c_P for CNP/VCNIEP,
+(`steps.steps_t`). `passes(r, chain, s[, cls])` = Pass(P,x,s) (renamed from Reach, 94ae7d22: the paper's Reach(P) is V_stat's): greedy earliest execution at or after the previous step's (eps
+strictly after). `halt(r, chain, s, cls)`: Pass(s) and the next step of σ_c (after site: c_P for CNP/VCNIEP,
 H_c for VCNP) has no execution in the whole run (unlocated: only CNP/VCNP's removed points count as not run,
 else not measured). `blocked(r, chain, cls)` = Halt(site) ∧ Err ⊆ Sites_t (a start-up site does not count).
-`exploit()` = Reach(eps) ∧ Client, for the #188 audit's reference run; its fixed-image "api_c ran" is
-Reach(api_c). Rows: affected (Exploit | Reach_H_c, Ok, notEff; the harmless Reach_H_c is tentative, floor
-Reach_api_c); VCCA (Reach_H_c, notEff | Reach_H_c, Ok, notEff, Args_eq_x_a); VCNP (Blocked, notEff | notEff,
+`exploit()` = Pass(eps) ∧ Client, for the #188 audit's reference run; its fixed-image "api_c ran" is
+Pass(api_c). Rows: affected (Exploit | Pass_H_c, Ok, notEff; the harmless Pass_H_c is tentative, floor
+Pass_api_c); VCCA (Pass_H_c, notEff | Pass_H_c, Ok, notEff, Args_eq_x_a); VCNP (Blocked, notEff | notEff,
 Blocked_or_noSite); VCNIEP (Blocked, notEff | Blocked, notEff); CNP (Blocked, notEff | Blocked, notEff,
 Lib_absent) (d6789699). Blocked is Blocked(P,x,t), t the class (the paper's Blocked_t(P,x); 6e1a4987).
 Blocked_or_noSite (VCNP only): Blocked when a site ran, else Ok and H_c never ran.
 
-**Rejection causes** (12-22): Reach: `<run>:Reach_<step>` (never ran), `..._order` (ran, never in order).
-Exploit: its Reach cause, or `Client` (right after `Reach_recv`). Blocked: `Blocked_<step>[_order]` along σ_t
+**Rejection causes** (12-22): Pass: `<run>:Pass_<step>` (never ran), `..._order` (ran, never in order).
+Exploit: its Pass cause, or `Client` (right after `Pass_recv`). Blocked: `Blocked_<step>[_order]` along σ_t
 (`Blocked_recv`, `Blocked_c_P`, `Blocked_api_c`, `Blocked_site`), `Blocked_halt_<step>` (`c_P`, `api_c`, `H_c`:
 the step after the site ran), `Blocked_err`; VCNP's clean branch `noSite_Ok`, `noSite_H_c`, `noSite` (Sites_t not
 readable). A step that cannot be read names the step (reason `not measured: ...`). Any other
 predicate: its own name. `rows.causes_of`, `rows.affected_causes` (the SYNTH order, copied in
 `store.rejection.V_DYN_CHECKS`).
 
-Old -> new (affected row, SYNTH blame unchanged): `x_a:Recv` -> `x_a:Reach_recv` (PoC); `x_a:Exploit_no_effect`
--> `x_a:Reach_eps` (PoC, also when its time is not measured); `x_a:Exploit_poc_acted` -> `x_a:Client` (PoC);
-`x_a:Exploit_no_sink_before_effect` -> `x_a:Reach_eps_order` (consumer); `x_a:api_c_in_Exec` ->
-`x_a:Reach_c_P[_order]`, `x_a:Reach_api_c[_order]` (consumer); `x_a:F_c_before_sink` -> `x_a:Reach_F_c[_order]`,
-`x_a:Reach_H_c[_order]` (consumer); `x_h:Recv` -> `x_h:Reach_recv` (PoC); `x_h:api_c_in_Exec` ->
-`x_h:Reach_c_P[_order]`, `x_h:Reach_api_c[_order]` (consumer); new `x_h:Reach_F_c[_order]`,
-`x_h:Reach_H_c[_order]` (PoC: the harmless input misses the chain). Feature-off rows (no SYNTH blame): `Recv` ->
+Old -> new (affected row, SYNTH blame unchanged): `x_a:Recv` -> `x_a:Pass_recv` (PoC); `x_a:Exploit_no_effect`
+-> `x_a:Pass_eps` (PoC, also when its time is not measured); `x_a:Exploit_poc_acted` -> `x_a:Client` (PoC);
+`x_a:Exploit_no_sink_before_effect` -> `x_a:Pass_eps_order` (consumer); `x_a:api_c_in_Exec` ->
+`x_a:Pass_c_P[_order]`, `x_a:Pass_api_c[_order]` (consumer); `x_a:F_c_before_sink` -> `x_a:Pass_F_c[_order]`,
+`x_a:Pass_H_c[_order]` (consumer); `x_h:Recv` -> `x_h:Pass_recv` (PoC); `x_h:api_c_in_Exec` ->
+`x_h:Pass_c_P[_order]`, `x_h:Pass_api_c[_order]` (consumer); new `x_h:Pass_F_c[_order]`,
+`x_h:Pass_H_c[_order]` (PoC: the harmless input misses the chain). Feature-off rows (no SYNTH blame): `Recv` ->
 `Blocked_recv`; 12-21 `Blocked_t` -> `Blocked_site[_order]`, `Blocked_err`;
 `api_c_notin_Exec` (x_a) -> `Blocked_halt_api_c` / `Blocked_halt_c_P`; `api_c_in_Exec` (VCNP x_a) ->
 `Blocked_api_c[_order]`, `Blocked_c_P[_order]`; `H_c_notin_Exec` -> `Blocked_halt_H_c` (x_a; x_h when a site
 ran) or `noSite_H_c`; `api_c_notin_Exec` (VCNIEP x_h) -> `Blocked_halt_api_c` / `Blocked_halt_c_P`; `Blocked_t_or_noSite_and_Ok` ->
 `Blocked_*` (CNP, VCNIEP: always; VCNP: when a site ran), else `noSite_Ok` / `noSite` (VCNP). VCCA `H_c_in_Exec`
--> `Reach_H_c[_order]`; VCCA x_a `api_c_in_Exec` -> `Reach_*` up to `Reach_H_c[_order]`. A 12-21
+-> `Pass_H_c[_order]`; VCCA x_a `api_c_in_Exec` -> `Pass_*` up to `Pass_H_c[_order]`. A 12-21
 name raises OldVerdict in `report paper`.
 
 **Run record** (WP2 defines it in `chain/record.py`, WP3 builds it):

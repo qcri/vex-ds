@@ -10,7 +10,7 @@ import pytest
 
 from vexds.verify.chain import observe as O
 from vexds.verify.chain import predicates as P
-from vexds.verify.chain import reach as S
+from vexds.verify.chain import steps as S
 from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord, load_chain_events
 from vexds.verify.chain.seedchain import Chain, ChainFunction, tracer_config
 
@@ -209,7 +209,7 @@ def _exploit_holds(effects, sink_t, client_ok=True):
 
 
 def test_exploit_is_reach_eps_and_client():
-    """Exploit = Reach(P,x,eps) ∧ Client (12-22): the effect strictly after a sink hit that
+    """Exploit = Pass(P,x,eps) ∧ Client (12-22): the effect strictly after a sink hit that
     follows the root cause, and the PoC a client."""
     effects = [EffectEvent("fs_region", 50)]
     assert _exploit_holds(effects, 40) is True
@@ -228,11 +228,11 @@ SINKED = [ev(1, 200, "call", role="entry", fn="jinja2.Template", id=1, args={}),
 
 
 def test_the_audit_reference_is_exploit():
-    """The audit's attack on Lib@vuln decides Exploit (`reach.exploit`)."""
+    """The audit's attack on Lib@vuln decides Exploit (`steps.exploit`)."""
     assert S.exploit(rec(SINKED, effects=[EffectEvent("fs_region", 230)]), CHAIN) == (True, None)
     holds, why = S.exploit(rec(SINKED, effects=[EffectEvent("fs_region", 215)]), CHAIN)
-    assert not holds and why.startswith("Reach_eps_order: ")
-    assert S.exploit(rec(SINKED), CHAIN) == (False, "Reach_eps: no effect event")
+    assert not holds and why.startswith("Pass_eps_order: ")
+    assert S.exploit(rec(SINKED), CHAIN) == (False, "Pass_eps: no effect event")
     with pytest.raises(O.NotMeasured):
         S.exploit(rec(SINKED, effects=None), CHAIN)
 

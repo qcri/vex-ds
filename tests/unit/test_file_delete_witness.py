@@ -24,7 +24,7 @@ from vexds.spec.v2 import VDyn
 from vexds.verify import dyn
 from vexds.verify.chain import effects as E
 from vexds.verify.chain import observe
-from vexds.verify.chain import reach as S
+from vexds.verify.chain import steps as S
 from vexds.verify.chain import rows as R
 from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord, load_chain_events
 from vexds.verify.chain.seedchain import Chain, ChainFunction
@@ -122,7 +122,7 @@ def test_an_unknown_time_holds_eff_but_leaves_exploit_not_measured():
     with pytest.raises(observe.NotMeasured, match="unknown time"):
         S.exploit(xa, CHAIN)
     v = R.check("affected", xa, _run("x_h", []), CHAIN)
-    assert v.causes == ["x_a:Reach_eps"] and "not measured" in v.detail
+    assert v.causes == ["x_a:Pass_eps"] and "not measured" in v.detail
     # not Eff stays strict: a not_affected run with the marker gone fails it, time or not
     v = R.check("VCCA", _run("x_a", [EffectEvent(E.FILE_DELETE, None)]), _run("x_h", []), CHAIN)
     assert "x_a:notEff" in v.causes

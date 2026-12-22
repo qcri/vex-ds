@@ -77,9 +77,9 @@ def test_a_head_name_fq_call_is_traced(tmp_path):
     assert res and res[-1]["found"] is True, res
     calls = [e for e in events if e["ev"] == "call" and e["role"] == "entry"]
     assert calls and calls[0]["fn"] == "chainlib.Template.render"
-    # api_c ran: VCCA's Reach(api_c) holds on it.
+    # api_c ran: VCCA's Pass(api_c) holds on it.
     v = R.check("VCCA", _run("x_a", events), _run("x_h", events), seed_chain(seed))
-    assert "x_a:Reach_api_c" not in v.causes, v.detail
+    assert "x_a:Pass_api_c" not in v.causes, v.detail
 
 
 def test_an_unresolvable_fq_call_is_not_located_and_the_row_rejects(tmp_path):
@@ -90,8 +90,8 @@ def test_an_unresolvable_fq_call_is_not_located_and_the_row_rejects(tmp_path):
     assert not [e for e in events if e["ev"] == "call" and e["role"] == "entry"]
     chain = seed_chain(seed)
     # api_c not located: no site ran (this app has none), so Blocked fails at the site;
-    # Reach(api_c) fails.
+    # Pass(api_c) fails.
     v = R.check("VCNIEP", _run("x_a", events), _run("x_h", events), chain)
     assert v.causes == ["x_a:Blocked_site", "x_h:Blocked_site"]
     v = R.check("VCCA", _run("x_a", events), _run("x_h", events), chain)
-    assert "x_a:Reach_api_c" in v.causes and "not located: entry" in v.detail
+    assert "x_a:Pass_api_c" in v.causes and "not located: entry" in v.detail

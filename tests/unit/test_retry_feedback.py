@@ -34,18 +34,18 @@ CONSTRUCTOR_ERROR = (
     "'tag:yaml.org,2002:python/object/apply:builtins.open'\n"
     "----------------------------------------")
 #: The names of the checks: the predicates of Table 2's rows and the effect channels.
-CHECKS = ["Exploit", "Reach_", "Blocked_", "noSite", "Lib_absent", "Args_eq_x_a", "notEff",
+CHECKS = ["Exploit", "Pass_", "Blocked_", "noSite", "Lib_absent", "Args_eq_x_a", "notEff",
           "fs_region", "ssrf_canary", "file_read_canary", "x_a", "x_h"]
 
 
 def _v(*, spec=True, stat=True, stat_required=True, runnable=True, effect=False,
        admitted=False, failed=(), acted=None, output=None,
-       detail="rejected by affected x_a:Reach_eps (no effect event)"):
+       detail="rejected by affected x_a:Pass_eps (no effect event)"):
     """`failed`: the row's failed predicates [(run, predicate)]; `acted`: the PoC's own
     actions on the attack run (Client(PoC) then fails)."""
     x_a = run_obs("x_a", started=runnable, eff=["fs_region"] if effect else [],
                   client=False if acted is not None else True, poc_actions=acted or [])
-    failed = list(failed) or [("x_a", "Reach_eps")]
+    failed = list(failed) or [("x_a", "Pass_eps")]
     return SimpleNamespace(
         v_spec=SimpleNamespace(ok=spec), v_stat=SimpleNamespace(ok=stat),
         v_stat_required=stat_required, admitted=admitted,
@@ -76,7 +76,7 @@ def test_the_pyyaml_case_tells_the_next_poc_what_the_app_said():
     (dict(effect=True), "app", "did not cause it"),
     (dict(acted=[{"event": "open", "target": "/x"}]), "poc", fb.POC_CAUSED_EFFECT),
     (dict(failed=[("x_h", "notEff")]), "poc", fb.POC_BENIGN_HAD_EFFECT),
-    (dict(failed=[("x_a", "Reach_recv"), ("x_a", "Reach_eps")]), "poc", fb.POC_NOT_DELIVERED),
+    (dict(failed=[("x_a", "Pass_recv"), ("x_a", "Pass_eps")]), "poc", fb.POC_NOT_DELIVERED),
     (dict(), "poc", fb.EFFECT_DID_NOT_APPEAR),
 ])
 def test_each_failure_gets_its_sentence(kwargs, target, sentence):
@@ -86,10 +86,10 @@ def test_each_failure_gets_its_sentence(kwargs, target, sentence):
 
 
 @pytest.mark.parametrize("cause,kwargs,target,sentence", [
-    ("Reach_eps", dict(), "poc", fb.EFFECT_DID_NOT_APPEAR),
+    ("Pass_eps", dict(), "poc", fb.EFFECT_DID_NOT_APPEAR),
     ("Client", dict(effect=True, acted=[{"event": "open", "target": "/x"}]), "poc",
      fb.POC_CAUSED_EFFECT),
-    ("Reach_eps_order", dict(effect=True), "app", "did not cause it"),
+    ("Pass_eps_order", dict(effect=True), "app", "did not cause it"),
 ])
 def test_each_reason_exploit_fails_blames_its_target(cause, kwargs, target, sentence):
     """Jawed, 2026-12-22: no effect at all and a PoC that acted itself retry the PoC; an
@@ -114,7 +114,7 @@ def test_the_app_failing_a_harmless_input_shows_its_benign_output():
 # --------------------------------------------------------------------------
 
 
-LEAKY = ("x_a:Exploit x_a:Reach_eps (no effect) x_a:Reach_eps_order Blocked_halt_H_c Reach_H_c_order "
+LEAKY = ("x_a:Exploit x_a:Pass_eps (no effect) x_a:Pass_eps_order Blocked_halt_H_c Pass_H_c_order "
          "x_h:notEff noSite_H_c fs_region Blocked_or_noSite")
 
 
@@ -123,7 +123,7 @@ LEAKY = ("x_a:Exploit x_a:Reach_eps (no effect) x_a:Reach_eps_order Blocked_halt
     (dict(failed=[("x_h", "Ok")]), "app"), (dict(effect=True), "app"),
     (dict(acted=[{"event": "open", "target": "/x"}]), "poc"),
     (dict(failed=[("x_h", "notEff")]), "poc"),
-    (dict(failed=[("x_a", "Reach_recv")]), "poc"), (dict(), "poc"),
+    (dict(failed=[("x_a", "Pass_recv")]), "poc"), (dict(), "poc"),
 ])
 def test_no_feedback_names_a_check(kwargs, target):
     """Not even when the app's own output contains them, and never the verdict's

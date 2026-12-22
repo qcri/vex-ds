@@ -5,8 +5,8 @@ predicate of a row is required; one that cannot be evaluated (a collector gave n
 so the sample is rejected, naming it.
 
     class     x_a                  x_h
-    affected  Exploit              Reach(H_c); Ok; notEff
-    VCCA      Reach(H_c); notEff   Reach(H_c); Ok; notEff; Args = Args(P,x_a)
+    affected  Exploit              Pass(H_c); Ok; notEff
+    VCCA      Pass(H_c); notEff   Pass(H_c); Ok; notEff; Args = Args(P,x_a)
     VCNP      Blocked; notEff      notEff; Blocked, or (no site, Ok, H_c not in Exec)
     VCNIEP    Blocked; notEff      Blocked; notEff
     CNP       Blocked; notEff      Blocked; notEff; Lib not in E(P)
@@ -16,8 +16,8 @@ page, 6e1a4987).
 
 Predicate names (ASCII, stable):
 
-    Exploit              Exploit(P,x) = Reach(P,x,eps) ∧ Client(PoC)
-    Reach_<s>            Reach(P,x,s), s a step of σ_c (`reach.STEPS`)
+    Exploit              Exploit(P,x) = Pass(P,x,eps) ∧ Client(PoC)
+    Pass_<s>            Pass(P,x,s), s a step of σ_c (`steps.STEPS`)
     Blocked              Blocked(P,x,t) = Halt(P,x,site_t) ∧ Err ⊆ Sites_t, along σ_t
     Blocked_or_noSite    Blocked, or Exec ∩ Sites_t = ∅, Ok and H_c ∉ Exec, the whole
                          run (VCNP's harmless input may never enter F_c)
@@ -27,9 +27,9 @@ Predicate names (ASCII, stable):
     Args_eq_x_a          Args(P,x_h,c_P) = Args(P,x_a,c_P), c_P the consumer call
 
 A failed predicate is a rejection cause `<run>:<name>` (`causes_of`) that names the step or
-part that failed. Reach: `Reach_<step>` (`x_a:Reach_F_c`), with `_order` when the step
-executed but never in order (`x_a:Reach_eps_order`: an effect, none after the sink).
-Exploit: its Reach failure, or `Client` (named right after `Reach_recv`: an effect beside a
+part that failed. Pass: `Pass_<step>` (`x_a:Pass_F_c`), with `_order` when the step
+executed but never in order (`x_a:Pass_eps_order`: an effect, none after the sink).
+Exploit: its Pass failure, or `Client` (named right after `Pass_recv`: an effect beside a
 PoC that acted itself says nothing about P). Blocked: `Blocked_<step>[_order]` along σ_t
 (`Blocked_site`: no site after recv), `Blocked_halt_<step>` (the step after the site ran),
 `Blocked_err` (an error raised elsewhere). Its clean branch: `noSite_Ok`, `noSite_H_c`
@@ -46,7 +46,7 @@ from typing import Callable
 
 from vexds.verify.chain import observe as O
 from vexds.verify.chain import predicates as P
-from vexds.verify.chain import reach as S
+from vexds.verify.chain import steps as S
 from vexds.verify.chain.record import RUN_ATTACK, RUN_HARMLESS, RunRecord
 from vexds.verify.chain.seedchain import Chain
 
@@ -65,7 +65,7 @@ CLASS_OF_JUSTIFICATION = {
 #: The prefix of an OBF variant's class, before its parent's (`OBF:VCNP`).
 OBF_PREFIX = "OBF:"
 
-REACH = "Reach"
+PASS = "Pass"
 EXPLOIT = "Exploit"
 CLIENT = "Client"
 BLOCKED = "Blocked"
@@ -79,9 +79,9 @@ LIB_ABSENT = "Lib_absent"
 ARGS_EQ = "Args_eq_x_a"
 
 
-def reach_(step: str) -> str:
-    """The name of Reach(P,x,step) (`Reach_eps`)."""
-    return f"{REACH}_{step}"
+def pass_(step: str) -> str:
+    """The name of Pass(P,x,step) (`Pass_eps`)."""
+    return f"{PASS}_{step}"
 
 
 @dataclass(frozen=True)
@@ -94,9 +94,9 @@ class Row:
 #: Table 2, one row per class (the decision page's 12-22 table).
 TABLE2: dict[str, Row] = {r.cls: r for r in (
     Row(AFFECTED, (EXPLOIT,),
-                  (reach_(S.H_C), OK, NOT_EFF)),
-    Row(VCCA,     (reach_(S.H_C), NOT_EFF),
-                  (reach_(S.H_C), OK, NOT_EFF, ARGS_EQ)),
+                  (pass_(S.H_C), OK, NOT_EFF)),
+    Row(VCCA,     (pass_(S.H_C), NOT_EFF),
+                  (pass_(S.H_C), OK, NOT_EFF, ARGS_EQ)),
     Row(VCNP,     (BLOCKED, NOT_EFF),
                   (NOT_EFF, BLOCKED_OR_CLEAN)),
     Row(VCNIEP,   (BLOCKED, NOT_EFF),
@@ -124,16 +124,16 @@ _CLEAN_CAUSES = (f"{NO_SITE}_{OK}", f"{NO_SITE}_{S.H_C}", NO_SITE)
 
 
 def causes_of(name: str) -> tuple[str, ...]:
-    """The names a failed predicate `name` is recorded under, in the chain's order. Reach_s:
-    each step up to s (`Reach_<t>`, `Reach_<t>_order`). Exploit: Reach_eps's, Client right
-    after Reach_recv. Blocked: `_BLOCKED_CAUSES`; its clean branch adds `_CLEAN_CAUSES`.
+    """The names a failed predicate `name` is recorded under, in the chain's order. Pass_s:
+    each step up to s (`Pass_<t>`, `Pass_<t>_order`). Exploit: Pass_eps's, Client right
+    after Pass_recv. Blocked: `_BLOCKED_CAUSES`; its clean branch adds `_CLEAN_CAUSES`.
     Any other predicate: its own name."""
     pred, _, step = name.partition("_")
-    if pred == REACH and step in S.STEPS:
-        return tuple(_step_causes(REACH, S.STEPS[:S.STEPS.index(step) + 1]))
+    if pred == PASS and step in S.STEPS:
+        return tuple(_step_causes(PASS, S.STEPS[:S.STEPS.index(step) + 1]))
     if name == EXPLOIT:
-        reach = causes_of(reach_(S.EPS))
-        return reach[:1] + (CLIENT,) + reach[1:]
+        passed = causes_of(pass_(S.EPS))
+        return passed[:1] + (CLIENT,) + passed[1:]
     if name == BLOCKED:
         return _BLOCKED_CAUSES
     if name == BLOCKED_OR_CLEAN:
@@ -220,14 +220,14 @@ def _blocked_or_clean(r, o, c, k):
 
 
 def _exploit(r, _o, c, _k):
-    """Exploit = Reach(eps) ∧ Client: an undelivered attack names recv, then an acting PoC
+    """Exploit = Pass(eps) ∧ Client: an undelivered attack names recv, then an acting PoC
     names Client before the chain's later steps."""
     try:
-        got = S.reach(r, c, S.EPS)
-        failure = None if got.holds else (got.name(REACH), got.reason)
+        got = S.passes(r, c, S.EPS)
+        failure = None if got.holds else (got.name(PASS), got.reason)
     except S.StepNotMeasured as nm:
-        failure = (reach_(nm.step), f"not measured: {nm}")
-    if failure is not None and failure[0] == reach_(S.RECV):
+        failure = (pass_(nm.step), f"not measured: {nm}")
+    if failure is not None and failure[0] == pass_(S.RECV):
         return failure
     try:
         if not O.client(r):
@@ -237,13 +237,13 @@ def _exploit(r, _o, c, _k):
     return failure
 
 
-def _reach(step: str) -> Pred:
+def _pass(step: str) -> Pred:
     def pred(r, _o, c, _k):
         try:
-            got = S.reach(r, c, step)
+            got = S.passes(r, c, step)
         except S.StepNotMeasured as nm:
-            return reach_(nm.step), f"not measured: {nm}"
-        return None if got.holds else (got.name(REACH), got.reason)
+            return pass_(nm.step), f"not measured: {nm}"
+        return None if got.holds else (got.name(PASS), got.reason)
     return pred
 
 
@@ -303,8 +303,8 @@ _FIXED: dict[str, Pred] = {
 
 def _predicate(name: str) -> Pred:
     pred, _, step = name.partition("_")
-    if pred == REACH and step in S.STEPS:
-        return _reach(step)
+    if pred == PASS and step in S.STEPS:
+        return _pass(step)
     return _FIXED[name]
 
 
