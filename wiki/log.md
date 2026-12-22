@@ -999,3 +999,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-22] code | Table 2 written over the chain | claude (vex-ds-v4-hs)
 - V_dyn's rows are Reach/Halt over σ = (recv, c_P, api_c, F_c, H_c, eps) (verify/chain/reach.py); causes name the failing step (x_a:Reach_F_c, x_a:Reach_eps_order, x_a:Halt_H_c), blame kept per old cause (decisions/2026-12-21-vdyn-chain-observations, 12-22 table); handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-22] code | Blocked_t over the mutant's chain | claude (vex-ds-v4-hs)
+- Blocked_t = Halt(site_t) ∧ Err ⊆ Sites_t along σ_t (cut(t): c_P for CNP/VCNIEP, F_c for VCNP), a start-up site no longer counts; the feature-off rows and Exploit follow the decision page's 12-22 table; causes Blocked_site, Blocked_halt_<step>, Blocked_err, noSite_*; handoff/2026-12-21-vdyn-chain updated.
