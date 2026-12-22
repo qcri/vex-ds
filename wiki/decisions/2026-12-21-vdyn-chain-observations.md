@@ -35,6 +35,9 @@ on branch `vex-ds-v4-hs/vdyn-chain`, stacked on PR #188 (issue #186). Replaces t
 | 12-21 (later) | Each chain part is given at function level: the entry point as `module:qualname` (public import path), the root cause as `file: qualname`, the sink as its function plus the callee names. Line numbers and code snippets are trace evidence, not input: lines differ between Lib@vuln and Lib@fix, and `ast` finds the call lines on each release. |
 | 12-21 (later) | A new effect, `file_delete`: a marker file in the watched directory must disappear (gitpython CVE-2026-44243 deletes a file; no witness saw a deletion). |
 | 12-21 (later) | The seed format is Catherine's and is not final: this PR reads today's fields through the one accessor `verify/chain/seedchain.py`; a clean chain-first seed format is proposed to her separately (`wiki/suggestions/`), and the root-cause list stays as drafted until that is agreed. |
+| 12-22 | **The consumer call c_P**: the call P itself makes, which the mutations change: api_c for a direct seed, the `reach_via` wrapper M.f for a transitive one (Table 2's V_spec column already says "a call of api_c or of M.f"). The chain is c_P → api_c → root cause → sink → effect (c_P = api_c when direct). Args(P,x) and VCCA's constant are read at c_P; "api_c ∈ / ∉ Exec" stay on api_c. |
+| 12-22 | **D6/P8 come back in the tracer**: at c_P only, an argument that is an existing file path (D6: ply, monai, snorkel) or a loopback URL (P8: SSRF seeds) has its bytes recorded (capped, hashed) in a side file; the VCCA mutator ships them and points the constant at the shipped copy. Mutation input only; admission does not read it. |
+| 12-22 | **A failed Exploit names its reason**: `x_a:Exploit_no_effect` and `x_a:Exploit_poc_acted` blame the PoC; `x_a:Exploit_no_sink_before_effect` blames the app (the program made the effect without Lib's sink); a not-measured Exploit keeps `x_a:Exploit`. |
 | 12-21 | The audit's attack on Lib@vuln (the reference run) decides Exploit, so the reference checks the chain too. |
 
 ## The chain of a seed
@@ -140,8 +143,7 @@ tree; 1.1 to 2.6 times the run time when tracing every call, and this tracer fol
 The 20 probe classes and `resources/probes.yaml`; coverage.py in the runner and the harness exclusions for it
 (`build/manifests.py` `HARNESS_DISTS`, `sandbox/docker.py`); the setprofile sink hook and `_SinkImportWatch`; the
 runner's own copy of the raise-line scan (the tracer finds the sites with one stdlib scan); the per-seed probe exceptions; `BENIGN_ROLES`,
-`JUSTIFICATION_BENIGN_ROLES`, `FIXED_ROLES` and `must_measure`; the nonce check (the variable stays unread until a
-later PR removes it with the PoC prompt text that mentions it, if any). Stored builds made before this PR are
+`JUSTIFICATION_BENIGN_ROLES`, `FIXED_ROLES` and `must_measure`; the nonce check (and `VEXDS_NONCE` with it). Stored builds made before this PR are
 not read by the new code, and no name map is kept: they are rebuilt with the corrected chain seeds (Jawed,
 12-21). Until then, old stores are reported from a checkout of #188's head.
 
@@ -164,9 +166,18 @@ not read by the new code, and no name map is kept: they are rebuilt with the cor
 - **A class with no row** in Table 2 (IMAE, which `check_before_call` / `insert_sanitizer` can build but no paper
   seed declares) is refused before any run, cause `no_row`.
 
+- **Accepted from the code review (12-22)**: the watched-directory effect is timed by the inotify event (fallback
+  max(mtime, ctime)), not `st_mtime_ns`, since mtime can lag or be backdated; Blocked_t reads "a site ran" in the
+  request window and Err over the whole run; `VEXDS_NONCE` is removed entirely (nothing read it); on Python 3.12+ a
+  sink call inside a comprehension is counted on the enclosing line (comprehensions are inlined), a documented
+  limit; the sites are today's structural rule (guard `else`, `except ImportError`, stub), one copy, in the tracer;
+  `via_lib` uses the distribution's RECORD (#105); Args compares sha256 of the full argument repr, and a shortened
+  repr is never used as a literal.
+
 ## For the paper (to send Mohannad)
 
-1. Def. run: Exec and Eff carry the time of first occurrence; Args is defined per chain function.
+1. Def. run: Exec and Eff carry the time of first occurrence; Args is read at the consumer call c_P (api_c, or M.f
+   when transitive) and recorded per chain function.
 2. A derived predicate Exploit next to Blocked_t.
 3. Table `tab:roles`: the bold cells above.
 4. Def. 3.1 defines H_c as calls within F_c: drop that, H_c is a set of calls in the code of P and E(P), and F_c
