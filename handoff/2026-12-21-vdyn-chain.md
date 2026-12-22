@@ -142,6 +142,13 @@ the additions and precisions, each with its reason. The module docstring is the 
 - `end` (`dropped`: {"role fn": n}) at atexit only: absent after os._exit or a kill, which lose nothing else
   (each event is written when it happens).
 
+**Rejection causes** (Jawed, 2026-12-22): a failed `x_a:Exploit` is named by why
+(`rows.CAUSES_OF`): `x_a:Exploit_no_effect` (no effect event; blames the PoC),
+`x_a:Exploit_poc_acted` (an effect and not Client(PoC); the PoC), `x_a:Exploit_no_sink_before_effect` (an
+effect with no sink hit of the request before it; the consumer). Client is read before the sink's order.
+Not measured keeps `x_a:Exploit` (PoC). Registered in `store/rejection.py` (V_DYN_CHECKS, BLAMED_BY_CAUSE),
+`report paper`'s CAUSES and the rejection patterns; the decision page still names `x_a:Exploit` only.
+
 **Run record** (WP2 defines it in `chain/record.py`, WP3 builds it):
 `RunRecord(run: "x_a"|"x_h", image: "vuln"|"fix", driver: DriverRecord(started, delivered, status, exit_code,
 answer), chain: list[dict] | None, effects: list[EffectEvent(channel, t, detail)] | None,

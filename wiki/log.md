@@ -990,3 +990,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-21] code | V_dyn chain integration (WP3) | claude (vex-ds-v4-hs)
 - V_dyn reads the paper's observations from one chain trace per run and admits by the rows of Table 2 (decisions/2026-12-21-vdyn-chain-observations); the 20 probes, probes.yaml and coverage.py are gone; the sink may lie outside F_c and a `file_delete` witness exists; handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-22] code | x_a:Exploit split by reason | claude (vex-ds-v4-hs)
+- x_a:Exploit is split by reason into Exploit_no_effect / Exploit_poc_acted (PoC) and Exploit_no_sink_before_effect (consumer); not measured keeps x_a:Exploit (Jawed's blame decision).
