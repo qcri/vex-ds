@@ -102,10 +102,10 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked_t
 | Class | Attack run x_a | Harmless run x_h |
 |---|---|---|
 | affected | Exploit | Reach(H_c); Ok; ¬Eff (tentative, see below) |
-| VCCA | Reach(api_c); ¬Eff | Reach(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
-| VCNP | Blocked_t; ¬Eff | Reach(recv); ¬Eff; Blocked_t, or Exec ∩ Sites_t = ∅ and Ok and H_c ∉ Exec |
-| VCNIEP | Blocked_t; ¬Eff | Reach(recv); ¬Eff; Blocked_t, or Exec ∩ Sites_t = ∅ and Ok and c_P ∉ Exec |
-| CNP | Blocked_t; ¬Eff | Reach(recv); ¬Eff; Lib ∉ E(P); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok |
+| VCCA | Reach(H_c); ¬Eff | Reach(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
+| VCNP | Blocked_t; ¬Eff | ¬Eff; Blocked_t, or Exec ∩ Sites_t = ∅ and Ok and H_c ∉ Exec |
+| VCNIEP | Blocked_t; ¬Eff | Blocked_t; ¬Eff |
+| CNP | Blocked_t; ¬Eff | Blocked_t; ¬Eff; Lib ∉ E(P) |
 | OBF variant | its parent class's row | its parent class's row |
 
 **Notes on the rows:**
@@ -119,6 +119,18 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked_t
 - **Stricter than the 12-21 form:**
   - VCCA's harmless run reaches the root cause before the sink.
   - Blocked_t requires the site after recv and the chain halted there.
+
+**Settled from the paper's build (Jawed, 12-22):**
+- **VCCA's attack run requires Reach(H_c).** The attack still runs the vulnerable code up to the sink, and
+  only the constant argument keeps the effect away.
+- **Reach(recv) is dropped from the feature-off harmless runs.** It is redundant: Blocked_t starts with recv,
+  and Ok implies that P received x.
+- **CNP and VCNIEP harmless runs require Blocked_t only.** Their site replaces c_P, which the harmless input
+  also calls (same entry point). In all-repack-35c01bab, every CNP and VCNIEP harmless run hit its site:
+  28 + 35 admitted samples, 37 + 59 OBF.
+- **VCNP keeps the no-site branch.** Its harmless input may never enter F_c: 7 admitted samples (+10 OBF)
+  took it, namely PyYAML CVE-2020-14343 direct and transitive, and 5 real-world apps on GHSA-wf5f-4jwr-ppcp.
+  These parents would fail the tentative Reach(H_c) on the affected harmless run.
 
 **Rejection causes:** a cause names the run, the predicate and the step that failed, e.g. `x_a:Reach_F_c` or
 `x_a:Blocked_halt_H_c`. Blame keeps the 12-22 split:
