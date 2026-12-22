@@ -83,60 +83,49 @@ Dropped with no replacement: `app_audit` (diagnostic; the raw events stay in the
 
 ## Table 2: the rows V_dyn checks (12-22: written over the chain)
 
-Decided by Jawed on 2026-12-22. This replaces the 12-21 form of this table, kept below for the record. The
-chain predicates say how far a run got along the seed's chain, in order. Recv, "api_c ∈ / ∉ Exec", the
-root-cause check, "H_c ∩ Exec" and Exploit's ordering all become cases of them.
+Decided by Jawed on 2026-12-22. This replaces the 12-21 form, which is kept below for the record. The chain
+predicates say how far a run got along the seed's chain, in order. Recv, "api_c ∈ / ∉ Exec", the root-cause
+check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked_t is redefined over the same chain.
 
-**The chain of steps** σ = ⟨ recv, c_P, api_c, F_c, H_c, ε_c ⟩:
-- `recv`: x arrived. http: the PoC's first accepted request. CLI: P started with the payload.
-- `c_P`: P's call. It is the same step as api_c for a direct seed.
-- `api_c`: the entry point entered.
-- `F_c`: a root-cause function entered.
-- `H_c`: a sink line executed.
-- `ε_c`: an effect event outside P.
-
-Each step's time is one of its executions.
-
-| Predicate | Definition |
+| Symbol | Definition |
 |---|---|
-| **Reach(P,x,s)** | every step of σ up to s happens, each at or after the previous one (strictly after it for ε_c); each step's time can be any of its executions |
-| **Halt(P,x,s)** | Reach(P,x,s), and the step after s never executes in the run (start-up included) |
+| step | a set of events of a run that marks one stage of the vulnerability; a run passes a step at time t when one of its events happens at t |
+| **σ_c** (the seed's chain) | ⟨recv, c_P, api_c, F_c, H_c, ε_c⟩: recv = x arrives in P (http: the PoC's first accepted request; CLI: P started with the payload); c_P = a call of P to api_c, or to M.f (the same step as api_c for a direct seed); api_c = api_c entered; F_c = a function of F_c entered; H_c = a call of H_c executed; ε_c = an effect event |
+| **cut(t)** | the step of σ_c that transformation t disables: c_P for CNP and VCNIEP (the guarded use or call), F_c for VCNP (the replaced functions); VCCA cuts nothing |
+| **Sites_t** | the program points t puts in place of cut(t): the raise that replaces each guarded use or call (CNP, VCNIEP), the stub that replaces each function of F_c (VCNP). This is the paper's own list (l.340–344), tied to a step |
+| **σ_t** (the mutant's chain) | σ_c up to the step before cut(t), then site_t, a step passed when a point of Sites_t executes. CNP and VCNIEP: ⟨recv, site_t⟩; VCNP: ⟨recv, c_P, api_c, site_t⟩ |
+| **Reach(P,x,s)** | P passes every step of its chain up to s, each at or after the previous one (strictly after it for ε_c); each step's time can be any of its executions |
+| **Halt(P,x,s)** | Reach(P,x,s), and the step of σ_c that follows s is never passed in the run (start-up included). After site_t, that step is cut(t)'s successor for VCNP (H_c) and cut(t) itself for CNP and VCNIEP (c_P) |
+| **Blocked_t(P,x)** | Halt(P,x,site_t) ∧ Err(P,x) ⊆ Sites_t: the site was reached after the input arrived, the chain went no further, and the only error came from the site. It refines the paper's Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t: a site run at start-up, before recv, no longer counts |
 | Exploit(P,x) | Reach(P,x,ε_c) ∧ Client(PoC) |
-| Blocked_t(P,x) | Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t (the paper's, unchanged: a site of t ran and no other error escaped) |
-| **Stopped_t(P,x,s)** | Halt(P,x,s) ∧ Blocked_t(P,x): the chain stopped at s, because of the mutation's site, with no other error (Jawed, 12-22) |
-
-**What follows from the ordering:**
-- "During the request" needs no rule of its own: every step comes after recv.
-- "The root cause before the sink" is the order F_c ≤ H_c.
-- Steps that are the same function (c_P = api_c; an entry point that is also the root cause or the sink;
-  `harmful_calls: entry`) may share a time.
 
 | Class | Attack run x_a | Harmless run x_h |
 |---|---|---|
-| affected | Reach(ε_c); Client(PoC) (= Exploit) | Reach(H_c); Ok; ¬Eff |
+| affected | Exploit | Reach(H_c); Ok; ¬Eff (tentative, see below) |
 | VCCA | Reach(api_c); ¬Eff | Reach(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
-| VCNP | Stopped_t(F_c); ¬Eff | Reach(recv); Stopped_t(F_c), or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; H_c ∉ Exec |
-| VCNIEP | Stopped_t(recv); ¬Eff | Reach(recv); Stopped_t(recv), or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; c_P ∉ Exec |
-| CNP | Stopped_t(recv); ¬Eff | Reach(recv); Stopped_t(recv), or Exec ∩ Sites_t = ∅ and Ok; ¬Eff; Lib ∉ E(P) |
+| VCNP | Blocked_t; ¬Eff | Reach(recv); ¬Eff; Blocked_t, or Exec ∩ Sites_t = ∅ and Ok and H_c ∉ Exec |
+| VCNIEP | Blocked_t; ¬Eff | Reach(recv); ¬Eff; Blocked_t, or Exec ∩ Sites_t = ∅ and Ok and c_P ∉ Exec |
+| CNP | Blocked_t; ¬Eff | Reach(recv); ¬Eff; Lib ∉ E(P); Blocked_t, or Exec ∩ Sites_t = ∅ and Ok |
 | OBF variant | its parent class's row | its parent class's row |
 
-**Where the chain stops:**
-- CNP and VCNIEP stop right after the input arrives: the guarded call c_P never runs.
-- VCNP stops at the root cause: the stub runs and raises, and no sink line ever runs.
-
-**Against the 12-21 form:**
-- **Unchanged in meaning:** affected, VCNP, VCNIEP and CNP. VCNIEP's "api_c ∉ Exec" is now "c_P ∉ Exec", which for a transitive seed means M.f never runs.
-- **Stricter:** VCCA's harmless run must now reach the root cause before the sink (it reached the sink before).
-- **Stricter (Jawed, 12-22):** the affected harmless run must reach the sink, after the root cause: Reach(H_c),
-  not Reach(api_c). The harmless input goes through the same chain as the attack and only the effect is
-  missing. Tentative: the floor is Reach(api_c) (the paper's "same entry point", l.169–171); Jawed chooses
-  between Reach(api_c) and Reach(H_c) once the rerun shows how far each harmless run gets along σ.
+**Notes on the rows:**
+- **Shared times:** steps that are the same function may share a time (c_P = api_c; an entry point that is also
+  the root cause or the sink; `harmful_calls: entry`).
+- **Reach includes Recv:** Reach(·) starts with recv, so Recv is part of every Reach.
+- **Implied:** api_c ∉ Exec for CNP (Lib is absent).
+- **The affected harmless run is tentative.** Reach(H_c) (Jawed, 12-22) is stricter than the paper's Ok; ¬Eff.
+  The floor is Reach(api_c), the paper's "same entry point" (l.169–171). Jawed chooses between them once the
+  rerun shows how far each harmless run gets along σ_c.
+- **Stricter than the 12-21 form:**
+  - VCCA's harmless run reaches the root cause before the sink.
+  - Blocked_t requires the site after recv and the chain halted there.
 
 **Rejection causes:** a cause names the run, the predicate and the step that failed, e.g. `x_a:Reach_F_c` or
-`x_a:Halt_H_c`. Blame keeps the 12-22 split:
+`x_a:Blocked_halt_H_c`. Blame keeps the 12-22 split:
 - a missing effect blames the PoC;
-- an effect that comes before the sink blames the app;
-- `Client` blames the PoC.
+- an effect before the sink blames the app;
+- `Client` blames the PoC;
+- a harmless input that misses the chain blames the PoC.
 
 The 12-21 form, kept for the record:
 
