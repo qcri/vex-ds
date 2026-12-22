@@ -379,7 +379,7 @@ def _copy_missing(src: Path, dst: Path) -> None:
             shutil.copy2(p, target)
 
 
-def parent_sink_calls(v, seed) -> list[dict]:
+def parent_c_p_calls(v, seed) -> list[dict]:
     """The calls of the consumer call c_P the admitted parent's harmless run made while P
     handled it (Args(P, x_h, c_P), the chain trace's record; decision page 12-22): api_c for
     a direct seed, the `reach_via` wrapper M.f for a transitive one. The values VCCA's
@@ -388,7 +388,7 @@ def parent_sink_calls(v, seed) -> list[dict]:
     seed's `Head.name` for api_c, the wrapper's dotted path for M.f); `literal` when the
     recorded repr is whole (the tracer did not shorten it) and reads back as a Python
     literal; `file` / `entry_files` the copies the tracer saved of a file or loopback-URL
-    argument (D6/P8, `parent_sink_files`). [] when it recorded none, so VCCA refuses rather
+    argument (D6/P8, `parent_c_p_files`). [] when it recorded none, so VCCA refuses rather
     than guesses."""
     import ast
     chain = seed_chain(seed)
@@ -420,7 +420,7 @@ def parent_sink_calls(v, seed) -> list[dict]:
     return out
 
 
-def parent_sink_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
+def parent_c_p_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
     """D6/P8: the bytes of the files and loopback URLs the parent's harmless-run c_P calls
     took, which the tracer saved beside its trace under a name made from their hash
     (`file`, and a dict argument's `entry_files`). Read once, right after the parent is
@@ -1759,8 +1759,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         )
         # The arguments of c_P in the admitted parent's harmless run, and the copies of its
         # file and loopback-URL arguments (D6/P8): VCCA builds its constants from them.
-        sink_calls = parent_sink_calls(aff, seed)
-        sink_files = parent_sink_files(sink_calls, sandbox.workdir)
+        c_p_calls = parent_c_p_calls(aff, seed)
+        c_p_files = parent_c_p_files(c_p_calls, sandbox.workdir)
         # The forms the seed refuses by design (its `skip:`, its profile's `none`), each
         # with why, beside the ones refused while mutating (#109).
         for j, reason in seed.mutation_skips.items():
@@ -1784,7 +1784,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     mut = apply_mutation_files(
                         seed, spec, app_pristine, app_sites,
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, sink_files=sink_files, installed=installed,
+                        c_p_calls=c_p_calls, c_p_files=c_p_files, installed=installed,
                         cnp_call_only=calls_only)
                     # Which files the mutant rewrote, for the per-app table (#109).
                     entry["files"] = sorted(r for r in mut.file_overrides if r in app_pristine)
@@ -1794,12 +1794,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     mut = apply_mutation_transitive(
                         seed, spec, synth.app_py, wrapper_pristine[1], wrapper_pristine[0],
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, sink_files=sink_files, installed=installed)
+                        c_p_calls=c_p_calls, c_p_files=c_p_files, installed=installed)
                 else:
                     mut = apply_mutation(
                         synth.app_py, spec, seed,
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, sink_files=sink_files, installed=installed)
+                        c_p_calls=c_p_calls, c_p_files=c_p_files, installed=installed)
                 # CNP verifies in an image without the library, VCNP in one with the
                 # rewritten library files (the mutation names what changes).
                 if mut.uninstall:

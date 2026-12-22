@@ -231,7 +231,7 @@ def _stub_build(monkeypatch, tmp_path, app=APP, parent_verdict=None, fixed=True)
     monkeypatch.setattr(run, "fixed_state",
                         lambda reading: "clean" if fixed or not recorded else "fires")
     monkeypatch.setattr(run, "record_fixed_reading", lambda aff, reading: recorded.append(aff))
-    monkeypatch.setattr(run, "parent_sink_calls", lambda v, fq_call: CALLS)
+    monkeypatch.setattr(run, "parent_c_p_calls", lambda v, fq_call: CALLS)
     monkeypatch.setattr(run, "verify", fake_verify)
     monkeypatch.setattr(dockersandbox, "freeze_cve_image", lambda *a, **kw: "PyYAML==5.3.1\n")
     monkeypatch.setattr(dockersandbox, "ensure_app_image",            # a direct seed has no M

@@ -39,7 +39,7 @@ from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
 from vexds.build.run import (_archive_program, _refuse_variant, blame,
-                             parent_sink_calls, parent_sink_files, patched_sandbox, uninstalled_sandbox,
+                             parent_c_p_calls, parent_c_p_files, patched_sandbox, uninstalled_sandbox,
                              vcnp_installed, verify_twin)
 from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
@@ -224,10 +224,10 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None, fixed_run_on: boo
         try:
             if spec.target_justification == VexJustification.vulnerable_code_not_present:
                 installed = vcnp_installed(sandbox, seed)
-            calls = parent_sink_calls(aff_verdict, seed)
+            calls = parent_c_p_calls(aff_verdict, seed)
             mut = apply_mutation(synth.app_py, spec, seed,
                                  manifest=progstore.build_manifest(seed, sandbox.workdir),
-                                 sink_calls=calls, sink_files=parent_sink_files(calls, sandbox.workdir),
+                                 c_p_calls=calls, c_p_files=parent_c_p_files(calls, sandbox.workdir),
                                  installed=installed)
         except (ValueError, NotImplementedError) as exc:     # as build/run.py: a refused form is skipped
             log.warning("mutation %s skipped: %s", spec.id, exc)

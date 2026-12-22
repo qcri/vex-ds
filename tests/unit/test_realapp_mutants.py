@@ -300,7 +300,7 @@ TITILER_BENIGN = [{"qualname": "filesystem", "args": [
 
 def test_vcca_rewrites_the_dict_literal_unpacked_into_the_sink():
     j = VexJustification.vulnerable_code_cannot_be_controlled_by_adversary
-    seed, mut = _mutate("titiler", TITILER, j, sink_calls=TITILER_BENIGN)
+    seed, mut = _mutate("titiler", TITILER, j, c_p_calls=TITILER_BENIGN)
     reader = mut.file_overrides["titiler/xarray/reader.py"]
     assert ('reference_args = {"fo": \'https://example.org/ok.json\', '
             '"remote_options": {\'anon\': True}}') in reader
@@ -329,7 +329,7 @@ def test_a_dict_changed_or_built_otherwise_maps_to_no_literal(change):
     with pytest.raises(NotImplementedError, match="maps to no single recorded parameter"):
         _mutate("titiler", {**TITILER, "titiler/xarray/reader.py": reader},
                 VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
-                sink_calls=TITILER_BENIGN)
+                c_p_calls=TITILER_BENIGN)
 
 
 def test_the_dict_literal_is_found_only_in_the_calls_own_function():
@@ -357,7 +357,7 @@ def test_vcca_on_dtale_is_refused_the_upload_is_no_literal():
          "literal": False}]}]
     with pytest.raises(NotImplementedError, match="not a plain literal"):
         _mutate("dtale", DTALE, VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
-                sink_calls=benign)
+                c_p_calls=benign)
 
 
 # --------------------------------------------------------------------------
@@ -544,7 +544,7 @@ def test_a_second_tainted_star_argument_is_refused_at_mutation():
                             '        return fsspec.filesystem("reference", **reference_args, **opts)')
     with pytest.raises(NotImplementedError, match=r"through `\*\*`, which maps to no single"):
         _mutate("titiler", files, VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
-                sink_calls=TITILER_BENIGN)
+                c_p_calls=TITILER_BENIGN)
 
 
 @pytest.mark.parametrize("change", [
@@ -559,7 +559,7 @@ def test_a_dict_reachable_another_way_is_refused_at_mutation(change):
                             '**reference_args).get_mapper("")')
     with pytest.raises(NotImplementedError, match="only read there"):
         _mutate("titiler", files, VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
-                sink_calls=TITILER_BENIGN)
+                c_p_calls=TITILER_BENIGN)
 
 
 def test_a_direct_apps_cnp_mutant_is_never_judged_as_call_only(tmp_path, monkeypatch):

@@ -425,8 +425,8 @@ def test_the_benign_run_records_the_value_the_sink_received():
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(builder)
         res = verify(sb, seed, STDIN_APP, expect_affected=True)
-    from vexds.build.run import parent_sink_calls
-    (call,) = parent_sink_calls(res, seed)
+    from vexds.build.run import parent_c_p_calls
+    (call,) = parent_c_p_calls(res, seed)
     assert call["qualname"] == "yaml.load"
     stream = call["args"][0]
     assert stream["name"] == "stream" and "harmless: 1" in stream["repr"] and stream["literal"], call
