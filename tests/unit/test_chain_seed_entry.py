@@ -89,10 +89,9 @@ def test_an_unresolvable_fq_call_is_not_located_and_the_row_rejects(tmp_path):
     assert res and res[-1]["found"] is False, res
     assert not [e for e in events if e["ev"] == "call" and e["role"] == "entry"]
     chain = seed_chain(seed)
-    # api_c not located: "c_P never runs" is not measured (VCNIEP's harmless run with no site),
+    # api_c not located: no site ran (this app has none), so Blocked_t fails at the site;
     # Reach(api_c) fails.
     v = R.check("VCNIEP", _run("x_a", events), _run("x_h", events), chain)
-    assert "x_h:noSite_c_P" in v.causes
-    assert all("not measured" in why for _, name, why in v.failed if name == "noSite_c_P")
+    assert v.causes == ["x_a:Blocked_site", "x_h:Blocked_site"]
     v = R.check("VCCA", _run("x_a", events), _run("x_h", events), chain)
     assert "x_a:Reach_api_c" in v.causes and "not located: entry" in v.detail

@@ -133,15 +133,18 @@ def vcnp_pair():
 
 
 def vcniep_pair():
-    # The attack reaches the dead guard's raise; the harmless input takes another path, Ok.
+    # Both inputs reach the dead guard's raise: the site replaces c_P, which the harmless
+    # input calls too (same entry point; decision page, d6789699).
     xa = Trace().line("site", SITE).error(SITE)
-    xh = Trace()
-    return run("x_a", xa, statuses=(500,)), run("x_h", xh)
+    xh = Trace().line("site", SITE).error(SITE)
+    return run("x_a", xa, statuses=(500,)), run("x_h", xh, statuses=(500,))
 
 
 def vcca_pair():
+    # Both runs reach the sink; only the constant argument keeps the effect away.
     xa = Trace().call("entry", "yaml.load", {"stream": "'a: 1'"}).call("root_cause", "C.construct")
     xh = Trace().call("entry", "yaml.load", {"stream": "'a: 1'"}).call("root_cause", "C.construct")
+    xa.line("sink", SINK)
     xh.line("sink", SINK)
     return run("x_a", xa), run("x_h", xh)
 
@@ -161,10 +164,10 @@ def test_table2_is_the_decision_pages_12_22_table():
     rows = {c: (r.x_a, r.x_h) for c, r in R.TABLE2.items()}
     assert rows == {
         "affected": (("Exploit",), ("Reach_H_c", "Ok", "notEff")),
-        "VCCA": (("Reach_api_c", "notEff"), ("Reach_H_c", "Ok", "notEff", "Args_eq_x_a")),
-        "VCNP": (("Blocked_t", "notEff"), ("Reach_recv", "notEff", "Blocked_t_or_noSite")),
-        "VCNIEP": (("Blocked_t", "notEff"), ("Reach_recv", "notEff", "Blocked_t_or_noSite")),
-        "CNP": (("Blocked_t", "notEff"), ("Reach_recv", "notEff", "Lib_absent", "Blocked_t_or_noSite"))}
+        "VCCA": (("Reach_H_c", "notEff"), ("Reach_H_c", "Ok", "notEff", "Args_eq_x_a")),
+        "VCNP": (("Blocked_t", "notEff"), ("notEff", "Blocked_t_or_noSite")),
+        "VCNIEP": (("Blocked_t", "notEff"), ("Blocked_t", "notEff")),
+        "CNP": (("Blocked_t", "notEff"), ("Blocked_t", "notEff", "Lib_absent"))}
     assert set(R.PREDICATES) == {n for row in R.TABLE2.values() for n in row.x_a + row.x_h}
 
 
@@ -292,19 +295,20 @@ CASES = [
     ("CNP", "x_a", _api_c_call, ["x_a:Blocked_halt_api_c"]),
     ("CNP", "x_a", _foreign_error, ["x_a:Blocked_err"]),
     ("CNP", "x_a", _effect, ["x_a:notEff"]),
-    ("CNP", "x_h", _undelivered, ["x_h:Reach_recv", "x_h:Blocked_recv"]),
+    ("CNP", "x_h", _undelivered, ["x_h:Blocked_recv"]),
     ("CNP", "x_h", _effect, ["x_h:notEff"]),
     # Lib found: its unlocated points no longer count as removed, so Halt is not measured
-    ("CNP", "x_h", _lib_found, ["x_h:Lib_absent", "x_h:Blocked_halt_api_c"]),
+    ("CNP", "x_h", _lib_found, ["x_h:Blocked_halt_api_c", "x_h:Lib_absent"]),
     ("CNP", "x_h", _foreign_error, ["x_h:Blocked_err"]),
-    ("CNP", "x_h", _clean_server_error, ["x_h:noSite_Ok"]),
+    ("CNP", "x_h", _no_site, ["x_h:Blocked_site"]),          # no clean branch (d6789699)
     ("VCNP", "x_a", _undelivered, ["x_a:Blocked_recv"]),
     ("VCNP", "x_a", lambda r: _without(r, "entry"), ["x_a:Blocked_api_c"]),
     ("VCNP", "x_a", _no_site, ["x_a:Blocked_site"]),
     ("VCNP", "x_a", _sink_line, ["x_a:Blocked_halt_H_c"]),
     ("VCNP", "x_a", _foreign_error, ["x_a:Blocked_err"]),
     ("VCNP", "x_a", _effect, ["x_a:notEff"]),
-    ("VCNP", "x_h", _undelivered, ["x_h:Reach_recv", "x_h:Blocked_recv"]),
+    ("VCNP", "x_h", _undelivered, ["x_h:Blocked_recv"]),
+    ("VCNP", "x_h", _clean_server_error, ["x_h:noSite_Ok"]),
     ("VCNP", "x_h", _effect, ["x_h:notEff"]),
     ("VCNP", "x_h", _sink_line, ["x_h:Blocked_halt_H_c"]),
     ("VCNP", "x_h", _clean_with_sink, ["x_h:noSite_H_c"]),
@@ -313,12 +317,14 @@ CASES = [
     ("VCNIEP", "x_a", _api_c_call, ["x_a:Blocked_halt_api_c"]),
     ("VCNIEP", "x_a", _foreign_error, ["x_a:Blocked_err"]),
     ("VCNIEP", "x_a", _effect, ["x_a:notEff"]),
-    ("VCNIEP", "x_h", _undelivered, ["x_h:Reach_recv", "x_h:noSite_Ok"]),
-    ("VCNIEP", "x_h", _server_error, ["x_h:noSite_Ok"]),
+    ("VCNIEP", "x_h", _undelivered, ["x_h:Blocked_recv"]),
+    ("VCNIEP", "x_h", _no_site, ["x_h:Blocked_site"]),        # no clean branch (d6789699)
+    ("VCNIEP", "x_h", _api_c_call, ["x_h:Blocked_halt_api_c"]),
+    ("VCNIEP", "x_h", _foreign_error, ["x_h:Blocked_err"]),
     ("VCNIEP", "x_h", _effect, ["x_h:notEff"]),
-    ("VCNIEP", "x_h", _api_c_call, ["x_h:noSite_c_P"]),
     ("VCCA", "x_a", _undelivered, ["x_a:Reach_recv"]),
     ("VCCA", "x_a", lambda r: _without(r, "entry"), ["x_a:Reach_api_c", "x_h:Args_eq_x_a"]),
+    ("VCCA", "x_a", lambda r: _without(r, "sink"), ["x_a:Reach_H_c"]),      # d6789699
     ("VCCA", "x_a", _effect, ["x_a:notEff"]),
     ("VCCA", "x_h", _undelivered, ["x_h:Reach_recv", "x_h:Ok"]),
     ("VCCA", "x_h", lambda r: _without(r, "sink"), ["x_h:Reach_H_c"]),
@@ -451,13 +457,13 @@ def test_vcniep_transitive_reads_c_p_not_api_c():
     """After the site (VCNIEP cuts c_P): for a transitive seed M.f never runs; api_c called
     elsewhere is no matter."""
     xa = Trace().line("site", SITE).error(SITE)
-    xh = Trace().call("entry", "yaml.load")
-    assert R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh), TRANSITIVE).holds
-    xh2 = Trace().call("consumer_call", "cfg.parse", {"text": "'a'"})
-    v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh2), TRANSITIVE)
-    assert v.causes == ["x_h:noSite_c_P"]
+    xh = Trace().line("site", SITE).error(SITE).call("entry", "yaml.load")
+    assert R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE).holds
+    xh2 = Trace().line("site", SITE).error(SITE).call("consumer_call", "cfg.parse", {"text": "'a'"})
+    v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh2, statuses=(500,)), TRANSITIVE)
+    assert v.causes == ["x_h:Blocked_halt_c_P"]
     v = R.check("VCNIEP", run("x_a", Trace().line("site", SITE).error(SITE).call("consumer_call", "cfg.parse"),
-                              statuses=(500,)), run("x_h", xh), TRANSITIVE)
+                              statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE)
     assert v.causes == ["x_a:Blocked_halt_c_P"]
 
 
@@ -484,7 +490,7 @@ def test_causes_of_names_each_step_and_its_order():
                                         "Blocked_api_c_order", "Blocked_site", "Blocked_site_order",
                                         "Blocked_halt_c_P", "Blocked_halt_api_c", "Blocked_halt_H_c",
                                         "Blocked_err")
-    assert R.causes_of("Blocked_t_or_noSite")[-4:] == ("noSite_Ok", "noSite_H_c", "noSite_c_P", "noSite")
+    assert R.causes_of("Blocked_t_or_noSite")[-3:] == ("noSite_Ok", "noSite_H_c", "noSite")
     assert R.causes_of("Ok") == ("Ok",)
     names = {c for row in R.TABLE2.values() for n in row.x_a + row.x_h for c in R.causes_of(n)}
     assert all(c.isascii() and " " not in c for c in names)
@@ -560,7 +566,7 @@ def test_vcniep_with_an_unresolvable_fq_call_is_rejected(entry):
     xa, xh = vcniep_pair()
     v = R.check("VCNIEP", _resolve_instead(xa, "entry", **entry), _resolve_instead(xh, "entry", **entry),
                 CHAIN)
-    assert v.causes == ["x_a:Blocked_halt_api_c", "x_h:noSite_c_P"]
+    assert v.causes == ["x_a:Blocked_halt_api_c", "x_h:Blocked_halt_api_c"]
     assert all(why.startswith("not measured: Exec not measured: not located: entry yaml.load")
                for _, _, why in v.failed)
 
@@ -580,9 +586,9 @@ def test_cnp_lib_absent_removes_every_point_in_lib():
 
 
 def test_site_file_not_read_makes_the_clean_branch_not_measured():
-    xa, xh = vcniep_pair()
-    xh = _resolve_instead(xh, "site_file", found=False, reason="cannot read or parse /app/app.py")
-    v = R.check("VCNIEP", xa, xh, CHAIN)
+    xa, xh = vcnp_pair()
+    xh = _resolve_instead(_no_site(xh), "site_file", found=False, reason="cannot read or parse /app/app.py")
+    v = R.check("VCNP", xa, xh, CHAIN)
     assert v.causes == ["x_h:noSite"] and "Sites_t not located" in v.detail
 
 
@@ -623,7 +629,7 @@ def test_a_collector_that_gave_nothing_rejects_naming_the_predicate(field, predi
 def test_no_start_event_is_not_measured():
     xa, xh = cnp_pair()
     v = R.check("CNP", xa, replace(xh, chain=[]), CHAIN)
-    assert v.causes == ["x_h:Lib_absent", "x_h:Blocked_t_or_noSite"]
+    assert v.causes == ["x_h:Blocked_site", "x_h:Lib_absent"]
     assert "never started" in v.detail
 
 
@@ -655,11 +661,16 @@ def test_vcca_args_compare_only_the_request_and_refuse_a_capped_trace():
     assert v.causes == ["x_h:Args_eq_x_a"] and "not measured: Args" in v.detail
 
 
-def test_cnp_lib_absent_and_the_clean_branch():
+def test_cnp_and_vcniep_harmless_runs_need_the_site_and_vcnp_may_skip_it():
+    """d6789699: the CNP and VCNIEP sites replace c_P, which the harmless input also calls,
+    so their harmless run is Blocked_t only; VCNP's harmless input may never enter F_c."""
     xa, _ = cnp_pair()
-    xh = run("x_h", Trace(lib_found=False))          # no site reached, Ok
-    assert R.check("CNP", xa, xh, CHAIN).holds
-    assert R.check("CNP", xa, _lib_found(xh), CHAIN).causes == ["x_h:Lib_absent"]
+    clean = run("x_h", Trace(lib_found=False))          # no site reached, Ok
+    assert R.check("CNP", xa, clean, CHAIN).causes == ["x_h:Blocked_site"]
+    xa, _ = vcniep_pair()
+    assert R.check("VCNIEP", xa, run("x_h", Trace()), CHAIN).causes == ["x_h:Blocked_site"]
+    xa, _ = vcnp_pair()
+    assert R.check("VCNP", xa, run("x_h", Trace()), CHAIN).holds
 
 
 def test_obf_variant_uses_its_parents_row():
@@ -742,9 +753,10 @@ def test_a_sink_hit_of_the_request_before_the_effect():
 
 def test_what_must_never_run_counts_the_whole_run_startup_included():
     xa, xh = vcniep_pair()
-    startup = Trace().call("entry", "yaml.load")
-    xh2 = run("x_h", startup, request_t=startup.t + 100)
-    assert R.check("VCNIEP", xa, xh2, CHAIN).causes == ["x_h:noSite_c_P"]
+    startup = Trace().call("entry", "yaml.load")     # api_c at start-up, then the request hits the site
+    request_t = startup.t + 1
+    xh2 = run("x_h", startup.line("site", SITE).error(SITE), statuses=(500,), request_t=request_t)
+    assert R.check("VCNIEP", xa, xh2, CHAIN).causes == ["x_h:Blocked_halt_api_c"]
     boot = Trace().call("entry", "yaml.load")       # api_c at start-up, before the attack arrives
     request_t = boot.t + 1
     xa2 = run("x_a", boot.line("site", SITE).error(SITE), statuses=(500,), request_t=request_t)
@@ -788,7 +800,7 @@ def test_args_differing_past_the_cap_differ():
     are different arguments: the hashes of the whole reprs decide."""
     capped = {"stream": "'aaaa...zzzz'"}
     xa = Trace().call("entry", "yaml.load", capped, whole={"stream": "'aaaa" + "X" * 400 + "zzzz'"})
-    xa.call("root_cause", "C.construct")
+    xa.call("root_cause", "C.construct").line("sink", SINK)
     xh = Trace().call("entry", "yaml.load", capped, whole={"stream": "'aaaa" + "Y" * 400 + "zzzz'"})
     xh.call("root_cause", "C.construct").line("sink", SINK)
     v = R.check("VCCA", run("x_a", xa), run("x_h", xh), CHAIN)
