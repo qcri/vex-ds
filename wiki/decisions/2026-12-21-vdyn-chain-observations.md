@@ -85,7 +85,7 @@ Dropped with no replacement: `app_audit` (diagnostic; the raw events stay in the
 
 Decided by Jawed on 2026-12-22. This replaces the 12-21 form, which is kept below for the record. The chain
 predicates say how far a run got along the seed's chain, in order. Recv, "api_c ∈ / ∉ Exec", the root-cause
-check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked_t is redefined over the same chain.
+check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked is redefined over the same chain and takes the mutation type as a parameter: Blocked(P,x,t) (Jawed, 12-22; the paper writes Blocked_t(P,x)).
 
 | Symbol | Definition |
 |---|---|
@@ -96,16 +96,16 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked_t
 | **σ_t** (the mutant's chain) | σ_c up to the step before cut(t), then site_t, a step passed when a point of Sites_t executes. CNP and VCNIEP: ⟨recv, site_t⟩; VCNP: ⟨recv, c_P, api_c, site_t⟩ |
 | **Reach(P,x,s)** | P passes every step of its chain up to s, each at or after the previous one (strictly after it for ε_c); each step's time can be any of its executions |
 | **Halt(P,x,s)** | Reach(P,x,s), and the step of σ_c that follows s is never passed in the run (start-up included). After site_t, that step is cut(t)'s successor for VCNP (H_c) and cut(t) itself for CNP and VCNIEP (c_P) |
-| **Blocked_t(P,x)** | Halt(P,x,site_t) ∧ Err(P,x) ⊆ Sites_t: the site was reached after the input arrived, the chain went no further, and the only error came from the site. It refines the paper's Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t: a site run at start-up, before recv, no longer counts |
+| **Blocked(P,x,t)** (the paper's Blocked_t(P,x)) | Halt(P,x,site_t) ∧ Err(P,x) ⊆ Sites_t, for a mutation type t ∈ {CNP, VCNP, VCNIEP}: the site was reached after the input arrived, the chain went no further, and the only error came from the site. It refines the paper's Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t: a site run at start-up, before recv, no longer counts |
 | Exploit(P,x) | Reach(P,x,ε_c) ∧ Client(PoC) |
 
 | Class | Attack run x_a | Harmless run x_h |
 |---|---|---|
 | affected | Exploit | Reach(H_c); Ok; ¬Eff (tentative, see below) |
 | VCCA | Reach(H_c); ¬Eff | Reach(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
-| VCNP | Blocked_t; ¬Eff | ¬Eff; Blocked_t, or Exec ∩ Sites_t = ∅ and Ok and H_c ∉ Exec |
-| VCNIEP | Blocked_t; ¬Eff | Blocked_t; ¬Eff |
-| CNP | Blocked_t; ¬Eff | Blocked_t; ¬Eff; Lib ∉ E(P) |
+| VCNP | Blocked(P,x,VCNP); ¬Eff | ¬Eff; Blocked(P,x,VCNP), or Exec ∩ Sites_t = ∅ and Ok and H_c ∉ Exec |
+| VCNIEP | Blocked(P,x,VCNIEP); ¬Eff | Blocked(P,x,VCNIEP); ¬Eff |
+| CNP | Blocked(P,x,CNP); ¬Eff | Blocked(P,x,CNP); ¬Eff; Lib ∉ E(P) |
 | OBF variant | its parent class's row | its parent class's row |
 
 **Notes on the rows:**
