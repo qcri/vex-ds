@@ -1551,17 +1551,24 @@ def _audit(event, args):
 # ---- set up ----------------------------------------------------------------------------------
 
 def _resolve_config(cfg, lib_found):
-    """Resolve the chain (entry, root causes, sinks, sites) into _TABLES, writing one
-    `resolve` event per configured item."""
+    """Resolve the chain (root causes, sinks, entry point, consumer calls, sites) into
+    _TABLES, writing one `resolve` event per configured item."""
     global _PENDING_NAMES
     res = Resolver(installed_dirs())
+    _resolve_root_causes(res, cfg, lib_found)
+    if isinstance(cfg.get("sink"), dict):
+        _resolve_sinks(res, cfg, lib_found)
+    _resolve_calls(res, cfg, lib_found)
+    _resolve_sites(res, cfg)
+    _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[2])
 
-    # Root causes (and, with the sink `entry`, entering one is the sink).
+
+def _resolve_root_causes(res, cfg, lib_found):
+    """The root causes (and, with the sink `entry`, entering one is the sink)."""
     sink = cfg.get("sink")
-    lib_top = cfg.get("lib_top")
     for rc in cfg.get("root_cause") or []:
         qual = rc.get("function", "")
-        real, node, why = _find_def(res, rc.get("file", ""), qual, lib_found, lib_top)
+        real, node, why = _find_def(res, rc.get("file", ""), qual, lib_found, cfg.get("lib_top"))
         if node is None:
             _emit("resolve", {"role": "root_cause", "fn": qual, "found": False, "reason": why})
             if sink == "entry":
@@ -1581,43 +1588,51 @@ def _resolve_config(cfg, lib_found):
                                   "file": real, "line": node.lineno})
         _code_for(real, code_keys(node)).roles.append(_Role("root_cause", qual, None, entry_sink))
 
-    # The sink's own functions and the calls in them (they need not be root causes).
-    if isinstance(sink, dict):
-        names = set(sink.get("calls") or ())
-        for sf in sink.get("functions") or []:
-            qual = sf.get("function", "")
-            real, node, why = _find_def(res, sf.get("file", ""), qual, lib_found, lib_top)
-            if node is None:
-                _emit("resolve", {"role": "sink", "fn": qual, "found": False, "reason": why})
-                continue
-            if is_stub(node):
-                _emit("resolve", {"role": "sink", "fn": qual, "found": False, "stub": True,
-                                  "reason": "the sink's function is a feature-off stub"})
-                continue
-            calls = sink_calls(node, names)
-            if not calls:
-                _emit("resolve", {"role": "sink", "fn": qual, "found": False, "holds_none": True,
-                                  "reason": "no call to %s in %s" % (sorted(names), qual)})
-            for call, scope, comps in calls:
-                text = callee_text(call.func)
-                mark = ("sink", qual, real, call.lineno, text)
-                end = getattr(call, "end_lineno", None) or call.lineno
-                # A call inside a list/set/dict comprehension runs in the comprehension's
-                # own code up to 3.11, and only there: the enclosing code's line event fires
-                # when the comprehension is built, over an empty iterable too (titiler's
-                # `gens=[]`). From 3.12 comprehensions are inlined (PEP 709): the enclosing
-                # code holds the call, and a comprehension on one line is reported when it
-                # starts, whether or not it iterates (a limit of line events).
-                inner = comps and sys.version_info < (3, 12)
-                c = _code_for(real, code_keys(comps[-1] if inner else
-                                              (scope if scope is not None else node)))
-                c.comp = c.comp or bool(inner)
-                for ln in range(call.lineno, end + 1):
-                    c.lines.setdefault(ln, []).append(mark)
-                _emit("resolve", {"role": "sink", "fn": qual, "found": True, "callee": text,
-                                  "file": real, "line": call.lineno})
 
-    # The entry point.
+def _resolve_sinks(res, cfg, lib_found):
+    """The sink's own functions and the calls in them (they need not be root causes)."""
+    sink = cfg["sink"]
+    names = set(sink.get("calls") or ())
+    for sf in sink.get("functions") or []:
+        qual = sf.get("function", "")
+        real, node, why = _find_def(res, sf.get("file", ""), qual, lib_found, cfg.get("lib_top"))
+        if node is None:
+            _emit("resolve", {"role": "sink", "fn": qual, "found": False, "reason": why})
+            continue
+        if is_stub(node):
+            _emit("resolve", {"role": "sink", "fn": qual, "found": False, "stub": True,
+                              "reason": "the sink's function is a feature-off stub"})
+            continue
+        calls = sink_calls(node, names)
+        if not calls:
+            _emit("resolve", {"role": "sink", "fn": qual, "found": False, "holds_none": True,
+                              "reason": "no call to %s in %s" % (sorted(names), qual)})
+        for call, scope, comps in calls:
+            text = callee_text(call.func)
+            mark = ("sink", qual, real, call.lineno, text)
+            end = getattr(call, "end_lineno", None) or call.lineno
+            # A call inside a list/set/dict comprehension runs in the comprehension's own
+            # code up to 3.11, and only there: the enclosing code's line event fires when
+            # the comprehension is built, over an empty iterable too (titiler's `gens=[]`).
+            # From 3.12 comprehensions are inlined (PEP 709): the enclosing code holds the
+            # call, and a comprehension on one line is reported when it starts, whether or
+            # not it iterates (a limit of line events).
+            inner = comps and sys.version_info < (3, 12)
+            c = _code_for(real, code_keys(comps[-1] if inner else
+                                          (scope if scope is not None else node)))
+            c.comp = c.comp or bool(inner)
+            for ln in range(call.lineno, end + 1):
+                c.lines.setdefault(ln, []).append(mark)
+            _emit("resolve", {"role": "sink", "fn": qual, "found": True, "callee": text,
+                              "file": real, "line": call.lineno})
+
+
+def _resolve_calls(res, cfg, lib_found):
+    """The entry point api_c, and the consumer calls c_P (P's own calls the mutations
+    change): api_c itself for a direct seed, whose calls are then the `entry` role's (one
+    record, not two); the wrapper M.f for a transitive one, role `consumer_call`, resolved
+    like the entry point (M is P's first-party package: it is looked for whether or not Lib
+    is installed)."""
     entry = cfg.get("entry") or {}
     fq = entry.get("fq_call")
     if fq:
@@ -1626,11 +1641,6 @@ def _resolve_config(cfg, lib_found):
                               "reason": "Lib (%s) is not installed" % cfg.get("lib_top")})
         else:
             _resolve_entry(res, fq, bool(entry.get("class_ctor")))
-
-    # The consumer calls c_P (P's own calls the mutations change): api_c itself for a direct
-    # seed, whose calls are then the `entry` role's (one record, not two); the wrapper M.f
-    # for a transitive one, role `consumer_call`, resolved like the entry point (M is P's
-    # first-party package: it is looked for whether or not Lib is installed).
     for cp in cfg.get("consumer_call") or []:
         if cp == fq:
             _CONSUMER.add(("entry", fq))
@@ -1638,7 +1648,9 @@ def _resolve_config(cfg, lib_found):
         _CONSUMER.add(("consumer_call", cp))
         _resolve_entry(res, cp, bool(entry.get("class_ctor")), role="consumer_call")
 
-    # Sites.
+
+def _resolve_sites(res, cfg):
+    """The sites of t: the feature-off raises in the site files (`off_raises`)."""
     for sf in cfg.get("site_files") or []:
         path = sf if os.path.isabs(sf) else (res.find_file(sf) or os.path.abspath(sf))
         tree = res.tree(path) if os.path.isfile(path) else None
@@ -1657,7 +1669,6 @@ def _resolve_config(cfg, lib_found):
                 c.lines.setdefault(ln, []).append(mark)
             _emit("resolve", {"role": "site", "fn": qual, "found": True, "file": real,
                               "line": st.lineno})
-    _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[2])
 
 
 def _find_def(res, rel, qual, lib_found, lib_top):
