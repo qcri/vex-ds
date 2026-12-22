@@ -127,3 +127,17 @@ def test_no_root_found_is_reported_not_guessed():
 
 def test_a_repo_path_is_located_in_the_installed_files():
     assert E.locate(E.build(PKG), "src/pkg/_util.py", "_check") == "pkg._util:_check"
+
+
+def test_a_command_line_entry_has_no_import_name_and_is_shown_as_python_m():
+    """`pkg/__main__.py:main` is reached only as `python -m pkg`: no public name, so the
+    driver prompt and the printout name it that way (justhtml, mail-parser, 12-22 pilot:
+    both crashed on `names[0]`)."""
+    files = {"cli/__init__.py": "", "cli/_w.py": "def write(p):\n    open(p, 'w')\n",
+             "cli/__main__.py": "from ._w import write\n\ndef main():\n    write('x')\n\n"
+                                "if __name__ == '__main__':\n    main()\n"}
+    e = next(x for x in E.entry_points(files, [{"cli/_w.py": "write"}])["entries"]
+             if x["id"] == "cli.__main__:main")
+    assert e["names"] == [] and E.display_name(e) == "python -m cli"
+    assert E.display_name({"id": "cli._w:write", "names": ["cli.write"]}) == "cli.write"
+    assert E.display_name({"id": "cli._w:write", "names": []}) == "cli._w:write"

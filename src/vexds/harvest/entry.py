@@ -562,6 +562,18 @@ class Entry:
         return asdict(self)
 
 
+def display_name(e: dict) -> str:
+    """How a user reaches an entry (an `Entry.to_dict()`): its first public name, else, for a
+    `__main__` module's function (a command line, no importable name), `python -m <package>`,
+    else its def id."""
+    if e.get("names"):
+        return e["names"][0]
+    module = e["id"].split(":", 1)[0]
+    if module == "__main__" or module.endswith(".__main__"):
+        return f"python -m {module.rsplit('.__main__', 1)[0]}" if "." in module else e["id"]
+    return e["id"]
+
+
 def locate(g: Graph, path: str, qualname: str) -> str | None:
     """A seed's {path: qualname} -> a def id. The path may be a repo path (`src/x/a.py`)."""
     cands = [m for m, p in g.paths.items() if p == path or path.endswith("/" + p) or p.endswith("/" + path)]
@@ -679,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
         for e in r["entries"][:a.top]:
             via = " <- ".join(p.split(":", 1)[1] for p in e["path"])
             print(f"   {e['cost']:4.1f} {e['kind']:8} {'*' if e['front_door'] else ' '}"
-                  f"{'R' if e.get('reported') else ' '} {e['names'][0]}   [{via}]")
+                  f"{'R' if e.get('reported') else ' '} {display_name(e)}   [{via}]")
     return 0
 
 

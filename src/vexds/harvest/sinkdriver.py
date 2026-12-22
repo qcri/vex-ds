@@ -114,7 +114,7 @@ def context(seed_dir: Path, report: bool = True, n_entries: int = 6) -> dict:
             "affected": aff, "fixed": fix, "python": lib.get("python_version") or "3.11",
             "cwe": adv.get("cwe") or s.get("cwe"), "advisory": (adv.get("description") or "")[:3000],
             "root_cause": roots, "report": poc,
-            "entries": [{"name": e["names"][0], "kind": e["kind"], "reported": bool(e.get("reported")),
+            "entries": [{"name": E.display_name(e), "kind": e["kind"], "reported": bool(e.get("reported")),
                          "path": " -> ".join(p.split(":", 1)[1] for p in e["path"])} for e in ents]}
 
 
