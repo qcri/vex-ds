@@ -3,7 +3,7 @@ fixed-release audit reads (wiki/decisions/2026-12-21-vdyn-chain-observations.md)
 
 A chain point the tracer could not locate counts as not executed only where the mutation
 removes it (`removed`); anywhere else "never executes" on it is not measured
-(`not_located`). Blocked_t and Exploit are `reach.blocked` and `reach.exploit`.
+(`not_located`). Blocked and Exploit are `reach.blocked` and `reach.exploit`.
 """
 
 from __future__ import annotations

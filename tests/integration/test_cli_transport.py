@@ -9,7 +9,7 @@ pyyaml seed already caches -- no network, no LLM.
     into the app's sys.argv.
   * golden parity: the HTTP transport still produces the same admit verdict it
     did before the transport work (transport defaults to "http").
-  * a crashing CLI mutant is NOT admitted as not_affected (Blocked_t fails: no site of t
+  * a crashing CLI mutant is NOT admitted as not_affected (Blocked fails: no site of t
     ran, and the error escaped outside the sites).
 
 The `verify()`-touching cases create the pyyaml venv on first run, so they are
@@ -357,7 +357,7 @@ def test_stdin_feature_off_mutants_are_admitted_by_their_raise(form):
             vsb = sb
         res = verify(vsb, seed, mut.new_source, expect_affected=False, justification=j,
                      vcnp=mut.vcnp)
-    assert _x_a(res)["exec_request"]["sites"], res.v_dyn.detail          # the raise ran (Blocked_t)
+    assert _x_a(res)["exec_request"]["sites"], res.v_dyn.detail          # the raise ran (Blocked)
     assert not res.v_dyn.side_effect_observed, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.v_spec.ok, res.v_spec.detail
@@ -367,7 +367,7 @@ def test_stdin_feature_off_mutants_are_admitted_by_their_raise(form):
 @pytest.mark.slow
 def test_crashing_cli_mutant_is_non_runnable_and_rejected():
     """A CLI app that dies on startup reaches no site of t and fails with an error outside
-    the sites, so Blocked_t fails (Blocked_site) -> it must NOT be admitted as not_affected."""
+    the sites, so Blocked fails (Blocked_site) -> it must NOT be admitted as not_affected."""
     seed = load_seed(SEED_STDIN)
     marker = WATCH_MARKER
     with _mk_sandbox(seed) as sb:

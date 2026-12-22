@@ -1,4 +1,4 @@
-"""The chain predicates Reach(P,x,s), Halt(P,x,s) and Blocked_t(P,x): how far a run got
+"""The chain predicates Reach(P,x,s), Halt(P,x,s) and Blocked(P,x,t): how far a run got
 along the seed's chain, in order (wiki/decisions/2026-12-21-vdyn-chain-observations.md,
 "Table 2: the rows V_dyn checks (12-22: written over the chain)").
 
@@ -22,7 +22,7 @@ after the previous one's chosen time (strictly after it for eps); steps that are
 function may share a time. A greedy pass, each step at its earliest execution not before the
 previous step's, decides it: an earlier choice never removes a later option. Halt(s):
 Reach(s), and the step of σ_c after s never executes in the whole run (start-up included);
-after site that is cut(t) for CNP and VCNIEP (c_P), H_c for VCNP. Blocked_t(P,x) =
+after site that is cut(t) for CNP and VCNIEP (c_P), H_c for VCNP. Blocked(P,x,t) =
 Halt(P,x,site) ∧ Err ⊆ Sites_t: a site run at start-up, before recv, does not count.
 
 "During the request" needs no rule of its own: every step comes after recv. An execution
@@ -87,9 +87,9 @@ class StepNotMeasured(O.NotMeasured):
 
 @dataclass(frozen=True)
 class Outcome:
-    """Reach, Halt or Blocked_t: `holds`, else the step that failed, `order` when it executed
+    """Reach, Halt or Blocked: `holds`, else the step that failed, `order` when it executed
     but never in order (else it never executed), `ran` when it is the step after Halt's
-    that executed, `err` for Blocked_t's error outside the sites, and why."""
+    that executed, `err` for Blocked's error outside the sites, and why."""
     holds: bool
     step: str | None = None
     order: bool = False
@@ -250,7 +250,7 @@ def halt(r: RunRecord, chain: Chain, step: str, cls: str) -> Outcome:
 
 
 def blocked(r: RunRecord, chain: Chain, cls: str) -> Outcome:
-    """Blocked_t(P,x) = Halt(P,x,site_t) ∧ Err ⊆ Sites_t: the site ran after the input
+    """Blocked(P,x,t) = Halt(P,x,site_t) ∧ Err ⊆ Sites_t: the site ran after the input
     arrived, the chain went no further, and the only errors escaping P were raised at a
     site (an error raised at a site line means that line ran). Raises `StepNotMeasured`
     (`step` "err" for Err)."""

@@ -3,7 +3,7 @@
 
 V_dyn fires the SAME PoC once more with `--benign` for every sample, parent, mutant and
 obfuscation alike, and the class's row of Table 2 reads it (Recv, Ok, ¬Eff, and per class
-api_c, H_c, Args, Lib, Blocked_t: tests/unit/test_chain_rows.py). Here: that run's
+api_c, H_c, Args, Lib, Blocked: tests/unit/test_chain_rows.py). Here: that run's
 plumbing, its captures, when it does not take place, and how blame and the metrics read
 it. The model/app/Docker calls are stubbed; the flag and the capture names run for real.
 """

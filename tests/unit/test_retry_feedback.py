@@ -115,7 +115,7 @@ def test_the_app_failing_a_harmless_input_shows_its_benign_output():
 
 
 LEAKY = ("x_a:Exploit x_a:Reach_eps (no effect) x_a:Reach_eps_order Blocked_halt_H_c Reach_H_c_order "
-         "x_h:notEff noSite_H_c fs_region Blocked_t_or_noSite")
+         "x_h:notEff noSite_H_c fs_region Blocked_or_noSite")
 
 
 @pytest.mark.parametrize("kwargs,target", [

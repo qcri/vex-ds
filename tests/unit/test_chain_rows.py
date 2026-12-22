@@ -165,9 +165,9 @@ def test_table2_is_the_decision_pages_12_22_table():
     assert rows == {
         "affected": (("Exploit",), ("Reach_H_c", "Ok", "notEff")),
         "VCCA": (("Reach_H_c", "notEff"), ("Reach_H_c", "Ok", "notEff", "Args_eq_x_a")),
-        "VCNP": (("Blocked_t", "notEff"), ("notEff", "Blocked_t_or_noSite")),
-        "VCNIEP": (("Blocked_t", "notEff"), ("Blocked_t", "notEff")),
-        "CNP": (("Blocked_t", "notEff"), ("Blocked_t", "notEff", "Lib_absent"))}
+        "VCNP": (("Blocked", "notEff"), ("notEff", "Blocked_or_noSite")),
+        "VCNIEP": (("Blocked", "notEff"), ("Blocked", "notEff")),
+        "CNP": (("Blocked", "notEff"), ("Blocked", "notEff", "Lib_absent"))}
     assert set(R.PREDICATES) == {n for row in R.TABLE2.values() for n in row.x_a + row.x_h}
 
 
@@ -351,15 +351,15 @@ def test_each_predicate_fails_alone_with_its_name(cls, which, mutate, expected):
 
 def test_every_predicate_of_every_row_is_covered_by_a_failing_case():
     """Each predicate of each row fails in some case: Reach at its own step, Exploit at
-    eps and Client, Blocked_t at the site, the step after it and an error, any other by its
+    eps and Client, Blocked at the site, the step after it and an error, any other by its
     name."""
     covered = {(c, n) for c, _, _, e in CASES for n in e}
     want = {"Exploit": ("Reach_eps", "Reach_eps_order", "Client"),
-            "Blocked_t": ("Blocked_recv", "Blocked_site", "Blocked_err")}
+            "Blocked": ("Blocked_recv", "Blocked_site", "Blocked_err")}
     for cls, row in R.TABLE2.items():
         for run_name, names in (("x_a", row.x_a), ("x_h", row.x_h)):
             for name in names:
-                for cause in want.get(name, (name,) if name != "Blocked_t_or_noSite" else ()):
+                for cause in want.get(name, (name,) if name != "Blocked_or_noSite" else ()):
                     assert (cls, f"{run_name}:{cause}") in covered, (cls, run_name, cause)
     for cls in ("CNP", "VCNP", "VCNIEP"):
         assert any(c == cls and e[0].startswith("x_a:Blocked_halt_") for c, _, _, e in CASES)
@@ -486,11 +486,11 @@ def test_causes_of_names_each_step_and_its_order():
     assert R.causes_of("Reach_F_c") == ("Reach_recv", "Reach_c_P", "Reach_c_P_order", "Reach_api_c",
                                         "Reach_api_c_order", "Reach_F_c", "Reach_F_c_order")
     assert R.causes_of("Exploit")[:3] == ("Reach_recv", "Client", "Reach_c_P")
-    assert R.causes_of("Blocked_t") == ("Blocked_recv", "Blocked_c_P", "Blocked_c_P_order", "Blocked_api_c",
+    assert R.causes_of("Blocked") == ("Blocked_recv", "Blocked_c_P", "Blocked_c_P_order", "Blocked_api_c",
                                         "Blocked_api_c_order", "Blocked_site", "Blocked_site_order",
                                         "Blocked_halt_c_P", "Blocked_halt_api_c", "Blocked_halt_H_c",
                                         "Blocked_err")
-    assert R.causes_of("Blocked_t_or_noSite")[-3:] == ("noSite_Ok", "noSite_H_c", "noSite")
+    assert R.causes_of("Blocked_or_noSite")[-3:] == ("noSite_Ok", "noSite_H_c", "noSite")
     assert R.causes_of("Ok") == ("Ok",)
     names = {c for row in R.TABLE2.values() for n in row.x_a + row.x_h for c in R.causes_of(n)}
     assert all(c.isascii() and " " not in c for c in names)
@@ -515,7 +515,7 @@ def test_vcnp_site_with_api_c_active_and_no_sink_passes():
 
 def test_vcnp_stubbed_sink_lines_mean_no_sink():
     # The stubbed F_c has no harmful call left: the tracer reports its sink `stub`, removed by
-    # the mutation, so Blocked_t's Halt at the site holds (H_c never runs).
+    # the mutation, so Blocked's Halt at the site holds (H_c never runs).
     xa, xh = vcnp_pair()
     assert any(e.get("stub") for e in xa.chain)
     v = R.check("VCNP", xa, xh, CHAIN)
@@ -537,7 +537,7 @@ def _resolve_instead(r: RunRecord, role: str, **fields) -> RunRecord:
 
 def test_vcnp_sink_not_located_otherwise_is_not_measured():
     # A sink line that cannot be found in a root cause that is not a stub (a wrong
-    # harmful_calls) is not removed by the mutation: Blocked_t's Halt is not measured at H_c.
+    # harmful_calls) is not removed by the mutation: Blocked's Halt is not measured at H_c.
     xa, xh = vcnp_pair()
     missing = {"found": False, "reason": "no call to ['eval'] in C.construct"}
     xa = _resolve_instead(xa, "sink", **missing)
@@ -663,7 +663,7 @@ def test_vcca_args_compare_only_the_request_and_refuse_a_capped_trace():
 
 def test_cnp_and_vcniep_harmless_runs_need_the_site_and_vcnp_may_skip_it():
     """d6789699: the CNP and VCNIEP sites replace c_P, which the harmless input also calls,
-    so their harmless run is Blocked_t only; VCNP's harmless input may never enter F_c."""
+    so their harmless run is Blocked only; VCNP's harmless input may never enter F_c."""
     xa, _ = cnp_pair()
     clean = run("x_h", Trace(lib_found=False))          # no site reached, Ok
     assert R.check("CNP", xa, clean, CHAIN).causes == ["x_h:Blocked_site"]

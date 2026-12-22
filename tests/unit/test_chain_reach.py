@@ -135,7 +135,7 @@ def test_exploit_is_reach_eps_and_client():
     assert S.exploit(rec(*CHAINED), CHAIN) == (False, "Reach_eps: no effect event")
 
 
-# ---- σ_t and Blocked_t (12-22) -----------------------------------------------------------
+# ---- σ_t and Blocked (12-22) -----------------------------------------------------------
 
 def site(t, line=40):
     return {"ev": "line", "t": t, "role": "site", "fn": "h", "file": "/app/app.py", "line": line}

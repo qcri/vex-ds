@@ -74,7 +74,7 @@ POC_NO_BENIGN = ("Your script does not handle `--benign`. With `--benign`, it mu
 
 def _forbidden() -> list[str]:
     """Names that would tell the model how the checks work: the predicates of Table 2's
-    rows (`rows.PREDICATES`: `Exploit`, `Reach_H_c`, `Blocked_t`, ...) and the names their
+    rows (`rows.PREDICATES`: `Exploit`, `Reach_H_c`, `Blocked`, ...) and the names their
     failures take (`Reach_H_c_order`, `Blocked_halt_H_c`, ...: `rows.causes_of`), the effect channels and the
     runs' names. `Ok` and `Client` are left out: the plain words must stay readable."""
     from vexds.verify.chain import effects

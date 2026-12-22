@@ -7,16 +7,19 @@ so the sample is rejected, naming it.
     class     x_a                  x_h
     affected  Exploit              Reach(H_c); Ok; notEff
     VCCA      Reach(H_c); notEff   Reach(H_c); Ok; notEff; Args = Args(P,x_a)
-    VCNP      Blocked_t; notEff    notEff; Blocked_t, or (no site, Ok, H_c not in Exec)
-    VCNIEP    Blocked_t; notEff    Blocked_t; notEff
-    CNP       Blocked_t; notEff    Blocked_t; notEff; Lib not in E(P)
+    VCNP      Blocked; notEff      notEff; Blocked, or (no site, Ok, H_c not in Exec)
+    VCNIEP    Blocked; notEff      Blocked; notEff
+    CNP       Blocked; notEff      Blocked; notEff; Lib not in E(P)
+
+Blocked is Blocked(P,x,t), t the row's class (the paper writes Blocked_t(P,x); decision
+page, 6e1a4987).
 
 Predicate names (ASCII, stable):
 
     Exploit              Exploit(P,x) = Reach(P,x,eps) ∧ Client(PoC)
     Reach_<s>            Reach(P,x,s), s a step of σ_c (`reach.STEPS`)
-    Blocked_t            Blocked_t(P,x) = Halt(P,x,site_t) ∧ Err ⊆ Sites_t, along σ_t
-    Blocked_t_or_noSite  Blocked_t, or Exec ∩ Sites_t = ∅, Ok and H_c ∉ Exec, the whole
+    Blocked              Blocked(P,x,t) = Halt(P,x,site_t) ∧ Err ⊆ Sites_t, along σ_t
+    Blocked_or_noSite    Blocked, or Exec ∩ Sites_t = ∅, Ok and H_c ∉ Exec, the whole
                          run (VCNP's harmless input may never enter F_c)
     Ok                   Ok(P,x)
     notEff               not Eff(P,x): no effect event at all
@@ -27,7 +30,7 @@ A failed predicate is a rejection cause `<run>:<name>` (`causes_of`) that names 
 part that failed. Reach: `Reach_<step>` (`x_a:Reach_F_c`), with `_order` when the step
 executed but never in order (`x_a:Reach_eps_order`: an effect, none after the sink).
 Exploit: its Reach failure, or `Client` (named right after `Reach_recv`: an effect beside a
-PoC that acted itself says nothing about P). Blocked_t: `Blocked_<step>[_order]` along σ_t
+PoC that acted itself says nothing about P). Blocked: `Blocked_<step>[_order]` along σ_t
 (`Blocked_site`: no site after recv), `Blocked_halt_<step>` (the step after the site ran),
 `Blocked_err` (an error raised elsewhere). Its clean branch: `noSite_Ok`, `noSite_H_c`
 (the part that failed), `noSite` (Sites_t not readable). A step that cannot be
@@ -65,10 +68,10 @@ OBF_PREFIX = "OBF:"
 REACH = "Reach"
 EXPLOIT = "Exploit"
 CLIENT = "Client"
-BLOCKED = "Blocked_t"
-#: Blocked_t's causes are named `Blocked_...` (`Blocked_site`, `Blocked_halt_H_c`).
+BLOCKED = "Blocked"
+#: Blocked's causes are named `Blocked_...` (`Blocked_site`, `Blocked_halt_H_c`).
 BLOCKED_CAUSE = "Blocked"
-BLOCKED_OR_CLEAN = "Blocked_t_or_noSite"
+BLOCKED_OR_CLEAN = "Blocked_or_noSite"
 NO_SITE = "noSite"
 OK = "Ok"
 NOT_EFF = "notEff"
@@ -112,7 +115,7 @@ def _step_causes(predicate: str, steps: tuple[str, ...]) -> list[str]:
     return out
 
 
-#: Blocked_t's causes over every class's σ_t: a step before the site, the site, the step
+#: Blocked's causes over every class's σ_t: a step before the site, the site, the step
 #: after the site that ran (c_P or api_c for CNP/VCNIEP, H_c for VCNP), an error elsewhere.
 _BLOCKED_CAUSES = (tuple(_step_causes(BLOCKED_CAUSE, (S.RECV, S.C_P, S.API_C, S.SITE)))
                    + tuple(f"{BLOCKED_CAUSE}_halt_{s}" for s in (S.C_P, S.API_C, S.H_C))
@@ -123,7 +126,7 @@ _CLEAN_CAUSES = (f"{NO_SITE}_{OK}", f"{NO_SITE}_{S.H_C}", NO_SITE)
 def causes_of(name: str) -> tuple[str, ...]:
     """The names a failed predicate `name` is recorded under, in the chain's order. Reach_s:
     each step up to s (`Reach_<t>`, `Reach_<t>_order`). Exploit: Reach_eps's, Client right
-    after Reach_recv. Blocked_t: `_BLOCKED_CAUSES`; its clean branch adds `_CLEAN_CAUSES`.
+    after Reach_recv. Blocked: `_BLOCKED_CAUSES`; its clean branch adds `_CLEAN_CAUSES`.
     Any other predicate: its own name."""
     pred, _, step = name.partition("_")
     if pred == REACH and step in S.STEPS:
@@ -196,7 +199,7 @@ def _blocked(r, _o, c, k):
 
 
 def _blocked_or_clean(r, o, c, k):
-    """VCNP's harmless run: Blocked_t when a site of t ran (the whole run); else the clean
+    """VCNP's harmless run: Blocked when a site of t ran (the whole run); else the clean
     branch: P Ok, and H_c never ran (the harmless input did not enter F_c, so the chain
     stopped before the stubs)."""
     whole = O.exec_(r, c)
