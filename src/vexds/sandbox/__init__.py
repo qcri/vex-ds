@@ -95,6 +95,29 @@ def lockfile_hash(lockfile: Path) -> str:
     return hashlib.sha256(lockfile.read_bytes()).hexdigest()[:8]
 
 
+#: A synthesized seed's own frozen closure, next to its seed.yaml: the per-CVE image
+#: installs it instead of resolving today (wiki/decisions/2026-12-23-seed-lock.md).
+SEED_LOCK_FILE = "requirements.lock"
+
+
+def lock_pin(text: str, dist: str) -> str | None:
+    """The version a lock pins `dist` at, None when it does not list it. The lock is
+    `docker.pinned_lock`'s form: every line `name==version`, `#` lines allowed; any
+    other line is refused (ValueError), as it cannot be installed with `--no-deps`."""
+    canon = lambda n: re.sub(r"[-_.]+", "-", n).lower()  # noqa: E731
+    found = None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.fullmatch(r"([A-Za-z0-9._-]+)==([^\s;]+)", line)
+        if not m:
+            raise ValueError(f"lock line {line!r} is not name==version")
+        if canon(m.group(1)) == canon(dist):
+            found = m.group(2)
+    return found
+
+
 def app_closure_key(app_spec: "AppSpec", pyver: str) -> str:
     """The closure's cache identity: (app source name, lockfile hash,
     library_pin, the packaged M's hash when `deps` is set, pyver). Distinct
@@ -248,13 +271,15 @@ def open_sandbox(
     extra_reqs: list[str] | None = None,
     python_version: str | None = None,
     app_spec: "AppSpec | None" = None,
+    lockfile: str | None = None,
 ) -> Sandbox:
     """Materialize a Docker sandbox for `library@version` in a fresh workdir.
 
     Docker is the only backend: a per-CVE (or per-app-closure) image is built/
     reused and the whole oracle runs inside a throwaway container over the
     bind-mounted workdir (sandbox/docker.py). Raises if Docker is unavailable --
-    there is no host-venv fallback.
+    there is no host-venv fallback. `lockfile` is the seed's own lock
+    (`Library.lockfile`), which the per-CVE image installs instead of resolving.
     """
     from vexds.sandbox import docker as dockersandbox
     if not dockersandbox.docker_available():
@@ -270,7 +295,8 @@ def open_sandbox(
         image = dockersandbox.ensure_app_image(app_spec, python_version=python_version)
     else:
         image = dockersandbox.ensure_cve_image(
-            purl, version, extra_reqs=extra_reqs, python_version=python_version
+            purl, version, extra_reqs=extra_reqs, python_version=python_version,
+            lockfile=lockfile,
         )
     # venv_dir is unused on the docker path; point it at workdir so the dataclass
     # invariant (a real Path) still holds.

@@ -216,7 +216,8 @@ def image_for(seed: Seed) -> str:
         return dockersandbox.ensure_app_image(seed.app, python_version=seed.library.python_version)
     return dockersandbox.ensure_cve_image(seed.library.purl, seed.library.version,
                                           extra_reqs=seed.library.extra_reqs,
-                                          python_version=seed.library.python_version)
+                                          python_version=seed.library.python_version,
+                                          lockfile=seed.library.lockfile)
 
 
 def run_driver(pdir: Path, seed: Seed, image: str, driver_file: str, driver: str,

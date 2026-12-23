@@ -67,7 +67,48 @@ def refusals(b: SeedBundle) -> list[str]:
     if b.seed.library.system_deps:
         out.append("library.system_deps: not carried for a synthesized seed yet (the per-CVE image "
                    "gets its apt layer after #67)")
+    if (why := seed_lock_problem(b)) is not None:
+        out.append(why)
     return out
+
+
+def _seed_lock_path(b: SeedBundle):
+    """The seed's own `requirements.lock` beside seed.yaml, for a synthesized seed (a
+    provided app brings `app.lockfile`); None when there is none."""
+    from vexds.sandbox import SEED_LOCK_FILE
+    if b.seed_dir is None or b.synth.consumer == "provided":
+        return None
+    p = b.seed_dir / SEED_LOCK_FILE
+    return p if p.is_file() else None
+
+
+def seed_lock_problem(b: SeedBundle) -> str | None:
+    """Why the seed's lock cannot stand for its library (None when it can, or there is
+    none): it must pin the library at `affected_version`, every line `name==version`.
+    A lock frozen from another version would install the wrong library."""
+    from packaging.version import InvalidVersion, Version
+
+    from vexds.sandbox import SEED_LOCK_FILE, lock_pin
+    path = _seed_lock_path(b)
+    if path is None:
+        return None
+    lib = b.seed.library
+    dist = lib.purl.removeprefix("pkg:pypi/")
+    try:
+        pinned = lock_pin(path.read_text(), dist)
+    except ValueError as exc:
+        return f"{SEED_LOCK_FILE}: {exc}"
+    if pinned is None:
+        return f"{SEED_LOCK_FILE} does not pin {dist}: it is not a freeze of this seed's library"
+    try:
+        same = Version(pinned) == Version(lib.affected_version)
+    except InvalidVersion:
+        same = pinned == lib.affected_version
+    if not same:
+        return (f"{SEED_LOCK_FILE} pins {dist}=={pinned}, not affected_version "
+                f"{lib.affected_version}: remove the lock (the next build writes it again) or "
+                "fix affected_version")
+    return None
 
 
 def mutations(b: SeedBundle) -> list[MutationSpec]:
@@ -143,7 +184,8 @@ def to_seed(b: SeedBundle) -> Seed:
             purl=s.library.purl, version=s.library.affected_version,
             python_version=s.library.python_version, extra_reqs=s.library.extra_reqs,
             fixed_version=s.library.fixed_version, fixed_commit=s.library.fixed_commit,
-            upstream_fix=s.library.upstream_fix),
+            upstream_fix=s.library.upstream_fix,
+            lockfile=None if (lock := _seed_lock_path(b)) is None else _seed_path(b, lock.name)),
         cve=CveRecord(
             id=s.advisory.id, cwe=s.advisory.cwe, advisory_uri=s.advisory.uri,
             advisory_text=s.advisory.description,
