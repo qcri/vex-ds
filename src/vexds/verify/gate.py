@@ -556,9 +556,11 @@ def fixed_run(sandbox: Sandbox, seed: Seed) -> dict:
             image = dockersandbox.ensure_app_image(
                 fseed.app, python_version=seed.library.python_version)
         else:
+            # A seed with its own lock: the lock with the library swapped for the fix
+            # (ensure_cve_image), as an app closure's library_pin is swapped above.
             image = dockersandbox.ensure_cve_image(
                 seed.library.purl, fixed, extra_reqs=seed.library.extra_reqs,
-                python_version=seed.library.python_version)
+                python_version=seed.library.python_version, lockfile=seed.library.lockfile)
     except Exception as exc:  # noqa: BLE001 - a failed build is "unavailable", not a crash
         return unavailable(f"{FIXED_IMAGE_FAILED}: {type(exc).__name__}", fixed_version=fixed)
 

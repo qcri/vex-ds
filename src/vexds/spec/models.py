@@ -237,6 +237,12 @@ class Library(BaseModel):
     # that fixes the CVE, or "none" (schema v2 `library.upstream_fix`). Required with
     # a non-empty list.
     upstream_fix: str | None = None
+    # The seed's own frozen closure (`<seed folder>/requirements.lock`, set by the v2
+    # loader for a synthesized seed), repo-relative or absolute like `app.lockfile`.
+    # The per-CVE image installs it with --no-deps instead of resolving today; None
+    # (no lock yet) resolves as before, and the build then writes one
+    # (wiki/decisions/2026-12-23-seed-lock.md).
+    lockfile: str | None = None
 
     @model_validator(mode="after")
     def _one_fixed_form(self):
