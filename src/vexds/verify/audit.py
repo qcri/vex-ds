@@ -177,7 +177,8 @@ def spec_dir(seed_id: str, spec_seeds: list[Path] | None) -> Path | None:
 
 def seed_for(pdir: Path, spec_seeds: list[Path] | None = None) -> Seed:
     """The seed to audit with: the stored one, with its app closure pointed at the
-    dataset's own files, and with the spec's fixed version or commit when one is found.
+    dataset's own files (a synthesized seed's library at the dataset's frozen lock), and
+    with the spec's fixed version or commit when one is found.
     The closure paths are absolute: the image builder resolves a relative one against the
     repository, not the working directory (PR #183 review)."""
     pdir = Path(pdir).resolve()
@@ -187,8 +188,14 @@ def seed_for(pdir: Path, spec_seeds: list[Path] | None = None) -> Seed:
         spec = load_seed(found)
         seed = seed.model_copy(update={"library": seed.library.model_copy(update={
             "fixed_version": spec.library.fixed_version, "fixed_commit": spec.library.fixed_commit})})
+    shared = seed_dir / progstore.SHARED_DIR
+    if seed.app is None and (shared / progstore.LOCK_FILE).is_file():
+        # The per-CVE image the build verified in, frozen: the audit installs it and swaps
+        # in the fix, whatever the stored seed says (None on a seed's first build, else
+        # the seed folder's lock, which may since have changed; #192 review).
+        seed = seed.model_copy(update={"library": seed.library.model_copy(update={
+            "lockfile": str(shared / progstore.LOCK_FILE)})})
     if seed.app is not None:
-        shared = seed_dir / progstore.SHARED_DIR
         deps = shared / progstore.DEPS_DIR
         seed = seed.model_copy(update={"app": seed.app.model_copy(update={
             "source": str(progstore.code_dir(pdir)) + "/",

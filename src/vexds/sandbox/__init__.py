@@ -103,19 +103,31 @@ SEED_LOCK_FILE = "requirements.lock"
 def lock_pin(text: str, dist: str) -> str | None:
     """The version a lock pins `dist` at, None when it does not list it. The lock is
     `docker.pinned_lock`'s form: every line `name==version`, `#` lines allowed; any
-    other line is refused (ValueError), as it cannot be installed with `--no-deps`."""
+    other line is refused (ValueError), as it cannot be installed with `--no-deps`. The
+    version must be concrete: a wildcard (`six==1.*`) or a second specifier would let
+    pip pick a release on build day (#192 review)."""
     canon = lambda n: re.sub(r"[-_.]+", "-", n).lower()  # noqa: E731
     found = None
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        m = re.fullmatch(r"([A-Za-z0-9._-]+)==([^\s;]+)", line)
+        m = re.fullmatch(r"([A-Za-z0-9._-]+)==([A-Za-z0-9._+!-]+)", line)
         if not m:
             raise ValueError(f"lock line {line!r} is not name==version")
         if canon(m.group(1)) == canon(dist):
             found = m.group(2)
     return found
+
+
+def same_version(a: str, b: str) -> bool:
+    """`a` and `b` name the same release (PEP 440: `1.0` == `1.0.0`); a string that is
+    not a version (a commit ref) only equals itself."""
+    from packaging.version import InvalidVersion, Version
+    try:
+        return Version(a) == Version(b)
+    except InvalidVersion:
+        return a == b
 
 
 def app_closure_key(app_spec: "AppSpec", pyver: str) -> str:

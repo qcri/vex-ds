@@ -44,6 +44,7 @@ from vexds.sandbox import (
     library_requirement,
     lock_pin,
     parse_library_pin,
+    same_version,
     resolve_repo_path,
     version_tag,
 )
@@ -300,7 +301,7 @@ def _locked_cve_dockerfile(base: str, pkg: str, version: str, lock: str, where: 
              "COPY requirements.lock /tmp/requirements.lock",
              f"RUN {cache} pip install --disable-pip-version-check --no-deps "
              "-r /tmp/requirements.lock 'coverage>=7.4' && rm /tmp/requirements.lock"]
-    if pinned != version:
+    if not same_version(pinned, version):
         lines.append(library_pin_install(library_requirement(pkg, version), cache))
     return "\n".join(lines) + "\n"
 

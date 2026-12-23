@@ -212,3 +212,43 @@ def test_the_seed_lock_is_never_written_over_one_that_appeared(tmp_path):
     assert run_rq1._keep_seed_lock(tmp_path, frozen) is None
     assert (tmp_path / "requirements.lock").read_text() == "mine\n"
     assert run_rq1._keep_seed_lock(None, frozen) is None
+
+
+# ---- #192 review ----------------------------------------------------------------------
+
+def _dataset(tmp_path, ply: Path, stored_lock: str | None) -> Path:
+    """A built direct seed: seed.json (its `library.lockfile` = `stored_lock`), the frozen
+    shared/requirements.lock and the parent at D/synth. Returns the parent's folder."""
+    seed = load_seed(ply)
+    seed = seed.model_copy(update={"library": seed.library.model_copy(update={"lockfile": stored_lock})})
+    d = tmp_path / "built" / seed.seed_id
+    (d / "shared").mkdir(parents=True)
+    (d / "shared" / "requirements.lock").write_text(LOCK)
+    (d / "seed.json").write_text(seed.model_dump_json())
+    (d / "D" / "synth" / "code").mkdir(parents=True)
+    return d / "D" / "synth"
+
+
+@pytest.mark.parametrize("stored", [None, "seed-folder"])
+def test_the_audit_installs_the_datasets_own_lock(ply, tmp_path, stored):
+    """Copilot / Catherine: the stored seed names no lock on a seed's first build, and the
+    seed folder's lock (which may change) on later builds; the audit takes the dataset's."""
+    stored_lock = None if stored is None else str(ply / "requirements.lock")
+    pdir = _dataset(tmp_path, ply, stored_lock)
+    seed = audit.seed_for(pdir)
+    assert seed.library.lockfile == str(pdir.parent.parent / "shared" / "requirements.lock")
+
+
+def test_a_wildcard_or_a_second_specifier_in_the_lock_is_refused(tmp_path, docker):
+    for text in ("ply==3.11\nsix==1.*\n", "ply==3.11\nsix==1.16,<2\n"):
+        with pytest.raises(RuntimeError, match="not name==version"):
+            dockersandbox.ensure_cve_image("pkg:pypi/ply", "3.11", python_version="3.11",
+                                           lockfile=_lockfile(tmp_path, text))
+    assert docker == []
+
+
+def test_an_equivalent_spelling_of_the_version_installs_nothing_over_the_lock(tmp_path, docker):
+    dockersandbox.ensure_cve_image("pkg:pypi/ply", "3.11.0", python_version="3.11",
+                                   lockfile=_lockfile(tmp_path))
+    pip = [ln for ln in docker[0]["dockerfile"].splitlines() if "pip install" in ln]
+    assert len(pip) == 1 and "--no-deps -r /tmp/requirements.lock" in pip[0]

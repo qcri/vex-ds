@@ -86,9 +86,7 @@ def seed_lock_problem(b: SeedBundle) -> str | None:
     """Why the seed's lock cannot stand for its library (None when it can, or there is
     none): it must pin the library at `affected_version`, every line `name==version`.
     A lock frozen from another version would install the wrong library."""
-    from packaging.version import InvalidVersion, Version
-
-    from vexds.sandbox import SEED_LOCK_FILE, lock_pin
+    from vexds.sandbox import SEED_LOCK_FILE, lock_pin, same_version
     path = _seed_lock_path(b)
     if path is None:
         return None
@@ -100,11 +98,7 @@ def seed_lock_problem(b: SeedBundle) -> str | None:
         return f"{SEED_LOCK_FILE}: {exc}"
     if pinned is None:
         return f"{SEED_LOCK_FILE} does not pin {dist}: it is not a freeze of this seed's library"
-    try:
-        same = Version(pinned) == Version(lib.affected_version)
-    except InvalidVersion:
-        same = pinned == lib.affected_version
-    if not same:
+    if not same_version(pinned, lib.affected_version):
         return (f"{SEED_LOCK_FILE} pins {dist}=={pinned}, not affected_version "
                 f"{lib.affected_version}: remove the lock (the next build writes it again) or "
                 "fix affected_version")
