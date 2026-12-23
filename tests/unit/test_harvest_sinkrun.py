@@ -406,3 +406,24 @@ def test_an_opt_in_driver_that_skips_the_call_on_the_fixed_release_proves_nothin
     res = SR.compare("demo", aff, fix, opt_in=True)
     assert res.only_affected == [] and res.opt_in_dropped == 1
     assert [e.marked for e in SR.compare("demo", aff, fix).only_affected] == [True]   # without the check
+
+
+def test_two_seeds_of_one_release_build_its_venv_once(tmp_path, monkeypatch):
+    # 12-23: two gitpython 3.2.0 seeds built the venv at once; one moved the other's away.
+    import threading
+    built = []
+    monkeypatch.setattr(SR, "VENVS", tmp_path)
+
+    def fake_build(d, dist, version, python, extra):
+        if (d / ".ok").exists():
+            return d
+        built.append(d)
+        d.mkdir()
+        __import__("time").sleep(0.2)
+        (d / ".ok").write_text("")
+        return d
+    monkeypatch.setattr(SR, "_venv_build", fake_build)
+    ts = [threading.Thread(target=SR._venv, args=("demo", "1.0", "python3", [])) for _ in range(3)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(built) == 1

@@ -24,6 +24,7 @@ Two kinds of harm leave no audit event under a package frame, so the tracer also
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -479,8 +480,17 @@ def witness_of(event: str, args: list[str], work: str) -> str:
 
 
 def _venv(dist: str, version: str, python: str, extra: list[str]) -> Path:
+    """The venv for one release, built once: seeds of the same release running side by side
+    (gitpython 3.2.0, 12-23) wait on a lock instead of building it at the same time."""
     key = hashlib.sha1(f"{dist}=={version}|{python}|{','.join(sorted(extra))}".encode()).hexdigest()[:12]
     d = VENVS / f"{dist}-{version}-{key}"
+    VENVS.mkdir(parents=True, exist_ok=True)
+    with open(str(d) + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _venv_build(d, dist, version, python, extra)
+
+
+def _venv_build(d: Path, dist: str, version: str, python: str, extra: list[str]) -> Path:
     ok = d / ".ok"
     if ok.exists():
         return d
