@@ -11,10 +11,10 @@ outside P, and the events it left, each with the time it occurred
     file_read     file_read_canary   the tracer's `audit` event of an open of the canary file
                                      made with Lib's code on the stack (`via_lib`)
     file_delete   file_delete        the marker planted in the watched directory is gone after
-                                     the run; the time of the tracer's `audit` event that
-                                     removed it (os.remove/unlink, os.rmdir, shutil.rmtree,
-                                     os.rename/replace, by real path), unknown when no such
-                                     event names it
+                                     the run; when an inotify watcher saw it removed or moved
+                                     away (its folder too), unknown when it saw nothing. The
+                                     tracer's `audit` event of the removal names how, not when
+                                     (it fires before the syscall, a failed one too)
 
 The places are the same for every seed (P5 of the alignment review): the seed names the
 kind of effect (`verification.v_dyn.witness`), never a path or a port. The PoC is told the
@@ -127,14 +127,21 @@ class _Inotify:
     give that order: the kernel stamps them from a clock that lags by up to one tick, and
     an extraction (tarfile) or `touch -d` backdates st_mtime. Subdirectories created during
     the run are watched as they appear. A path stays in `first` once seen, also when it is
-    deleted or made unreadable later. `ok` is False when inotify is not available."""
+    deleted or made unreadable later. With `removals`, the watcher sees instead when each
+    path directly under the directory was first removed or moved away (`gone`; "" for the
+    directory itself): the file_delete marker. `ok` is False when inotify is not
+    available."""
 
     _MASK = 0x2 | 0x8 | 0x80 | 0x100 | 0x4     # MODIFY, CLOSE_WRITE, MOVED_TO, CREATE, ATTRIB
+    _GONE = 0x200 | 0x40                       # DELETE, MOVED_FROM
+    _SELF_GONE = 0x400 | 0x800                 # DELETE_SELF, MOVE_SELF
     _ISDIR = 0x40000000
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, removals: bool = False):
         self.root = root
         self.first: dict[str, int] = {}
+        self.gone: dict[str, int] = {}
+        self._mask = (self._GONE | self._SELF_GONE) if removals else self._MASK
         self.ok = False
         self._dirs: dict[int, Path] = {}
         self._fd = -1
@@ -155,7 +162,7 @@ class _Inotify:
             self.ok = False
 
     def _watch(self, d: Path) -> bool:
-        wd = self._libc.inotify_add_watch(self._fd, str(d).encode(), self._MASK)
+        wd = self._libc.inotify_add_watch(self._fd, str(d).encode(), self._mask)
         if wd < 0:
             return False
         self._dirs[wd] = d
@@ -185,12 +192,20 @@ class _Inotify:
                 name = buf[i + 16:i + 16 + n].split(b"\0", 1)[0].decode(errors="replace")
                 i += 16 + n
                 d = self._dirs.get(wd)
-                if d is None or not name:
+                if d is None:
+                    continue
+                if not name:
+                    if mask & self._SELF_GONE and d == self.root:
+                        self.gone.setdefault("", t)
                     continue
                 path = d / name
+                rel = str(path.relative_to(self.root))
+                if mask & self._GONE:
+                    self.gone.setdefault(rel, t)
+                    continue
                 if mask & self._ISDIR:
                     self._watch(path)
-                self.first.setdefault(str(path.relative_to(self.root)), t)
+                self.first.setdefault(rel, t)
 
     def close(self) -> None:
         if not self.ok:
@@ -403,17 +418,21 @@ class ReadCanary(Channel):
 
 class DeletedMarker(Channel):
     """`file_delete`: the marker planted in the watched directory before the run is gone
-    after it. One event, at the time of the tracer's `audit` event that removed it (an
-    `os.remove`/`os.unlink`, `os.rmdir`, `shutil.rmtree` or `os.rename`/`os.replace` (moved
-    away) of its real path or a folder holding it, `delete: true`); with no such event (a shell's `rm`, a native call) the time
-    is unknown (None): Eff holds, Exploit is not measured. No reading when the marker could
-    not be planted."""
+    after it. One event, at the time an inotify watcher on the marker's directory saw it
+    removed or moved away (or the directory itself removed or moved): never before the
+    removal itself. The tracer's `audit` event of the removal (an `os.remove`/`os.unlink`,
+    `os.rmdir`, `shutil.rmtree` or `os.rename`/`os.replace` of its real path or a folder
+    holding it, `delete: true`) fires before the syscall and also for one that fails (an
+    rmdir of a non-empty folder), so it only names how (`by`, `via_lib`), never when
+    (Catherine's #189 review). With no watcher event the time is unknown (None): Eff holds,
+    Exploit is not measured. No reading when the marker could not be planted."""
 
     name = FILE_DELETE
 
     def __init__(self, path: str = DELETE_MARKER):
         self.path = Path(path)
         self._ready = False
+        self._watcher: _Inotify | None = None
 
     def prepare(self) -> None:
         try:
@@ -425,20 +444,29 @@ class DeletedMarker(Channel):
             self._ready = True
         except OSError:
             self._ready = False
+        self._watcher = _Inotify(self.path.parent, removals=True) if self._ready else None
+
+    def stop(self) -> None:
+        if self._watcher is not None:
+            self._watcher.close()
 
     def events(self, chain: list[dict] | None) -> list[EffectEvent] | None:
         if not self._ready:
             return None
         if self.path.exists() or self.path.is_symlink():
             return []
+        gone = self._watcher.gone if self._watcher is not None else {}
+        t = gone.get(self.path.name, gone.get(""))
+        detail = {"file": str(self.path), "time": "inotify" if t is not None else "unknown"}
         removals = sorted((e for e in chain or () if e.get("ev") == "audit" and e.get("delete")),
                           key=lambda e: int(e.get("t", 0)))
-        if not removals:
-            return [EffectEvent(self.name, None, {"file": str(self.path), "time": "unknown"})]
-        first = removals[0]
-        return [EffectEvent(self.name, int(first.get("t", 0)),
-                            {"file": str(self.path), "by": str(first.get("event")),
-                             "target": str(first.get("args", "")), "via_lib": bool(first.get("via_lib"))})]
+        if removals:
+            # How, for the record only: the first removal P attempted (shutil.rmtree before
+            # the os.rmdir of its folder; possibly a failed attempt).
+            first = removals[0]
+            detail.update(by=str(first.get("event")), target=str(first.get("args", "")),
+                          via_lib=bool(first.get("via_lib")))
+        return [EffectEvent(self.name, t, detail)]
 
 
 def channel_for(seed) -> Channel:
