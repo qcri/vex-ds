@@ -454,11 +454,14 @@ def test_a_transitive_chain_has_c_p_before_api_c():
 
 
 def test_vcniep_transitive_reads_c_p_not_api_c():
-    """After the site (VCNIEP cuts c_P): for a transitive seed M.f never runs; api_c called
-    elsewhere is no matter."""
+    """After the site (VCNIEP cuts c_P): for a transitive seed M.f never runs, and neither
+    does any later step of σ_c: api_c called elsewhere fails Halt too (12-23)."""
     xa = Trace().line("site", SITE).error(SITE)
     xh = Trace().line("site", SITE).error(SITE).call("entry", "yaml.load")
-    assert R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE).holds
+    assert R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xa, statuses=(500,)), TRANSITIVE).holds
+    v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE)
+    assert v.causes == ["x_h:Blocked_halt_api_c"]
+    xh = Trace().line("site", SITE).error(SITE)
     xh2 = Trace().line("site", SITE).error(SITE).call("consumer_call", "cfg.parse", {"text": "'a'"})
     v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh2, statuses=(500,)), TRANSITIVE)
     assert v.causes == ["x_h:Blocked_halt_c_P"]
@@ -488,7 +491,8 @@ def test_causes_of_names_each_step_and_its_order():
     assert R.causes_of("Exploit")[:3] == ("Pass_recv", "Client", "Pass_c_P")
     assert R.causes_of("Blocked") == ("Blocked_recv", "Blocked_c_P", "Blocked_c_P_order", "Blocked_api_c",
                                         "Blocked_api_c_order", "Blocked_site", "Blocked_site_order",
-                                        "Blocked_halt_c_P", "Blocked_halt_api_c", "Blocked_halt_H_c",
+                                        "Blocked_halt_c_P", "Blocked_halt_api_c", "Blocked_halt_F_c",
+                                        "Blocked_halt_H_c",
                                         "Blocked_err")
     assert R.causes_of("Blocked_or_noSite")[-3:] == ("noSite_Ok", "noSite_H_c", "noSite")
     assert R.causes_of("Ok") == ("Ok",)

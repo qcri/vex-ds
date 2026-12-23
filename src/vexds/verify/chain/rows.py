@@ -31,7 +31,8 @@ part that failed. Pass: `Pass_<step>` (`x_a:Pass_F_c`), with `_order` when the s
 executed but never in order (`x_a:Pass_eps_order`: the first effect event not after the sink).
 Exploit: its Pass failure, or `Client` (named right after `Pass_recv`: an effect beside a
 PoC that acted itself says nothing about P). Blocked: `Blocked_<step>[_order]` along σ_t
-(`Blocked_site`: no site after recv), `Blocked_halt_<step>` (the step after the site ran),
+(`Blocked_site`: no site after recv), `Blocked_halt_<step>` (a step of σ_c after the site
+ran, the first in σ_c's order: c_P, api_c, F_c or H_c for CNP and VCNIEP, H_c for VCNP),
 `Blocked_err` (an error raised elsewhere). Its clean branch: `noSite_Ok`, `noSite_H_c`
 (the part that failed), `noSite` (Sites_t not readable). A step that cannot be
 read names the step, its reason `not measured: ...`. Any other predicate is its own name.
@@ -115,10 +116,11 @@ def _step_causes(predicate: str, steps: tuple[str, ...]) -> list[str]:
     return out
 
 
-#: Blocked's causes over every class's σ_t: a step before the site, the site, the step
-#: after the site that ran (c_P or api_c for CNP/VCNIEP, H_c for VCNP), an error elsewhere.
+#: Blocked's causes over every class's σ_t: a step before the site, the site, a step after
+#: the site that ran (`steps.halted`: c_P, api_c, F_c or H_c for CNP/VCNIEP, H_c for VCNP;
+#: 12-23), an error elsewhere.
 _BLOCKED_CAUSES = (tuple(_step_causes(BLOCKED_CAUSE, (S.RECV, S.C_P, S.API_C, S.SITE)))
-                   + tuple(f"{BLOCKED_CAUSE}_halt_{s}" for s in (S.C_P, S.API_C, S.H_C))
+                   + tuple(f"{BLOCKED_CAUSE}_halt_{s}" for s in (S.C_P, S.API_C, S.F_C, S.H_C))
                    + (f"{BLOCKED_CAUSE}_err",))
 _CLEAN_CAUSES = (f"{NO_SITE}_{OK}", f"{NO_SITE}_{S.H_C}", NO_SITE)
 

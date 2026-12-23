@@ -15,6 +15,9 @@ CHAIN = Chain(entry="lib.api", lib_top="lib", root_cause=(ChainFunction("lib/cor
               sink=("eval",), witness="filesystem")
 TRANSITIVE = replace(CHAIN, consumer_call=("m.f",))
 START = {"ev": "start", "t": 0, "seq": 0, "lib_found": True}
+#: The tracer's resolve of the sink line (H_c located: Halt reads "H_c ∉ Exec" on it).
+SINK_FOUND = {"ev": "resolve", "t": 0, "seq": 1, "role": "sink", "fn": "rc", "found": True,
+              "callee": "eval", "file": "/l/lib/core.py", "line": 9}
 
 
 def call(t, role, fn, id_):
@@ -27,7 +30,7 @@ def line(t):
 
 def rec(*events, effects=(), request_t=5, transport="http") -> RunRecord:
     return RunRecord("x_a", "vuln", DriverRecord(transport, True, True, (200,), request_t=request_t),
-                     [START, *events], list(effects), [])
+                     [START, SINK_FOUND, *events], list(effects), [])
 
 
 CHAINED = (call(10, "entry", "lib.api", 1), call(20, "root_cause", "rc", 2), line(30))
@@ -174,8 +177,11 @@ def test_the_mutants_chain_ends_at_the_site_before_the_cut():
     assert S.steps_t(CHAIN, "CNP") == S.steps_t(CHAIN, "VCNIEP") == ("recv", "site")
     assert S.steps_t(CHAIN, "VCNP") == ("recv", "api_c", "site")
     assert S.steps_t(TRANSITIVE, "VCNP") == ("recv", "c_P", "api_c", "site")
-    assert S.after_site(CHAIN, "VCNIEP") == "api_c" and S.after_site(TRANSITIVE, "CNP") == "c_P"
-    assert S.after_site(CHAIN, "VCNP") == "H_c"
+    # 12-23: Halt forbids every later execution step of σ_c (eps is ¬Eff's, not Halt's).
+    assert S.halted(CHAIN, "site", "VCNIEP") == ("api_c", "F_c", "H_c")
+    assert S.halted(TRANSITIVE, "site", "CNP") == ("c_P", "api_c", "F_c", "H_c")
+    assert S.halted(CHAIN, "site", "VCNP") == S.halted(TRANSITIVE, "site", "VCNP") == ("H_c",)
+    assert S.halted(CHAIN, "F_c") == ("H_c",) and S.halted(CHAIN, "recv") == ("api_c", "F_c", "H_c")
 
 
 def test_blocked_t_is_halt_at_the_site_and_no_error_elsewhere():
@@ -183,6 +189,47 @@ def test_blocked_t_is_halt_at_the_site_and_no_error_elsewhere():
     got = S.blocked(rec(site(10), err(11), err(12, line=41)), CHAIN, "VCNIEP")
     assert (got.holds, got.name("Blocked")) == (False, "Blocked_err")
     got = S.blocked(rec(site(10), call(12, "entry", "lib.api", 1)), CHAIN, "VCNIEP")
+    assert got.name("Blocked") == "Blocked_halt_api_c"
+
+
+@pytest.mark.parametrize("cls", ["CNP", "VCNIEP"])
+@pytest.mark.parametrize("chain,later,step", [
+    (CHAIN, call(12, "entry", "lib.api", 1), "api_c"),
+    (CHAIN, call(12, "root_cause", "rc", 2), "F_c"),             # F_c through another entry
+    (CHAIN, line(12), "H_c"),
+    (CHAIN, line(1), "H_c"),                                     # start-up counts too
+    (TRANSITIVE, call(12, "consumer_call", "m.f", 3), "c_P"),
+    (TRANSITIVE, call(12, "root_cause", "rc", 2), "F_c"),
+])
+def test_halt_after_the_site_forbids_every_later_step_of_the_chain(cls, chain, later, step):
+    """12-23 (Catherine's #189 point 8): after site_t, none of c_P, api_c, F_c and H_c runs
+    anywhere in the run, for CNP and VCNIEP; each step that ran is named."""
+    got = S.blocked(rec(site(10), err(11), later), chain, cls)
+    assert (got.holds, got.name("Blocked")) == (False, f"Blocked_halt_{step}")
+    assert f"{step} executed" in got.reason
+
+
+def test_halt_names_the_first_step_that_ran_in_chain_order():
+    got = S.blocked(rec(site(10), err(11), line(30), call(20, "root_cause", "rc", 2)), CHAIN, "VCNIEP")
+    assert got.name("Blocked") == "Blocked_halt_F_c"
+
+
+def test_vcnp_halt_still_allows_f_c():
+    """VCNP's site is inside F_c, so F_c is entered: only H_c is forbidden after it."""
+    stub = {"ev": "resolve", "t": 1, "role": "sink", "fn": "rc", "found": False, "stub": True}
+    assert S.blocked(rec(stub, call(10, "entry", "lib.api", 1), call(20, "root_cause", "rc", 2),
+                         site(21), err(22), call(30, "root_cause", "rc", 3)), CHAIN, "VCNP").holds
+
+
+def test_an_unlocated_root_cause_leaves_vcnieps_halt_not_measured():
+    """VCNIEP keeps Lib: a root cause the tracer could not locate is not "never executed"
+    (the unlocated rule), so Halt after the site is not measured on F_c, unless another
+    later step ran."""
+    gone = {"ev": "resolve", "t": 1, "role": "root_cause", "fn": "rc", "found": False, "reason": "absent"}
+    with pytest.raises(S.StepNotMeasured, match="not located: root_cause rc") as exc:
+        S.blocked(rec(gone, site(10), err(11)), CHAIN, "VCNIEP")
+    assert exc.value.step == "F_c"
+    got = S.blocked(rec(gone, site(10), err(11), call(12, "entry", "lib.api", 1)), CHAIN, "VCNIEP")
     assert got.name("Blocked") == "Blocked_halt_api_c"
 
 

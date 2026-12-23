@@ -23,8 +23,10 @@ when a later one follows a sink). Pass(s): every step up to s happens, each at o
 previous one's chosen time (strictly after it for eps); steps that are the same function may
 share a time. A greedy pass, each step at its earliest execution not before the previous
 step's, decides it: an earlier choice never removes a later option. Halt(s):
-Pass(s), and the step of σ_c after s never executes in the whole run (start-up included);
-after site that is cut(t) for CNP and VCNIEP (c_P), H_c for VCNP. Blocked(P,x,t) =
+Pass(s), and no execution step of σ_c after s runs anywhere in the run (start-up included;
+12-23, Catherine's #189 point 8). eps is not one of them: ¬Eff is its own predicate in
+Table 2. After site: c_P, api_c, F_c and H_c for CNP and VCNIEP (the chain is cut at c_P);
+H_c only for VCNP (its site is inside F_c, so F_c is entered). Blocked(P,x,t) =
 Halt(P,x,site) ∧ Err ⊆ Sites_t: a site run at start-up, before recv, does not count.
 
 "During the request" needs no rule of its own: every step comes after recv. An execution
@@ -68,10 +70,17 @@ def steps_t(chain: Chain, cls: str) -> tuple[str, ...]:
     return sigma[:sigma.index(cut)] + (SITE,)
 
 
-def after_site(chain: Chain, cls: str) -> str:
-    """The step of σ_c that must never run once site_t ran: cut(t) itself for CNP and
-    VCNIEP (c_P), cut(t)'s successor for VCNP (H_c)."""
-    return c_p_step(chain) if CUT[cls] == C_P else H_C
+def halted(chain: Chain, step: str, cls: str | None = None) -> tuple[str, ...]:
+    """The execution steps of σ_c that must never run once Halt's `step` passed (12-23): every
+    step of σ_c after it, eps left out (¬Eff is its own predicate). After `SITE`: from cut(t)
+    on for CNP and VCNIEP ([c_P,] api_c, F_c, H_c), H_c for VCNP (its site is inside F_c,
+    which is entered)."""
+    sigma = steps_of(chain)
+    if step == SITE:
+        rest = sigma[sigma.index(c_p_step(chain)):] if CUT[cls] == C_P else (H_C,)
+    else:
+        rest = sigma[sigma.index(step) + 1:]
+    return tuple(s for s in rest if s not in (RECV, EPS))
 
 
 def c_p_step(chain: Chain) -> str:
@@ -250,17 +259,25 @@ def executions(r: RunRecord, chain: Chain, step: str, cls: str) -> tuple[int, ..
 
 
 def halt(r: RunRecord, chain: Chain, step: str, cls: str) -> Outcome:
-    """Halt(P,x,step): Pass(step), and the step of σ_c after it never executes in the whole
-    run; after `SITE`, the step `after_site` names. Raises `StepNotMeasured`."""
+    """Halt(P,x,step): Pass(step), and no step of σ_c after it (`halted`: eps left out)
+    executes in the whole run (12-23). A step that ran fails it, named (`ran`), the first in
+    σ_c's order; one that cannot be read raises `StepNotMeasured` naming it, unless a later
+    step ran (a definite failure wins over a not-measured one)."""
     step = c_p_step(chain) if step == C_P else step
     got = passes(r, chain, step, cls)
     if not got.holds:
         return got
-    sigma = steps_of(chain)
-    nxt = after_site(chain, cls) if step == SITE else sigma[sigma.index(step) + 1]
-    ran = executions(r, chain, nxt, cls)
-    if ran:
-        return Outcome(False, nxt, reason=f"{nxt} executed (first at t={ran[0]})", ran=True)
+    unread: StepNotMeasured | None = None
+    for nxt in halted(chain, step, cls):
+        try:
+            ran = executions(r, chain, nxt, cls)
+        except StepNotMeasured as nm:
+            unread = unread or nm
+            continue
+        if ran:
+            return Outcome(False, nxt, reason=f"{nxt} executed (first at t={ran[0]})", ran=True)
+    if unread is not None:
+        raise unread
     return Outcome(True)
 
 
