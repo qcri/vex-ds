@@ -18,6 +18,10 @@ from vexds.verify.chain.seedchain import Chain
 #: cannot be located), VCNP stubs the root cause (its sink lines are gone).
 CNP = "CNP"
 VCNP = "VCNP"
+#: The tracer roles of Lib's own points, the ones CNP's uninstall removes. A transitive
+#: seed's wrapper M.f (`consumer_call`) and its class's constructor stay installed: an
+#: unlocated one is not measured, even with Lib absent (Catherine's #189 review).
+LIB_ROLES = frozenset(("entry", "root_cause", "sink"))
 
 
 def unresolved_note(ex: O.Exec, *roles: str) -> str:
@@ -28,13 +32,14 @@ def unresolved_note(ex: O.Exec, *roles: str) -> str:
 
 def removed(u: O.Unlocated, ex: O.Exec, cls: str) -> bool:
     """Whether the class's mutation removes the unlocated point `u`, so that it counts as
-    not executed: CNP with Lib absent (every point in Lib), VCNP's stubbed root cause's sink
-    lines. A root cause found but holding no call of `harmful_calls` holds no sink (H_c is
-    located elsewhere, mlflow) and is never a gap."""
+    not executed: CNP with Lib absent (every point in Lib: `LIB_ROLES`, not a transitive
+    seed's M.f, which stays installed), VCNP's stubbed root cause's sink lines. A root cause
+    found but holding no call of `harmful_calls` holds no sink (H_c is located elsewhere,
+    mlflow) and is never a gap."""
     if u.holds_none:
         return True
     if cls == CNP and not ex.lib_found:
-        return True
+        return u.role in LIB_ROLES
     return cls == VCNP and u.role == "sink" and u.stub
 
 
