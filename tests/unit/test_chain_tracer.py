@@ -232,6 +232,22 @@ def test_lazy_entry_resolved_at_run_time(py, tmp_path):
     assert call["args"] == {"x": "1"} and call["seq"] > second["seq"]
 
 
+def test_an_entry_bound_at_run_time_is_traced_from_its_first_call(py, tmp_path):
+    """`safe_load = _inst.load` (Catherine's #189 review, point 2): no def is named
+    safe_load, so it resolves at run time. It resolves at the first call made once the
+    object is at fq_call, whatever the called code's name, so no call is missed; on 3.12+
+    no code is DISABLEd while an entry point is pending, and resolving restarts the events."""
+    r = run_app(py, tmp_path, "app_chain.py", "alias", fq="chainlib.aliased.safe_load", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    first, second = r.of("resolve", role="entry")
+    assert first["found"] is False and first["pending"] is True
+    assert second["found"] is True and second["how"] == "runtime"
+    assert second["target"] == "_Loader.load" and second["file"].endswith("chainlib/aliased.py")
+    calls = r.of("call", role="entry")
+    assert [c["args"] for c in calls] == [{"x": "1"}, {"x": "2"}, {"x": "3"}]
+    assert calls[0]["seq"] > second["seq"]
+
+
 def test_generator_is_one_call(py, tmp_path):
     # A generator's activation is one call, from its first start to its end: resumes and yields
     # are not events. The second one is closed early (GeneratorExit).

@@ -46,6 +46,11 @@ def main(scenario, path):
         print(asyncio.run(chainlib.core.aread(path)))
     elif scenario == "lazy":
         print(chainlib.lazy_entry(1))
+    elif scenario == "alias":
+        import importlib
+        aliased = importlib.import_module("chainlib.aliased")
+        for x in (1, 2, 3):
+            print(aliased.safe_load(x))
     elif scenario == "star":
         print(chainlib.starred(2))
     elif scenario == "repr":

@@ -53,9 +53,12 @@ How it traces
   is co_firstlineno for a decorated def, or the def line) and co_name, resolved from the
   source with `ast` at start. The entry point (`fq_call`) is followed through re-exports
   (`from .env import Template`, `import a.b as c`, star imports, `X = Y`) and base classes. When
-  that fails, it is resolved at run time: a code object whose co_name is the last part of
-  fq_call (or `__init__`/`__new__`) is checked, when first called, against the object at
-  fq_call in sys.modules (looked up through `__dict__` only, no getattr hooks run).
+  that fails, it is resolved at run time, at the first call made once an object is at
+  fq_call in sys.modules (looked up through `__dict__` only, no getattr hooks run), whatever
+  the called code's name: `safe_load = _inst.load` is traced from its first call. While an
+  entry point is pending, every call looks (a few dict lookups; on 3.12+ no code object is
+  DISABLEd for PY_START meanwhile), and `sys.monitoring.restart_events()` follows a
+  resolution. A call made before the object is at fq_call is not one of its calls.
 
 The config (JSON): `out`, `lib_top`, `lib_dist` (Lib's distribution: its RECORD says which
 frames are Lib's for `via_lib`), `entry` {fq_call, class_ctor}, `consumer_call` [fq, ...],
@@ -565,6 +568,8 @@ _COUNTS = {}             # (role, fn) -> calls seen
 _LINE_COUNTS = {}        # (role, file, line) -> hits seen
 _PENDING = []            # calls left to resolve at run time: [(role, fq, names, reason)]
 _PENDING_NAMES = frozenset()
+_PENDING_SEEN = {}       # fq -> the object last seen at it (resolved, or not resolvable)
+_SPLITS = {}             # fq -> [(module name, [attribute, ...]), ...], longest module first
 _NEXT_ID = itertools.count()
 _REPR = None
 _FULL_REPR = None
@@ -991,7 +996,7 @@ def _lookup(code):
             c = table.get(_MODULE_KEY)
         if c is not None and (c.exact is None or c.exact is code):
             return c
-    if _PENDING_NAMES and code.co_name in _PENDING_NAMES:
+    if _PENDING and (code.co_name in _PENDING_NAMES or _pending_appeared()):
         return _CANDIDATE
     return None
 
@@ -1039,22 +1044,50 @@ def _unwrap(f):
     return f
 
 
-def _runtime_targets(fq):
-    """[(code, owner, target qualname)] of the object at fq in sys.modules; [] when it is not
-    there (yet)."""
-    parts = fq.split(".")
-    for i in range(len(parts) - 1, 0, -1):
-        obj = sys.modules.get(".".join(parts[:i]))
+def _object_at(fq):
+    """(the object at fq in sys.modules, the class holding its last part or None, the class
+    it was found in or None), looked up through `__dict__` only; the object is _MISSING when
+    it is not there (yet)."""
+    splits = _SPLITS.get(fq)
+    if splits is None:
+        parts = fq.split(".")
+        splits = _SPLITS[fq] = [(".".join(parts[:i]), parts[i:])
+                                for i in range(len(parts) - 1, 0, -1)]
+    modules = sys.modules
+    for modname, rest in splits:
+        obj = modules.get(modname)
         if obj is None:
             continue
         holder = found_in = None
-        for a in parts[i:]:
+        for a in rest:
             holder = obj if isinstance(obj, type) else None
             obj, found_in = _static_attr(obj, a)
             if obj is _MISSING:
                 break
-        if obj is _MISSING:
-            continue
+        if obj is not _MISSING:
+            return obj, holder, found_in
+    return _MISSING, None, None
+
+
+def _pending_appeared():
+    """Whether the object at a pending fq_call appeared (or changed) since the last look: a
+    few dict lookups per pending entry, done at every call while one is pending, so that an
+    entry point bound at import time (`safe_load = _inst.load`) is resolved at its own first
+    call, whatever its code's name (Catherine's #189 review, point 2)."""
+    found = False
+    for p in _PENDING:
+        obj = _object_at(p[1])[0]
+        if obj is not _MISSING and _PENDING_SEEN.get(p[1], _MISSING) is not obj:
+            _PENDING_SEEN[p[1]] = obj
+            found = True
+    return found
+
+
+def _runtime_targets(fq):
+    """[(code, owner, target qualname)] of the object at fq in sys.modules; [] when it is not
+    there (yet)."""
+    obj, holder, found_in = _object_at(fq)
+    if obj is not _MISSING:
         owner = None
         if holder is not None and found_in is not None and found_in is not holder:
             owner = (holder.__module__, holder.__qualname__)
@@ -1077,11 +1110,13 @@ def _runtime_targets(fq):
 
 
 def _runtime_resolve(code):
+    """Resolve every pending entry whose object is now at its fq_call (not only the one
+    whose name `code` bears: the object can be bound under another name), then look `code`
+    up again. On 3.12+, the events DISABLEd before are restarted once a point resolves."""
     global _PENDING_NAMES
+    resolved = False
     for p in list(_PENDING):
         role, fq, names, _reason = p
-        if code.co_name not in names:
-            continue
         targets = _runtime_targets(fq)
         if not targets:
             continue
@@ -1097,6 +1132,14 @@ def _runtime_resolve(code):
         _PENDING.remove(p)
         _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[2])
         _FILES.clear()
+        resolved = True
+    if resolved and _TOOL[0] is not None:
+        # A code object DISABLEd for PY_START before it became a chain function would never
+        # call back again (Catherine's #189 review, point 2).
+        try:
+            sys.monitoring.restart_events()
+        except Exception:
+            pass
     c = _lookup(code)
     return None if c is _CANDIDATE else c
 
@@ -1262,7 +1305,9 @@ def _mon_start(code, offset):
             if c is None:
                 return None                          # keep looking at it
         if c is None:
-            return sys.monitoring.DISABLE
+            # While an entry point is pending, every code keeps calling back (as settrace's
+            # global function sees every call): the object at fq_call may appear at any call.
+            return None if _PENDING else sys.monitoring.DISABLE
         _mon_prepare(code, c)
         if not c.roles:
             return sys.monitoring.DISABLE
@@ -1818,12 +1863,15 @@ def _after_fork():
 
 
 def _at_exit():
+    global _PENDING_NAMES
     cap = _CAPS["calls_per_function"]
     dropped = {"%s %s" % k: n - cap for k, n in _COUNTS.items() if n > cap}
     dropped.update(("%s %s:%s" % k, n - cap) for k, n in _LINE_COUNTS.items() if n > cap)
     for role, fq, _names, why in list(_PENDING):
         _emit("resolve", {"role": role, "fn": fq, "found": False,
                           "reason": why + "; not seen at run time"})
+    del _PENDING[:]                  # the last resolve decides: none after this one
+    _PENDING_NAMES = frozenset()
     _emit("end", {"dropped": dropped})
 
 
