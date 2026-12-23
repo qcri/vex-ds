@@ -14,6 +14,14 @@ class BadRepr(object):
         return "bad"
 
 
+class Counted(object):
+    n = 0
+
+    def __repr__(self):
+        Counted.n += 1
+        return "Counted()"
+
+
 def main(scenario, path):
     if scenario == "entry":
         print(chainlib.entry(path))
@@ -53,6 +61,10 @@ def main(scenario, path):
             print(aliased.safe_load(x))
     elif scenario == "star":
         print(chainlib.starred(2))
+    elif scenario == "count":
+        c = Counted()
+        chainlib.starred([c, c, (c,)])
+        print("repr calls", Counted.n)
     elif scenario == "cycle":
         a = []
         a.append(a)

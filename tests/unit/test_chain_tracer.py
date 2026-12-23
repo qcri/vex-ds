@@ -419,6 +419,21 @@ def test_the_whole_repr_prints_cycles_and_has_no_depth_limit(py, tmp_path):
     assert proc.returncode == 0 and proc.stdout.strip() == "ok", proc.stderr
 
 
+def test_an_arguments_repr_runs_once_per_call(py, tmp_path):
+    """Catherine's #189 review: the argument's __repr__ ran about 5 times per chain call (the
+    capped repr, the whole one, each nested copy). It runs once per object for the call's
+    arguments and once for its result (`starred` returns the list doubled): the capped repr
+    is the whole one when nothing would be elided."""
+    import hashlib
+    r = run_app(py, tmp_path, "app_chain.py", "count", fq="chainlib.starred", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert "repr calls 2" in r.proc.stdout
+    call = r.one("call", role="entry")
+    (name, text), = call["args"].items()
+    assert text == "[Counted(), Counted(), (Counted(),)]" and call["args_short"] == []
+    assert call["arg_sha"][name] == hashlib.sha256(text.encode()).hexdigest()
+
+
 def test_a_cyclic_argument_is_recorded_at_once(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py", "cycle", fq="chainlib.render_source", root=())
     assert r.proc.returncode == 0, r.proc.stderr

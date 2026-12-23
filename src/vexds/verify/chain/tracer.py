@@ -624,14 +624,22 @@ def _emit(ev, fields):
             lock.release()
 
 
-def _new_repr(chars):
+_SAFE_REPR = [None]
+
+
+def _safe_repr_class():
+    if _SAFE_REPR[0] is not None:
+        return _SAFE_REPR[0]
     import reprlib
 
     class SafeRepr(reprlib.Repr):
         """reprlib's caps, dispatching only on the exact builtin types (a user class named
-        `list` is not iterated) and never raising."""
+        `list` is not iterated) and never raising. `memo` (id -> (object, repr or the
+        exception)) holds the reprs the whole repr already made: each object's __repr__ runs
+        once per call (`_leaf`)."""
         _BUILTIN = {tuple: "tuple", list: "list", set: "set", frozenset: "frozenset",
                     dict: "dict", str: "str", int: "int"}
+        memo = None
 
         def repr1(self, x, level):
             name = self._BUILTIN.get(type(x))
@@ -644,7 +652,7 @@ def _new_repr(chars):
 
         def repr_instance(self, x, level):
             try:
-                s = repr(x)
+                s = _leaf(x, self.memo) if self.memo is not None else repr(x)
             except Exception as e:
                 return "<%s; repr raised %s>" % (type(x).__name__, type(e).__name__)
             if not isinstance(s, str):
@@ -655,10 +663,18 @@ def _new_repr(chars):
                 s = s[:i] + "..." + s[len(s) - j:]
             return s
 
-    r = SafeRepr()
+    _SAFE_REPR[0] = SafeRepr
+    return SafeRepr
+
+
+def _new_repr(chars, memo=None):
+    """The capped repr (reprlib): `chars` characters per string, int or other value, 10
+    items per container, 3 levels."""
+    r = _safe_repr_class()()
     r.maxstring = r.maxother = r.maxlong = max(16, chars)
     r.maxlevel = 3
     r.maxtuple = r.maxlist = r.maxarray = r.maxdict = r.maxset = r.maxfrozenset = r.maxdeque = 10
+    r.memo = memo
     return r
 
 
@@ -704,53 +720,108 @@ def _ordered(items):
         return list(items)
 
 
-def _whole(x, path, left):
+def _leaf(x, memo):
+    """repr(x), once per object and call: `memo` keeps (x, repr or the exception it
+    raised) by id (x is kept alive, so its id is not reused meanwhile)."""
+    hit = memo.get(id(x))
+    if hit is not None and hit[0] is x:
+        if isinstance(hit[1], BaseException):
+            raise hit[1]
+        return hit[1]
+    try:
+        s = repr(x)
+        if not isinstance(s, str):
+            raise TypeError("repr returned %s" % type(s).__name__)
+    except Exception as e:
+        memo[id(x)] = (x, e)
+        raise
+    memo[id(x)] = (x, s)
+    return s
+
+
+class _Walk(object):
+    """One whole repr's state: the ids of the containers being printed, the items left,
+    the leaf reprs made (`memo`), and whether the capped repr (reprlib, `chars`) would print
+    the very same text (`fits`: nothing elided, no cycle)."""
+    __slots__ = ("path", "left", "memo", "fits", "chars")
+
+    def __init__(self, memo, chars):
+        self.path, self.left, self.memo, self.fits = set(), FULL_REPR_ITEMS, memo, True
+        self.chars = max(16, chars) if chars else sys.maxsize
+
+
+def _whole(x, w, depth=0):
     """The whole repr of x: the builtin types walked here (exact types only: a user class
     named `list` is its own repr), at any depth, each set's items and dict's keys in
     reprlib's order; a container met again inside itself is `[...]` / `(...)` / `{...}`, as
     the builtin repr prints it (Catherine's #189 review, point 3). Raises when a repr raises,
-    on RecursionError (nesting deeper than the stack), or `_Unmade`."""
+    on RecursionError (nesting deeper than the stack), or `_Unmade`. `w.fits` turns False
+    where reprlib's caps (`_new_repr`) would elide: a string, int or other repr longer than
+    `w.chars`, a container past level 3 or holding more than 10 items, a cycle."""
     t = type(x)
-    if t is str or t is int:
-        return repr(x)
     if t not in _EMPTY:
-        s = repr(x)
-        if not isinstance(s, str):
-            raise TypeError("repr returned %s" % type(s).__name__)
+        s = repr(x) if (t is str or t is int) else _leaf(x, w.memo)
+        if len(s) > w.chars:
+            w.fits = False
         return s
     if not x:
         return _EMPTY[t]
     i = id(x)
-    if i in path:
+    if i in w.path:
+        w.fits = False
         return _CYCLE[t]
-    left[0] -= len(x)
-    if left[0] < 0:
+    if depth >= 3 or len(x) > 10:
+        w.fits = False
+    w.left -= len(x)
+    if w.left < 0:
         raise _Unmade()
-    path.add(i)
+    w.path.add(i)
+    depth += 1
     try:
         if t is dict:
-            body = ", ".join("%s: %s" % (_whole(k, path, left), _whole(x[k], path, left))
+            body = ", ".join("%s: %s" % (_whole(k, w, depth), _whole(x[k], w, depth))
                              for k in _ordered(x))
             return "{" + body + "}"
         items = _ordered(x) if t in (set, frozenset) else x
-        body = ", ".join(_whole(v, path, left) for v in items)
+        body = ", ".join(_whole(v, w, depth) for v in items)
         if t is list:
             return "[" + body + "]"
         if t is tuple:
             return "(" + body + ("," if len(x) == 1 else "") + ")"
         return ("{" + body + "}") if t is set else ("frozenset({" + body + "})")
     finally:
-        path.discard(i)
+        w.path.discard(i)
 
 
-def _full_repr(value):
+def _full_repr(value, memo=None):
     """The whole value's repr (`_whole`: no depth limit, cycles printed as the builtin repr
     does), or None when it cannot be made: a repr that raises, a nesting deeper than the
     stack allows (RecursionError), or more than `FULL_REPR_ITEMS` items."""
     try:
-        return _whole(value, set(), [FULL_REPR_ITEMS])
+        return _whole(value, _Walk({} if memo is None else memo, None))
     except Exception:
         return None
+
+
+def _reprs(value, memo):
+    """(capped repr, whole repr or None, shortened) of one argument, each object's __repr__
+    run once (`memo`, shared by the call's arguments; Catherine's #189 review). The whole
+    repr is made first; when the capped one would print the same text (`_Walk.fits`, and
+    within `repr_chars`), it is that string, not shortened; else reprlib's capped repr, from
+    the same leaf reprs, shortened."""
+    chars = _CAPS["repr_chars"]
+    w = _Walk(memo, chars)
+    try:
+        full = _whole(value, w)
+    except Exception:
+        full = None
+    if full is not None and w.fits and len(full) <= chars:
+        return full, full, False
+    try:
+        capped = _new_repr(chars, memo).repr(value)
+    except Exception as e:
+        capped = "<%s; repr raised %s>" % (type(value).__name__, type(e).__name__)
+    return capped[:chars], full, True
 
 
 def _args(frame, code):
@@ -762,6 +833,7 @@ def _args(frame, code):
     n += bool(code.co_flags & 0x04) + bool(code.co_flags & 0x08)     # *args, **kwargs
     loc = frame.f_locals
     out, sha, short = {}, {}, []
+    memo = {}
     for name in code.co_varnames[:n]:
         if name in ("self", "cls"):
             continue
@@ -769,11 +841,10 @@ def _args(frame, code):
             if name not in loc:
                 continue
             value = loc[name]
-            out[name] = safe_repr(value)
-            full = _full_repr(value)
+            out[name], full, cut = _reprs(value, memo)
             sha[name] = None if full is None else hashlib.sha256(
                 full.encode("utf-8", "backslashreplace")).hexdigest()
-            if full is None or full != out[name]:
+            if cut:
                 short.append(name)
         except Exception:
             out[name], sha[name] = "<unreadable>", None
@@ -998,7 +1069,10 @@ def _hit(marks):
 
 def _returned(act, value):
     if act.roles:
-        result = safe_repr(value)
+        try:
+            result = _reprs(value, {})[0]
+        except Exception:
+            result = "<unreadable>"
         for r in act.roles:
             _emit("return", {"role": r.role, "fn": r.fn, "id": act.aid, "result": result})
 
