@@ -572,7 +572,6 @@ _PENDING_SEEN = {}       # fq -> the object last seen at it (resolved, or not re
 _SPLITS = {}             # fq -> [(module name, [attribute, ...]), ...], longest module first
 _NEXT_ID = itertools.count()
 _REPR = None
-_FULL_REPR = None
 _LIB_DIRS = ()           # realpath prefixes ("/x/site-packages/yaml/") or files
 _LIB_FILES = frozenset() # realpaths of Lib's distribution's own files (its RECORD), when known
 _LIB_FILE = {}           # co_filename -> on Lib's side (cache)
@@ -625,14 +624,6 @@ def _emit(ev, fields):
             lock.release()
 
 
-class _TooDeep(BaseException):
-    """The whole repr reached reprlib's depth limit, where it would elide a non-empty
-    container as `[...]`: two values that differ only deeper would hash the same, so the
-    whole repr fails (`_full_repr` -> None, Args not measured). A BaseException, so
-    SafeRepr's fallback to a plain repr() (`except Exception`) does not catch it on the way
-    out."""
-
-
 def _new_repr(chars):
     import reprlib
 
@@ -641,12 +632,9 @@ def _new_repr(chars):
         `list` is not iterated) and never raising."""
         _BUILTIN = {tuple: "tuple", list: "list", set: "set", frozenset: "frozenset",
                     dict: "dict", str: "str", int: "int"}
-        _NESTED = (tuple, list, set, frozenset, dict)
 
         def repr1(self, x, level):
             name = self._BUILTIN.get(type(x))
-            if self.strict and level <= 0 and type(x) in self._NESTED and len(x):
-                raise _TooDeep()
             if name is not None:
                 try:
                     return getattr(self, "repr_" + name)(x, level)
@@ -654,15 +642,10 @@ def _new_repr(chars):
                     pass
             return self.repr_instance(x, level)
 
-        strict = False          # the whole repr: a failing repr, or one reaching maxlevel
-                                # (`_TooDeep`), fails it (no placeholder, no elision)
-
         def repr_instance(self, x, level):
             try:
                 s = repr(x)
             except Exception as e:
-                if self.strict:
-                    raise
                 return "<%s; repr raised %s>" % (type(x).__name__, type(e).__name__)
             if not isinstance(s, str):
                 return "<%s>" % type(x).__name__
@@ -673,15 +656,6 @@ def _new_repr(chars):
             return s
 
     r = SafeRepr()
-    if chars is None:
-        # Unlimited: the whole value, for its hash. reprlib orders a set's items, so the
-        # repr does not change with the process's hash seed.
-        r.maxstring = r.maxother = r.maxlong = sys.maxsize
-        r.maxlevel = 64
-        r.maxtuple = r.maxlist = r.maxarray = r.maxdict = r.maxset = r.maxfrozenset = \
-            r.maxdeque = sys.maxsize
-        r.strict = True
-        return r
     r.maxstring = r.maxother = r.maxlong = max(16, chars)
     r.maxlevel = 3
     r.maxtuple = r.maxlist = r.maxarray = r.maxdict = r.maxset = r.maxfrozenset = r.maxdeque = 10
@@ -707,14 +681,76 @@ def _exc_msg(exc):
 
 # ---- chain events ----------------------------------------------------------------------------
 
-def _full_repr(value):
-    """The whole value's repr (reprlib with no limits but its depth), or None when it cannot
-    be made: a repr that raises, or a value nested deeper than the depth limit (`_TooDeep`)."""
+#: The most container items one whole repr walks: a value that shares a subvalue at every
+#: level (`x = [x, x]` 64 times) has an exponential repr, as the builtin repr does; past this
+#: budget the whole repr is not made (None).
+FULL_REPR_ITEMS = 500000
+_EMPTY = {list: "[]", tuple: "()", dict: "{}", set: "set()", frozenset: "frozenset()"}
+#: What the builtin repr prints for a container met again inside itself (a set cannot hold
+#: itself: it is unhashable).
+_CYCLE = {list: "[...]", tuple: "(...)", dict: "{...}"}
+
+
+class _Unmade(Exception):
+    """The whole repr's item budget (`FULL_REPR_ITEMS`) ran out."""
+
+
+def _ordered(items):
+    """reprlib's order of a set's items or a dict's keys: sorted when they compare, else as
+    iterated."""
     try:
-        s = _FULL_REPR.repr(value)
-    except BaseException:
+        return sorted(items)
+    except Exception:
+        return list(items)
+
+
+def _whole(x, path, left):
+    """The whole repr of x: the builtin types walked here (exact types only: a user class
+    named `list` is its own repr), at any depth, each set's items and dict's keys in
+    reprlib's order; a container met again inside itself is `[...]` / `(...)` / `{...}`, as
+    the builtin repr prints it (Catherine's #189 review, point 3). Raises when a repr raises,
+    on RecursionError (nesting deeper than the stack), or `_Unmade`."""
+    t = type(x)
+    if t is str or t is int:
+        return repr(x)
+    if t not in _EMPTY:
+        s = repr(x)
+        if not isinstance(s, str):
+            raise TypeError("repr returned %s" % type(s).__name__)
+        return s
+    if not x:
+        return _EMPTY[t]
+    i = id(x)
+    if i in path:
+        return _CYCLE[t]
+    left[0] -= len(x)
+    if left[0] < 0:
+        raise _Unmade()
+    path.add(i)
+    try:
+        if t is dict:
+            body = ", ".join("%s: %s" % (_whole(k, path, left), _whole(x[k], path, left))
+                             for k in _ordered(x))
+            return "{" + body + "}"
+        items = _ordered(x) if t in (set, frozenset) else x
+        body = ", ".join(_whole(v, path, left) for v in items)
+        if t is list:
+            return "[" + body + "]"
+        if t is tuple:
+            return "(" + body + ("," if len(x) == 1 else "") + ")"
+        return ("{" + body + "}") if t is set else ("frozenset({" + body + "})")
+    finally:
+        path.discard(i)
+
+
+def _full_repr(value):
+    """The whole value's repr (`_whole`: no depth limit, cycles printed as the builtin repr
+    does), or None when it cannot be made: a repr that raises, a nesting deeper than the
+    stack allows (RecursionError), or more than `FULL_REPR_ITEMS` items."""
+    try:
+        return _whole(value, set(), [FULL_REPR_ITEMS])
+    except Exception:
         return None
-    return s if isinstance(s, str) else None
 
 
 def _args(frame, code):
@@ -1878,7 +1914,7 @@ def _at_exit():
 def install(config_path=None):
     """Start the tracer in this interpreter (see the module docstring). False when it could not
     start; never raises."""
-    global _FD, _PID, _LOCK, _REPR, _FULL_REPR, _LIB_DIRS, _LIB_FILES, _TLS, _RET_OPS, _YIELD_OPS
+    global _FD, _PID, _LOCK, _REPR, _LIB_DIRS, _LIB_FILES, _TLS, _RET_OPS, _YIELD_OPS
     global _YIELD_FROM
     if _INSTALLED[0]:
         return True
@@ -1904,7 +1940,6 @@ def install(config_path=None):
             if isinstance(caps.get(k), int) and caps[k] > 0:
                 _CAPS[k] = caps[k]
         _REPR = _new_repr(_CAPS["repr_chars"])
-        _FULL_REPR = _new_repr(None)
         _OUT_DIR[0] = os.path.dirname(os.path.abspath(out))
         _CAPTURE[0] = bool(cfg.get("capture_args"))
         import threading

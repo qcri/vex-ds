@@ -53,6 +53,11 @@ def main(scenario, path):
             print(aliased.safe_load(x))
     elif scenario == "star":
         print(chainlib.starred(2))
+    elif scenario == "cycle":
+        a = []
+        a.append(a)
+        a.append(a)
+        chainlib.render_source(a)
     elif scenario == "repr":
         chainlib.render_source(BadRepr())
         chainlib.render_source("x" * 5000)
