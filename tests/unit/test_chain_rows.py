@@ -810,6 +810,24 @@ def test_args_differing_past_the_cap_differ():
     assert R.check("VCCA", run("x_a", xa), run("x_h", same), CHAIN).holds
 
 
+def test_args_of_two_wrappers_with_their_values_swapped_differ():
+    """Copilot review (#189): two reach_via wrappers whose parameters have the same names,
+    called with their values swapped, gave the same set of vectors when the function was
+    not part of a vector. They are different calls of c_P."""
+    two = replace(CHAIN, consumer_call=("cfg.parse", "cfg.load"))
+
+    def calls(parse_text, load_text):
+        t = Trace().call("consumer_call", "cfg.parse", {"text": parse_text})
+        t.call("consumer_call", "cfg.load", {"text": load_text}).call("entry", "yaml.load")
+        return t.call("root_cause", "C.construct").line("sink", SINK)
+
+    xa = run("x_a", calls("'A'", "'B'"))
+    v = R.check("VCCA", xa, run("x_h", calls("'B'", "'A'")), two)
+    assert v.causes == ["x_h:Args_eq_x_a"]
+    assert "a call of cfg." in v.detail and "whole-repr hashes of ['text']" in v.detail
+    assert R.check("VCCA", xa, run("x_h", calls("'A'", "'B'")), two).holds
+
+
 def test_args_with_no_whole_repr_are_not_measured():
     xa, xh = vcca_pair()
     xh = replace(xh, chain=[{**e, "arg_sha": {"stream": None}} if e.get("role") == "entry" and e["ev"] == "call"

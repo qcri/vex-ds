@@ -253,20 +253,22 @@ def _lib_absent(r, _o, _c, _k):
 
 def _c_p_args(r: RunRecord, chain: Chain) -> tuple[set, bool]:
     """The argument vectors the consumer call c_P (`Chain.c_p`: api_c, or the wrapper M.f
-    when transitive) was called with while P handled x, each as the sorted (name, sha256 of
-    the whole repr) pairs, and whether capped. The capped reprs cannot tell apart two values
+    when transitive) was called with while P handled x, each as (the function called, the
+    sorted (name, sha256 of the whole repr) pairs), and whether capped. The function is part
+    of the vector: two reach_via wrappers with the same parameter names, called with their
+    values swapped, are different calls (Copilot review, #189). The capped reprs cannot tell apart two values
     that differ past the cap (a long string's middle, item 11 of a list), so the hashes
     decide. A repr that could not be made, a call recorded with no hashes, or a c_P the
     tracer could not locate and saw no call of, is not measured."""
     vectors, capped = set(), False
-    slots = [slot for fn, slot in O.args(r).items()
+    slots = [(fn, slot) for fn, slot in O.args(r).items()
              if slot["role"] == chain.consumer_role and fn in chain.c_p]
-    if not any(slot["calls"] for slot in slots):
+    if not any(slot["calls"] for _fn, slot in slots):
         gaps = [str(u) for u in O.exec_(r, chain).unresolved
                 if u.role == chain.consumer_role and u.fn in chain.c_p]
         if gaps:
             raise O.NotMeasured("Args", f"c_P not located: {'; '.join(gaps)}")
-    for slot in slots:
+    for fn, slot in slots:
         capped = capped or slot["capped"]
         for call in slot["calls"]:
             sha = call.get("sha")
@@ -274,7 +276,7 @@ def _c_p_args(r: RunRecord, chain: Chain) -> tuple[set, bool]:
                 missing = sorted(n for n in call["args"] if not (sha or {}).get(n))
                 raise O.NotMeasured("Args", f"the whole repr of c_P's argument(s) {missing} on "
                                             f"{r.run} was not recorded")
-            vectors.add(tuple(sorted(sha.items())))
+            vectors.add((fn, tuple(sorted(sha.items()))))
     return vectors, capped
 
 
@@ -289,9 +291,10 @@ def _args_eq(r, o, c, _k):
     if not theirs:
         return f"c_P ({c_p}) was not called while P handled {o.run}"
     if mine != theirs:
-        diff = sorted(map(dict, theirs - mine), key=repr)[:1] or sorted(map(dict, mine - theirs), key=repr)[:1]
-        names = sorted(n for n, h in diff[0].items())
-        return f"c_P's ({c_p}) arguments differ from {o.run}'s (whole-repr hashes of {names})"
+        fn, pairs = (sorted(theirs - mine, key=repr) or sorted(mine - theirs, key=repr))[0]
+        names = sorted(n for n, _h in pairs)
+        return (f"c_P's ({c_p}) arguments differ from {o.run}'s (a call of {fn}: whole-repr "
+                f"hashes of {names})")
     return None
 
 
