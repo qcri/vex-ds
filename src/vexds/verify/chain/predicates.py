@@ -18,6 +18,10 @@ from vexds.verify.chain.seedchain import Chain
 #: cannot be located), VCNP stubs the root cause (its sink lines are gone).
 CNP = "CNP"
 VCNP = "VCNP"
+#: The tracer roles of Lib's own points, the ones CNP's uninstall removes. A transitive
+#: seed's wrapper M.f (`consumer_call`) and its class's constructor stay installed: an
+#: unlocated one is not measured, even with Lib absent (Catherine's #189 review).
+LIB_ROLES = frozenset(("entry", "root_cause", "sink"))
 
 
 def unresolved_note(ex: O.Exec, *roles: str) -> str:
@@ -28,13 +32,14 @@ def unresolved_note(ex: O.Exec, *roles: str) -> str:
 
 def removed(u: O.Unlocated, ex: O.Exec, cls: str) -> bool:
     """Whether the class's mutation removes the unlocated point `u`, so that it counts as
-    not executed: CNP with Lib absent (every point in Lib), VCNP's stubbed root cause's sink
-    lines. A root cause found but holding no call of `harmful_calls` holds no sink (H_c is
-    located elsewhere, mlflow) and is never a gap."""
+    not executed: CNP with Lib absent (every point in Lib: `LIB_ROLES`, not a transitive
+    seed's M.f, which stays installed), VCNP's stubbed root cause's sink lines. A root cause
+    found but holding no call of `harmful_calls` holds no sink (H_c is located elsewhere,
+    mlflow) and is never a gap."""
     if u.holds_none:
         return True
     if cls == CNP and not ex.lib_found:
-        return True
+        return u.role in LIB_ROLES
     return cls == VCNP and u.role == "sink" and u.stub
 
 
@@ -84,9 +89,11 @@ def fixed_attack(xa_fix: RunRecord, chain: Chain) -> FixedAttack:
     got = read("Recv", lambda: O.recv(xa_fix))
     reached = read("Exec", lambda: S.passes(xa_fix, chain, S.API_C))
     ran = None if reached is None else reached.holds
-    if ran is False and reached.step == S.API_C and not reached.order and "not located" in reached.reason:
-        # api_c not located on Lib@fix (a fix that moved or renamed it): "not called" is not
-        # measured, so the outcome is delivery_not_recorded, never attack_not_delivered.
+    if ran is False and reached.step in (S.C_P, S.API_C) and not reached.order \
+            and "not located" in reached.reason:
+        # api_c not located on Lib@fix (a fix that moved or renamed it), or a transitive
+        # seed's c_P (M.f) not located: "not called" is not measured, so the outcome is
+        # delivery_not_recorded, never attack_not_delivered.
         missing["Exec"] = reached.reason
         ran = None
     return FixedAttack(eff=None if effects is None else bool(effects), recv=got,

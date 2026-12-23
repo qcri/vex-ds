@@ -185,7 +185,8 @@ def spec_dir(seed_id: str, spec_seeds: list[Path] | None) -> Path | None:
 
 def seed_for(pdir: Path, spec_seeds: list[Path] | None = None) -> Seed:
     """The seed to audit with: the stored one, with its app closure pointed at the
-    dataset's own files, and with the spec's fixed version or commit when one is found.
+    dataset's own files (a synthesized seed's library at the dataset's frozen lock), and
+    with the spec's fixed version or commit when one is found.
     The closure paths are absolute: the image builder resolves a relative one against the
     repository, not the working directory (PR #183 review)."""
     pdir = Path(pdir).resolve()
@@ -195,8 +196,14 @@ def seed_for(pdir: Path, spec_seeds: list[Path] | None = None) -> Seed:
         spec = load_seed(found)
         seed = seed.model_copy(update={"library": seed.library.model_copy(update={
             "fixed_version": spec.library.fixed_version, "fixed_commit": spec.library.fixed_commit})})
+    shared = seed_dir / progstore.SHARED_DIR
+    if seed.app is None and (shared / progstore.LOCK_FILE).is_file():
+        # The per-CVE image the build verified in, frozen: the audit installs it and swaps
+        # in the fix, whatever the stored seed says (None on a seed's first build, else
+        # the seed folder's lock, which may since have changed; #192 review).
+        seed = seed.model_copy(update={"library": seed.library.model_copy(update={
+            "lockfile": str(shared / progstore.LOCK_FILE)})})
     if seed.app is not None:
-        shared = seed_dir / progstore.SHARED_DIR
         deps = shared / progstore.DEPS_DIR
         seed = seed.model_copy(update={"app": seed.app.model_copy(update={
             "source": str(progstore.code_dir(pdir)) + "/",
@@ -224,7 +231,8 @@ def image_for(seed: Seed) -> str:
         return dockersandbox.ensure_app_image(seed.app, python_version=seed.library.python_version)
     return dockersandbox.ensure_cve_image(seed.library.purl, seed.library.version,
                                           extra_reqs=seed.library.extra_reqs,
-                                          python_version=seed.library.python_version)
+                                          python_version=seed.library.python_version,
+                                          lockfile=seed.library.lockfile)
 
 
 def run_driver(pdir: Path, seed: Seed, image: str, driver_file: str, driver: str,

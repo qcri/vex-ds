@@ -387,7 +387,7 @@ def test_effect_before_the_sink_is_out_of_order():
     sink_t = next(e["t"] for e in xa.chain if e["ev"] == "line")
     v = R.check("affected", replace(xa, effects=[effect_at(sink_t - 1)]), xh, CHAIN)
     assert v.causes == ["x_a:Pass_eps_order"]
-    assert "never after H_c" in v.detail
+    assert "first effect event (t=99) is not after H_c" in v.detail
 
 
 def test_effect_at_the_sinks_own_time_is_out_of_order():
@@ -454,11 +454,14 @@ def test_a_transitive_chain_has_c_p_before_api_c():
 
 
 def test_vcniep_transitive_reads_c_p_not_api_c():
-    """After the site (VCNIEP cuts c_P): for a transitive seed M.f never runs; api_c called
-    elsewhere is no matter."""
+    """After the site (VCNIEP cuts c_P): for a transitive seed M.f never runs, and neither
+    does any later step of σ_c: api_c called elsewhere fails Halt too (12-23)."""
     xa = Trace().line("site", SITE).error(SITE)
     xh = Trace().line("site", SITE).error(SITE).call("entry", "yaml.load")
-    assert R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE).holds
+    assert R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xa, statuses=(500,)), TRANSITIVE).holds
+    v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE)
+    assert v.causes == ["x_h:Blocked_halt_api_c"]
+    xh = Trace().line("site", SITE).error(SITE)
     xh2 = Trace().line("site", SITE).error(SITE).call("consumer_call", "cfg.parse", {"text": "'a'"})
     v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh2, statuses=(500,)), TRANSITIVE)
     assert v.causes == ["x_h:Blocked_halt_c_P"]
@@ -488,7 +491,8 @@ def test_causes_of_names_each_step_and_its_order():
     assert R.causes_of("Exploit")[:3] == ("Pass_recv", "Client", "Pass_c_P")
     assert R.causes_of("Blocked") == ("Blocked_recv", "Blocked_c_P", "Blocked_c_P_order", "Blocked_api_c",
                                         "Blocked_api_c_order", "Blocked_site", "Blocked_site_order",
-                                        "Blocked_halt_c_P", "Blocked_halt_api_c", "Blocked_halt_H_c",
+                                        "Blocked_halt_c_P", "Blocked_halt_api_c", "Blocked_halt_F_c",
+                                        "Blocked_halt_H_c",
                                         "Blocked_err")
     assert R.causes_of("Blocked_or_noSite")[-3:] == ("noSite_Ok", "noSite_H_c", "noSite")
     assert R.causes_of("Ok") == ("Ok",)
@@ -835,3 +839,28 @@ def test_args_with_no_whole_repr_are_not_measured():
     v = R.check("VCCA", xa, xh, CHAIN)
     assert v.causes == ["x_h:Args_eq_x_a"] and "not measured: Args" in v.detail
 
+
+
+def test_args_compare_the_receivers_constructor_arguments():
+    """Catherine's #189 review, point 1: for `Prompt(body).text()`, text()'s arguments are
+    empty, so comparing only them checked nothing. The receiver's constructor (role
+    `consumer_ctor`, named `<Head>.__init__`) is compared too: a different body fails
+    Args_eq_x_a, the same holds."""
+    prompt = replace(CHAIN, entry="banks.Prompt.text")
+    assert prompt.c_p_heads == ("banks.Prompt",)
+
+    def calls(body):
+        t = Trace().call("consumer_ctor", "banks.Prompt", {"text": body})
+        t.call("entry", "banks.Prompt.text")
+        return t.call("root_cause", "C.construct").line("sink", SINK)
+
+    xa = run("x_a", calls("'{{ cycler.__init__ }}'"))
+    v = R.check("VCCA", xa, run("x_h", calls("'hello'")), prompt)
+    assert v.causes == ["x_h:Args_eq_x_a"] and "a call of banks.Prompt.__init__" in v.detail
+    assert R.check("VCCA", xa, run("x_h", calls("'{{ cycler.__init__ }}'")), prompt).holds
+    # The constructor alone is no call of c_P: x_a that never called text() fails the
+    # comparison as "not called", not as equal or different arguments.
+    only_ctor = Trace().call("consumer_ctor", "banks.Prompt", {"text": "'hello'"})
+    v = R.check("VCCA", run("x_a", only_ctor), run("x_h", calls("'hello'")), prompt)
+    assert "x_h:Args_eq_x_a" in v.causes
+    assert "c_P (banks.Prompt.text) was not called while P handled x_a" in v.detail

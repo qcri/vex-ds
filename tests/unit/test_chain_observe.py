@@ -247,6 +247,32 @@ def test_fixed_attack_readings():
     assert set(blind.not_measured) == {"Eff", "Exec"}
 
 
+def test_a_transitive_c_p_not_located_on_lib_at_fix_is_not_measured():
+    """Catherine's #189 review: a transitive seed's c_P (M.f) not located is "not called"
+    not measured (delivery_not_recorded), as api_c's is, never attack_not_delivered."""
+    chain = replace(CHAIN, consumer_call=("cfg_pkg.render",))
+    gone = ev(1, 110, "resolve", role="consumer_call", fn="cfg_pkg.render", found=False, reason="no def")
+    got = P.fixed_attack(rec([gone]), chain)
+    assert got.api_c_executed is None and "not located: consumer_call cfg_pkg.render" in got.not_measured["Exec"]
+
+
+def test_a_transitive_cnp_keeps_m_installed_so_an_unlocated_c_p_is_not_removed():
+    """CNP uninstalls Lib only: its points count as not executed when unlocated, a
+    transitive seed's M.f does not (Catherine's #189 review)."""
+    chain = replace(CHAIN, consumer_call=("cfg_pkg.render",))
+    no_lib = {**START, "lib_found": False}
+    events = [ev(1, 110, "resolve", role="consumer_call", fn="cfg_pkg.render", found=False, reason="no def"),
+              ev(2, 111, "resolve", role="entry", fn="jinja2.Template", found=False, reason="Lib absent")]
+    r = replace(rec(events), chain=[no_lib, *events])
+    ex = O.exec_(r, chain)
+    assert P.not_located(ex, "CNP", "entry") is None
+    assert P.not_located(ex, "CNP", "consumer_call") == "not located: consumer_call cfg_pkg.render: no def"
+    with pytest.raises(S.StepNotMeasured) as exc:
+        S.executions(r, chain, S.C_P, "CNP")
+    assert exc.value.step == "c_P"
+    assert S.executions(r, chain, S.API_C, "CNP") == ()
+
+
 def test_recv_not_measured_when_the_driver_cannot_tell_p_started():
     """A CLI run whose tracer never started: no `run` event can tell, so Recv is not
     measured (not false, which would blame the PoC)."""

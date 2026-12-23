@@ -2,8 +2,8 @@
 wiki/decisions/2026-12-21-vdyn-chain-observations.md).
 
 The tracer runs inside the program's own interpreter, so each test runs a fixture app through it
-in a subprocess, under every Python 3.8 to 3.13 that `uv python find` gives (missing ones are
-skipped), and reads `_vexds_chain.jsonl`. The fixture library `chainlib` lives in a directory
+in a subprocess, under every Python 3.8 to 3.13 found (`uv python find`, else `python3.X` on PATH,
+else the running interpreter for its own version; missing ones are skipped), and reads `_vexds_chain.jsonl`. The fixture library `chainlib` lives in a directory
 named site-packages (tests/fixtures/chain_tracer/), where the tracer looks for Lib's files.
 """
 
@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -30,30 +31,63 @@ CORE = str((SITE / "chainlib" / "core.py").resolve())
 VERSIONS = ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
 
 
-@functools.lru_cache(maxsize=None)
-def _python(version: str) -> str | None:
+def _is_version(path: str | None, version: str) -> bool:
+    if not path:
+        return False
+    try:
+        ver = subprocess.run([path, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return ver.returncode == 0 and ver.stdout.strip() == version
+
+
+def _uv_python(version: str) -> str | None:
     uv = shutil.which("uv")
     if uv is None:
         return None
     try:
         found = subprocess.run([uv, "python", "find", "--no-project", version],
                                capture_output=True, text=True, timeout=60)
-        path = found.stdout.strip()
-        if found.returncode != 0 or not path:
-            return None
-        ver = subprocess.run([path, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
-                             capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
-    return path if ver.stdout.strip() == version else None
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
+@functools.lru_cache(maxsize=None)
+def _python(version: str) -> str | None:
+    """An interpreter of `version`: uv's, else `python3.X` on PATH, else this one when it is
+    that version (Catherine's #189 review, point 9: without uv every version skipped, the
+    running one included)."""
+    current = "%d.%d" % sys.version_info[:2]
+    for path in (_uv_python(version), shutil.which(f"python{version}"),
+                 sys.executable if version == current else None):
+        if _is_version(path, version):
+            return path
+    return None
 
 
 @pytest.fixture(params=VERSIONS)
 def py(request) -> str:
     path = _python(request.param)
     if path is None:
-        pytest.skip(f"no Python {request.param} through uv")
+        pytest.skip(f"no Python {request.param} (uv, python{request.param} on PATH, or this one)")
     return path
+
+
+def test_the_running_python_is_always_one_of_the_versions(monkeypatch):
+    """Without uv and with nothing on PATH, the interpreter running the tests still runs its
+    own version's tracer tests."""
+    monkeypatch.setenv("PATH", "")
+    _python.cache_clear()
+    try:
+        current = "%d.%d" % sys.version_info[:2]
+        if current in VERSIONS:
+            assert _python(current) == sys.executable
+        other = next(v for v in VERSIONS if v != current)
+        assert _python(other) is None
+    finally:
+        _python.cache_clear()
 
 
 class Run:
@@ -198,6 +232,22 @@ def test_lazy_entry_resolved_at_run_time(py, tmp_path):
     assert call["args"] == {"x": "1"} and call["seq"] > second["seq"]
 
 
+def test_an_entry_bound_at_run_time_is_traced_from_its_first_call(py, tmp_path):
+    """`safe_load = _inst.load` (Catherine's #189 review, point 2): no def is named
+    safe_load, so it resolves at run time. It resolves at the first call made once the
+    object is at fq_call, whatever the called code's name, so no call is missed; on 3.12+
+    no code is DISABLEd while an entry point is pending, and resolving restarts the events."""
+    r = run_app(py, tmp_path, "app_chain.py", "alias", fq="chainlib.aliased.safe_load", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    first, second = r.of("resolve", role="entry")
+    assert first["found"] is False and first["pending"] is True
+    assert second["found"] is True and second["how"] == "runtime"
+    assert second["target"] == "_Loader.load" and second["file"].endswith("chainlib/aliased.py")
+    calls = r.of("call", role="entry")
+    assert [c["args"] for c in calls] == [{"x": "1"}, {"x": "2"}, {"x": "3"}]
+    assert calls[0]["seq"] > second["seq"]
+
+
 def test_generator_is_one_call(py, tmp_path):
     # A generator's activation is one call, from its first start to its end: resumes and yields
     # are not events. The second one is closed early (GeneratorExit).
@@ -225,6 +275,15 @@ def test_coroutine_is_one_call(py, tmp_path):
 
 def test_thread(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py", "thread", "data.txt")
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.one("call", role="entry")
+    assert r.first("line", role="sink")
+
+
+def test_a_thread_started_with_thread_start_new_thread(py, tmp_path):
+    """Catherine's #189 review: up to 3.11 settrace missed a thread started with
+    `_thread.start_new_thread` (threading.settrace covers `threading` only)."""
+    r = run_app(py, tmp_path, "app_chain.py", "rawthread", "data.txt")
     assert r.proc.returncode == 0, r.proc.stderr
     assert r.one("call", role="entry")
     assert r.first("line", role="sink")
@@ -313,11 +372,10 @@ def test_each_argument_carries_the_hash_of_its_whole_repr(py, tmp_path):
     assert call["args_short"] == [] and call["arg_sha"]["path"] == hashlib.sha256(b"'data.txt'").hexdigest()
 
 
-_DEPTH_CHECK = """
-import sys
+_WHOLE_CHECK = """
+import sys, time
 sys.path.insert(0, sys.argv[1])
 import tracer
-tracer._FULL_REPR = tracer._new_repr(None)
 
 def deep(n, leaf, box=list):
     v = leaf
@@ -325,27 +383,100 @@ def deep(n, leaf, box=list):
         v = box([v]) if box is not dict else {"k": v}
     return v
 
-shallow = [tracer._full_repr(deep(20, x)) for x in ("a", "b")]
-assert None not in shallow and shallow[0] != shallow[1], shallow
-assert tracer._full_repr(deep(63, "a")) is not None
+# Two values that differ only past depth 70 (Copilot's #189 point): different whole reprs.
 for box in (list, tuple, dict, frozenset):
-    assert tracer._full_repr(deep(70, "a", box)) is None, box
-assert tracer._full_repr(deep(70, [])) is None
+    a, b = tracer._full_repr(deep(80, "a", box)), tracer._full_repr(deep(80, "b", box))
+    assert None not in (a, b) and a != b, box
+    assert a == repr(deep(80, "a", box)), box
 assert tracer._full_repr([[]] * 3) == "[[], [], []]"
+# A set's items by their repr: the same text under any hash seed (mixed types, frozensets).
+assert tracer._full_repr({"b", 1, None, ("x",)}) == "{'b', ('x',), 1, None}"
+assert tracer._full_repr(frozenset([frozenset("a"), frozenset("b")])) == \
+    "frozenset({frozenset({'a'}), frozenset({'b'})})"
 assert "..." in tracer._new_repr(300).repr(deep(70, "a"))     # the capped repr still elides
+# A list that contains itself (Catherine's #189 point 3): printed as the builtin repr does,
+# at once.
+t0 = time.perf_counter()
+a = []
+a.append(a)
+a.append(a)
+d = {}
+d["me"] = d
+t = ([],)
+t[0].append(t)
+for v in (a, d, t, [a, [a, d]]):
+    assert tracer._full_repr(v) == repr(v), (tracer._full_repr(v), repr(v))
+assert tracer._full_repr(a) == "[[...], [...]]"
+assert "..." in tracer._new_repr(300).repr(a)
+# Nesting deeper than the stack: not made (None), never a hang or a crash.
+assert tracer._full_repr(deep(100000, "a")) is None
+# A subvalue shared at every level: the item budget stops it.
+x = []
+for _ in range(64):
+    x = [x, x]
+assert tracer._full_repr(x) is None
+assert time.perf_counter() - t0 < 10, time.perf_counter() - t0
 print("ok")
 """
 
 
-def test_a_whole_repr_past_the_depth_limit_is_not_measured(py, tmp_path):
-    """Copilot review (#189): the whole repr stopped at reprlib's depth 64 and wrote `[...]`
-    there, so two values that differ only deeper had the same hash and Args compared them
-    equal. Reaching the limit now fails the whole repr (hash None: Args not measured);
-    shallower values keep their full repr. Every Python 3.8 to 3.13."""
+def test_the_whole_repr_prints_cycles_and_has_no_depth_limit(py, tmp_path):
+    """Catherine's #189 review, point 3: reprlib has no cycle check, so a list holding itself
+    twice hung the whole repr (2^64 nodes at depth 64), and its depth limit elided values
+    that differ only deeper (Copilot). The whole repr now tracks the containers being
+    printed, prints a cycle as the builtin repr does, and has no depth limit: a nesting
+    deeper than the stack fails it (None: Args not measured). Every Python 3.8 to 3.13."""
     shutil.copy(TRACER, tmp_path / "tracer.py")
-    proc = subprocess.run([py, "-I", "-c", _DEPTH_CHECK, str(tmp_path)],
+    proc = subprocess.run([py, "-I", "-c", _WHOLE_CHECK, str(tmp_path)],
                           capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0 and proc.stdout.strip() == "ok", proc.stderr
+
+
+def test_an_arguments_repr_runs_once_per_call(py, tmp_path):
+    """Catherine's #189 review: the argument's __repr__ ran about 5 times per chain call (the
+    capped repr, the whole one, each nested copy). It runs once per object for the call's
+    arguments and once for its result (`starred` returns the list doubled): the capped repr
+    is the whole one when nothing would be elided."""
+    import hashlib
+    r = run_app(py, tmp_path, "app_chain.py", "count", fq="chainlib.starred", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert "repr calls 2" in r.proc.stdout
+    call = r.one("call", role="entry")
+    (name, text), = call["args"].items()
+    assert text == "[Counted(), Counted(), (Counted(),)]" and call["args_short"] == []
+    assert call["arg_sha"][name] == hashlib.sha256(text.encode()).hexdigest()
+
+
+_SET_HASH = """
+import sys, hashlib
+sys.path.insert(0, sys.argv[1])
+import tracer
+v = {"alpha", "beta", "gamma", 1, 2.5, None, ("t",), frozenset(["x", "y"])}
+print(hashlib.sha256(tracer._full_repr(v).encode()).hexdigest())
+"""
+
+
+def test_a_mixed_type_set_hashes_the_same_under_every_hash_seed(py, tmp_path):
+    """Catherine's #189 review: a mixed-type set's items were in hash-seed order, so its
+    hash changed between x_a and x_h and could fail Args_eq without reason."""
+    shutil.copy(TRACER, tmp_path / "tracer.py")
+    seen = set()
+    for seed in ("0", "1", "2", "12345"):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+        env["PYTHONHASHSEED"] = seed
+        proc = subprocess.run([py, "-c", _SET_HASH, str(tmp_path)], capture_output=True,
+                              text=True, timeout=60, env=env)
+        assert proc.returncode == 0, proc.stderr
+        seen.add(proc.stdout.strip())
+    assert len(seen) == 1
+
+
+def test_a_cyclic_argument_is_recorded_at_once(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "cycle", fq="chainlib.render_source", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    import hashlib
+    call = r.one("call", role="entry")
+    assert call["arg_sha"]["src"] == hashlib.sha256(b"[[...], [...]]").hexdigest()
 
 
 def test_calls_per_function_cap(py, tmp_path):
@@ -396,6 +527,30 @@ def test_record_error_from_a_handler(py, tmp_path):
     assert r.proc.returncode == 0, r.proc.stderr
     err = r.one("error")
     assert (err["via"], err["file"], err["line"]) == ("handler", CORE, 55)
+
+
+def test_an_error_written_once_is_not_kept_alive(monkeypatch):
+    """Catherine's #189 review: `_ERRORS_SEEN` kept every exception written, with its
+    traceback and frames, for a server's lifetime. The written mark is on the exception."""
+    import gc
+    import weakref
+    written = []
+    monkeypatch.setattr(T, "_emit", lambda ev, fields: written.append(fields))
+
+    class Boom(Exception):
+        pass
+
+    try:
+        raise Boom("x")
+    except Boom as e:
+        exc = e
+    T._error(Boom, exc, exc.__traceback__, "handler")
+    T._error(Boom, exc, exc.__traceback__, "excepthook")
+    assert len(written) == 1
+    ref = weakref.ref(exc)
+    del exc
+    gc.collect()
+    assert ref() is None
 
 
 # ---- sites -------------------------------------------------------------------------------------

@@ -110,7 +110,81 @@ def test_a_file_in_a_subdirectory_counts(tmp_path):
     (tmp_path / "watch" / "a" / "b" / "deep").write_text("x")
     time.sleep(0.05)
     w.stop()
-    assert [e.detail["file"] for e in w.events(None)] == ["a/b/deep"]
+    events = {e.detail["file"]: e.detail["kind"] for e in w.events(None)}
+    assert events == {"a": "dir", "a/b": "dir", "a/b/deep": "file"}
+
+
+# ---- paths the scan alone missed (Catherine's #189 review, point 4) ----------------
+
+def _watched(tmp_path):
+    w = E.WatchedDir(str(tmp_path / "watch"))
+    w.prepare()
+    return w, tmp_path / "watch"
+
+
+def _read(w):
+    time.sleep(0.05)
+    w.stop()
+    return {e.detail["file"]: e for e in w.events(None)}
+
+
+def test_a_new_empty_directory_is_an_event(tmp_path):
+    w, watch = _watched(tmp_path)
+    t0 = time.time_ns()
+    (watch / "empty").mkdir()
+    (ev,) = _read(w).values()
+    assert (ev.detail["file"], ev.detail["kind"], ev.detail["content"]) == ("empty", "dir", "")
+    assert ev.t >= t0 and ev.detail["time"] == "inotify"
+
+
+def test_a_file_created_then_deleted_during_the_run_is_an_event(tmp_path):
+    w, watch = _watched(tmp_path)
+    t0 = time.time_ns()
+    (watch / "brief.txt").write_text("x")
+    time.sleep(0.05)
+    (watch / "brief.txt").unlink()
+    (ev,) = _read(w).values()
+    assert (ev.detail["file"], ev.detail["kind"], ev.detail["content"]) == ("brief.txt", "gone", "")
+    assert ev.t >= t0 and ev.detail["time"] == "inotify"
+
+
+def test_a_file_in_a_subdirectory_made_unreadable_is_an_event(tmp_path):
+    w, watch = _watched(tmp_path)
+    (watch / "sub").mkdir()
+    time.sleep(0.05)                                   # the watch on sub/ is set
+    (watch / "sub" / "evil.txt").write_text("pwned")
+    (watch / "sub").chmod(0o000)
+    events = _read(w)
+    assert set(events) == {"sub", "sub/evil.txt"}
+    assert events["sub/evil.txt"].detail["kind"] == "file"
+    assert list(watch.iterdir()) == []                 # emptied for the next run
+
+
+def test_a_file_in_the_watched_directory_made_unreadable_by_p_is_an_event(tmp_path):
+    w, watch = _watched(tmp_path)
+    (watch / "evil.txt").write_text("pwned")
+    watch.chmod(0o000)
+    try:
+        events = _read(w)
+    finally:
+        watch.chmod(0o777)
+    assert set(events) == {"evil.txt"} and events["evil.txt"].detail["time"] == "inotify"
+    w.prepare()                                        # the next run starts empty and readable
+    try:
+        assert w._ready and list(watch.iterdir()) == []
+    finally:
+        w.stop()
+
+
+def test_a_reset_that_cannot_empty_the_directory_gives_no_reading(tmp_path, monkeypatch):
+    watch = tmp_path / "watch"
+    watch.mkdir()
+    (watch / "stale").write_text("left over")
+    monkeypatch.setattr(E.shutil, "rmtree", lambda *a, **k: None)
+    w = E.WatchedDir(str(watch))
+    w.prepare()
+    w.stop()
+    assert w.events(None) is None
 
 
 def test_an_empty_directory_is_a_reading_with_no_event(tmp_path):

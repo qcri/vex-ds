@@ -14,6 +14,14 @@ class BadRepr(object):
         return "bad"
 
 
+class Counted(object):
+    n = 0
+
+    def __repr__(self):
+        Counted.n += 1
+        return "Counted()"
+
+
 def main(scenario, path):
     if scenario == "entry":
         print(chainlib.entry(path))
@@ -32,6 +40,18 @@ def main(scenario, path):
         t = threading.Thread(target=chainlib.entry, args=(path,))
         t.start()
         t.join()
+    elif scenario == "rawthread":
+        import _thread
+        done = _thread.allocate_lock()
+        done.acquire()
+
+        def run(p):
+            try:
+                chainlib.entry(p)
+            finally:
+                done.release()
+        _thread.start_new_thread(run, (path,))
+        done.acquire()
     elif scenario == "lambda":
         run = chainlib.make_runner("id")
         print("made")
@@ -46,8 +66,22 @@ def main(scenario, path):
         print(asyncio.run(chainlib.core.aread(path)))
     elif scenario == "lazy":
         print(chainlib.lazy_entry(1))
+    elif scenario == "alias":
+        import importlib
+        aliased = importlib.import_module("chainlib.aliased")
+        for x in (1, 2, 3):
+            print(aliased.safe_load(x))
     elif scenario == "star":
         print(chainlib.starred(2))
+    elif scenario == "count":
+        c = Counted()
+        chainlib.starred([c, c, (c,)])
+        print("repr calls", Counted.n)
+    elif scenario == "cycle":
+        a = []
+        a.append(a)
+        a.append(a)
+        chainlib.render_source(a)
     elif scenario == "repr":
         chainlib.render_source(BadRepr())
         chainlib.render_source("x" * 5000)

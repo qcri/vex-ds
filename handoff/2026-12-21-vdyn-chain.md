@@ -45,6 +45,36 @@ file). One PR on `vex-ds-v4-hs/vdyn-chain`, stacked on #188. Replaces `handoff/2
     `test_blame_and_feedback_follow_the_table`).
   - Unit suite green (3408 passed, 4 skipped). Slow suite not run: cancelled on purpose, #189 gets one slow
     run after it merges main (the seed-lock branch goes into main first).
+- 2026-12-23, later (Catherine's review of 770bf80e and Jawed's two 12-23 decisions; not pushed, no Docker):
+  - **Exploit's order** (e6757fb4): ε_c's time is the first effect event; an effect before every sink fails
+    `x_a:Pass_eps_order` even when a later one follows a sink. An unknown-time effect leaves it not measured
+    unless a known effect already fails the order.
+  - **Halt** (618d9c63): after site_t no step of σ_c runs anywhere in the run: [c_P,] api_c, F_c, H_c for
+    CNP/VCNIEP, H_c for VCNP (`steps.halted`); eps stays out. New cause `Blocked_halt_F_c`. The first step that
+    ran is named; a not-measured step loses to a later one that ran. A VCNIEP F_c/H_c the tracer cannot locate
+    is now "not measured" (unlocated rule unchanged). The 12-22 RQ1 rerun's stored observations
+    (`exec` = whole run) meet it: CNP 50/50, VCNIEP 68/68, VCNP 68/68 still admitted, no unresolved point in
+    any VCNIEP run; the 68 admitted affected x_a also hold the first-effect rule (offline re-judgement
+    `/home/user/Documents/Vex-DS/rerun-chain-2026-12-22-final/rejudge_12_23.py`, output `rejudge-12-23.txt`).
+  - Tracer: an entry point resolved at run time (`safe_load = _inst.load`) is traced from its first call on
+    every version (every call checks whether the object at a pending fq_call appeared; 3.12+ DISABLEs nothing
+    while one is pending and calls `restart_events()` after a resolution; c7c30754). The whole repr prints
+    cycles as `repr` does and has no depth cap (RecursionError → None; a 500000-item budget stops a shared
+    subvalue at every level; 55777ddd). `__repr__` runs once per object and call, the capped repr is the whole
+    one when nothing is elided (35efc303). A set's items are hashed in repr order (d8f5392e). Errors written
+    are marked, not kept (d0c9f707). `_thread.start_new_thread` is traced up to 3.11; native threads are not
+    (91cb0494).
+  - Args (c62fb893): VCCA's Args_eq_x_a also compares the constructor calls of c_P's class
+    (`consumer_ctor`, vectors named `<Head>.__init__`). No admitted VCCA of the RQ1 rerun recorded one.
+  - Effects: fs_region emits every path inotify saw ∪ the scan (dirs, deleted files, paths under a dir P made
+    000; `kind`, content "" when unreadable), unlocks the dirs before the scan, and a reset that cannot empty
+    the dir gives no reading (2df162f5). file_delete is timed by an inotify watcher on the marker's folder,
+    the audit events only say how (3fa5b475): a shell `rm` now has a time.
+  - Predicates: CNP's uninstall removes only Lib's roles (entry, root_cause, sink; 8cd90fc3); a transitive
+    c_P not located on Lib@fix is `delivery_not_recorded` (ee85f819).
+  - Tests: the tracer's version tests fall back to `python3.X` on PATH and `sys.executable` (cccf14e0). There
+    is no CI workflow in the repo: they run in `make test` only. Unit suite: 3468 passed, 4 skipped, tracer
+    tests on 3.8-3.13.
 
 ## Work packages (each on its own branch off vex-ds-v4-hs/vdyn-chain, merged back by the reviewer)
 
@@ -125,7 +155,8 @@ the additions and precisions, each with its reason. The module docstring is the 
   (the tracer follows what fq_call names). When fq_call cannot be resolved from the source (a PEP 562
   `__getattr__`, a lazy module), the first entry resolve is `found: false, pending: true`; a later one is
   `found: true, how: runtime` (when a code object of that name is first called and is the object at fq_call in
-  sys.modules) or, at exit, `found: false` "not seen at run time". **Per (role, fn) the last resolve decides.**
+  sys.modules; since c7c30754: at the first call of any code once the object is at fq_call) or, at exit,
+  `found: false` "not seen at run time" (then the last one written). **Per (role, fn) the last resolve decides.**
   A killed server can end on `pending: true`: WP2 decides what that means for api_c ∉ Exec.
 - `call` / `return` / `raise`: `id` is per activation; a function that is both api_c and in F_c writes one event
   per role with the same `id`. `args` leaves out `self` and `cls` (their default repr carries an address, so

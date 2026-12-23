@@ -98,6 +98,7 @@ def run(seed_path: Path, out_dir: Path, use_db: bool, fixed_run_on: bool, verbos
         seed.library.version,
         python_version=seed.library.python_version,
         extra_reqs=seed.library.extra_reqs,
+        lockfile=seed.library.lockfile,
     ) as sandbox:
         _run_pipeline(seed, sandbox, out_dir, recorder, fixed_run_on=fixed_run_on)
 

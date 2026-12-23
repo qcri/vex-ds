@@ -37,7 +37,8 @@ bootstrap (`bootstrap.py`, copied beside this file) also writes the http statuse
 
 How it traces
 -------------
-- Python 3.8 to 3.11: `sys.settrace` (and `threading.settrace`). Its global function sees every
+- Python 3.8 to 3.11: `sys.settrace` (and `threading.settrace`, and a wrapped
+  `_thread.start_new_thread` for a thread started without `threading`). Its global function sees every
   Python call; it returns a local tracer only for the code objects of the chain functions and of
   the code holding a sink line or a site, and None (no further events) everywhere else. Line
   events are switched on (`f_trace_lines`) only in code holding a sink line or a site.
@@ -45,7 +46,9 @@ How it traces
   callback per call, where setprofile adds one per return and per C call), and only a local
   trace function gets the `exception` event that names the error a chain function is left by.
   A generator's activation is one call (first start to end): resumes and yields are no events.
-- Python 3.12+: `sys.monitoring` with its own tool id: PY_START (DISABLE returned for every code
+  A native thread (started by C code, not through `_thread`) has no trace function: its
+  calls are not seen up to 3.11.
+- Python 3.12+: `sys.monitoring` with its own tool id (every thread, native ones too): PY_START (DISABLE returned for every code
   object that is not a chain function), PY_UNWIND (global by nature), and, set locally on the
   code objects that need them, PY_RETURN and LINE (DISABLE once a watched line is past its cap). If no
   tool id is free, the settrace path is used.
@@ -53,9 +56,12 @@ How it traces
   is co_firstlineno for a decorated def, or the def line) and co_name, resolved from the
   source with `ast` at start. The entry point (`fq_call`) is followed through re-exports
   (`from .env import Template`, `import a.b as c`, star imports, `X = Y`) and base classes. When
-  that fails, it is resolved at run time: a code object whose co_name is the last part of
-  fq_call (or `__init__`/`__new__`) is checked, when first called, against the object at
-  fq_call in sys.modules (looked up through `__dict__` only, no getattr hooks run).
+  that fails, it is resolved at run time, at the first call made once an object is at
+  fq_call in sys.modules (looked up through `__dict__` only, no getattr hooks run), whatever
+  the called code's name: `safe_load = _inst.load` is traced from its first call. While an
+  entry point is pending, every call looks (a few dict lookups; on 3.12+ no code object is
+  DISABLEd for PY_START meanwhile), and `sys.monitoring.restart_events()` follows a
+  resolution. A call made before the object is at fq_call is not one of its calls.
 
 The config (JSON): `out`, `lib_top`, `lib_dist` (Lib's distribution: its RECORD says which
 frames are Lib's for `via_lib`), `entry` {fq_call, class_ctor}, `consumer_call` [fq, ...],
@@ -565,9 +571,10 @@ _COUNTS = {}             # (role, fn) -> calls seen
 _LINE_COUNTS = {}        # (role, file, line) -> hits seen
 _PENDING = []            # calls left to resolve at run time: [(role, fq, names, reason)]
 _PENDING_NAMES = frozenset()
+_PENDING_SEEN = {}       # fq -> the object last seen at it (resolved, or not resolvable)
+_SPLITS = {}             # fq -> [(module name, [attribute, ...]), ...], longest module first
 _NEXT_ID = itertools.count()
 _REPR = None
-_FULL_REPR = None
 _LIB_DIRS = ()           # realpath prefixes ("/x/site-packages/yaml/") or files
 _LIB_FILES = frozenset() # realpaths of Lib's distribution's own files (its RECORD), when known
 _LIB_FILE = {}           # co_filename -> on Lib's side (cache)
@@ -620,28 +627,25 @@ def _emit(ev, fields):
             lock.release()
 
 
-class _TooDeep(BaseException):
-    """The whole repr reached reprlib's depth limit, where it would elide a non-empty
-    container as `[...]`: two values that differ only deeper would hash the same, so the
-    whole repr fails (`_full_repr` -> None, Args not measured). A BaseException, so
-    SafeRepr's fallback to a plain repr() (`except Exception`) does not catch it on the way
-    out."""
+_SAFE_REPR = [None]
 
 
-def _new_repr(chars):
+def _safe_repr_class():
+    if _SAFE_REPR[0] is not None:
+        return _SAFE_REPR[0]
     import reprlib
 
     class SafeRepr(reprlib.Repr):
         """reprlib's caps, dispatching only on the exact builtin types (a user class named
-        `list` is not iterated) and never raising."""
+        `list` is not iterated) and never raising. `memo` (id -> (object, repr or the
+        exception)) holds the reprs the whole repr already made: each object's __repr__ runs
+        once per call (`_leaf`)."""
         _BUILTIN = {tuple: "tuple", list: "list", set: "set", frozenset: "frozenset",
                     dict: "dict", str: "str", int: "int"}
-        _NESTED = (tuple, list, set, frozenset, dict)
+        memo = None
 
         def repr1(self, x, level):
             name = self._BUILTIN.get(type(x))
-            if self.strict and level <= 0 and type(x) in self._NESTED and len(x):
-                raise _TooDeep()
             if name is not None:
                 try:
                     return getattr(self, "repr_" + name)(x, level)
@@ -649,15 +653,10 @@ def _new_repr(chars):
                     pass
             return self.repr_instance(x, level)
 
-        strict = False          # the whole repr: a failing repr, or one reaching maxlevel
-                                # (`_TooDeep`), fails it (no placeholder, no elision)
-
         def repr_instance(self, x, level):
             try:
-                s = repr(x)
+                s = _leaf(x, self.memo) if self.memo is not None else repr(x)
             except Exception as e:
-                if self.strict:
-                    raise
                 return "<%s; repr raised %s>" % (type(x).__name__, type(e).__name__)
             if not isinstance(s, str):
                 return "<%s>" % type(x).__name__
@@ -667,19 +666,18 @@ def _new_repr(chars):
                 s = s[:i] + "..." + s[len(s) - j:]
             return s
 
-    r = SafeRepr()
-    if chars is None:
-        # Unlimited: the whole value, for its hash. reprlib orders a set's items, so the
-        # repr does not change with the process's hash seed.
-        r.maxstring = r.maxother = r.maxlong = sys.maxsize
-        r.maxlevel = 64
-        r.maxtuple = r.maxlist = r.maxarray = r.maxdict = r.maxset = r.maxfrozenset = \
-            r.maxdeque = sys.maxsize
-        r.strict = True
-        return r
+    _SAFE_REPR[0] = SafeRepr
+    return SafeRepr
+
+
+def _new_repr(chars, memo=None):
+    """The capped repr (reprlib): `chars` characters per string, int or other value, 10
+    items per container, 3 levels."""
+    r = _safe_repr_class()()
     r.maxstring = r.maxother = r.maxlong = max(16, chars)
     r.maxlevel = 3
     r.maxtuple = r.maxlist = r.maxarray = r.maxdict = r.maxset = r.maxfrozenset = r.maxdeque = 10
+    r.memo = memo
     return r
 
 
@@ -702,14 +700,136 @@ def _exc_msg(exc):
 
 # ---- chain events ----------------------------------------------------------------------------
 
-def _full_repr(value):
-    """The whole value's repr (reprlib with no limits but its depth), or None when it cannot
-    be made: a repr that raises, or a value nested deeper than the depth limit (`_TooDeep`)."""
+#: The most container items one whole repr walks: a value that shares a subvalue at every
+#: level (`x = [x, x]` 64 times) has an exponential repr, as the builtin repr does; past this
+#: budget the whole repr is not made (None).
+FULL_REPR_ITEMS = 500000
+_EMPTY = {list: "[]", tuple: "()", dict: "{}", set: "set()", frozenset: "frozenset()"}
+#: What the builtin repr prints for a container met again inside itself (a set cannot hold
+#: itself: it is unhashable).
+_CYCLE = {list: "[...]", tuple: "(...)", dict: "{...}"}
+
+
+class _Unmade(Exception):
+    """The whole repr's item budget (`FULL_REPR_ITEMS`) ran out."""
+
+
+def _ordered(items):
+    """reprlib's order of a dict's keys: sorted when they compare, else as inserted."""
     try:
-        s = _FULL_REPR.repr(value)
-    except BaseException:
+        return sorted(items)
+    except Exception:
+        return list(items)
+
+
+def _leaf(x, memo):
+    """repr(x), once per object and call: `memo` keeps (x, repr or the exception it
+    raised) by id (x is kept alive, so its id is not reused meanwhile)."""
+    hit = memo.get(id(x))
+    if hit is not None and hit[0] is x:
+        if isinstance(hit[1], BaseException):
+            raise hit[1]
+        return hit[1]
+    try:
+        s = repr(x)
+        if not isinstance(s, str):
+            raise TypeError("repr returned %s" % type(s).__name__)
+    except Exception as e:
+        memo[id(x)] = (x, e)
+        raise
+    memo[id(x)] = (x, s)
+    return s
+
+
+class _Walk(object):
+    """One whole repr's state: the ids of the containers being printed, the items left,
+    the leaf reprs made (`memo`), and whether the capped repr (reprlib, `chars`) would print
+    the very same text (`fits`: nothing elided, no cycle)."""
+    __slots__ = ("path", "left", "memo", "fits", "chars")
+
+    def __init__(self, memo, chars):
+        self.path, self.left, self.memo, self.fits = set(), FULL_REPR_ITEMS, memo, True
+        self.chars = max(16, chars) if chars else sys.maxsize
+
+
+def _whole(x, w, depth=0):
+    """The whole repr of x: the builtin types walked here (exact types only: a user class
+    named `list` is its own repr), at any depth, a set's items sorted by their repr, a
+    dict's keys in reprlib's order (sorted when they compare, else as inserted: never the
+    hash seed's); a container met again inside itself is `[...]` / `(...)` / `{...}`, as
+    the builtin repr prints it (Catherine's #189 review, point 3). Raises when a repr raises,
+    on RecursionError (nesting deeper than the stack), or `_Unmade`. `w.fits` turns False
+    where reprlib's caps (`_new_repr`) would elide: a string, int or other repr longer than
+    `w.chars`, a container past level 3 or holding more than 10 items, a cycle."""
+    t = type(x)
+    if t not in _EMPTY:
+        s = repr(x) if (t is str or t is int) else _leaf(x, w.memo)
+        if len(s) > w.chars:
+            w.fits = False
+        return s
+    if not x:
+        return _EMPTY[t]
+    i = id(x)
+    if i in w.path:
+        w.fits = False
+        return _CYCLE[t]
+    if depth >= 3 or len(x) > 10:
+        w.fits = False
+    w.left -= len(x)
+    if w.left < 0:
+        raise _Unmade()
+    w.path.add(i)
+    depth += 1
+    try:
+        if t is dict:
+            body = ", ".join("%s: %s" % (_whole(k, w, depth), _whole(x[k], w, depth))
+                             for k in _ordered(x))
+            return "{" + body + "}"
+        if t is set or t is frozenset:
+            # By each item's repr: a mixed-type set (no order) or a set of frozensets (a
+            # partial order) would follow the hash seed, and its hash change from run to run
+            # (Catherine's #189 review).
+            body = ", ".join(sorted(_whole(v, w, depth) for v in x))
+        else:
+            body = ", ".join(_whole(v, w, depth) for v in x)
+        if t is list:
+            return "[" + body + "]"
+        if t is tuple:
+            return "(" + body + ("," if len(x) == 1 else "") + ")"
+        return ("{" + body + "}") if t is set else ("frozenset({" + body + "})")
+    finally:
+        w.path.discard(i)
+
+
+def _full_repr(value, memo=None):
+    """The whole value's repr (`_whole`: no depth limit, cycles printed as the builtin repr
+    does), or None when it cannot be made: a repr that raises, a nesting deeper than the
+    stack allows (RecursionError), or more than `FULL_REPR_ITEMS` items."""
+    try:
+        return _whole(value, _Walk({} if memo is None else memo, None))
+    except Exception:
         return None
-    return s if isinstance(s, str) else None
+
+
+def _reprs(value, memo):
+    """(capped repr, whole repr or None, shortened) of one argument, each object's __repr__
+    run once (`memo`, shared by the call's arguments; Catherine's #189 review). The whole
+    repr is made first; when the capped one would print the same text (`_Walk.fits`, and
+    within `repr_chars`), it is that string, not shortened; else reprlib's capped repr, from
+    the same leaf reprs, shortened."""
+    chars = _CAPS["repr_chars"]
+    w = _Walk(memo, chars)
+    try:
+        full = _whole(value, w)
+    except Exception:
+        full = None
+    if full is not None and w.fits and len(full) <= chars:
+        return full, full, False
+    try:
+        capped = _new_repr(chars, memo).repr(value)
+    except Exception as e:
+        capped = "<%s; repr raised %s>" % (type(value).__name__, type(e).__name__)
+    return capped[:chars], full, True
 
 
 def _args(frame, code):
@@ -721,6 +841,7 @@ def _args(frame, code):
     n += bool(code.co_flags & 0x04) + bool(code.co_flags & 0x08)     # *args, **kwargs
     loc = frame.f_locals
     out, sha, short = {}, {}, []
+    memo = {}
     for name in code.co_varnames[:n]:
         if name in ("self", "cls"):
             continue
@@ -728,11 +849,10 @@ def _args(frame, code):
             if name not in loc:
                 continue
             value = loc[name]
-            out[name] = safe_repr(value)
-            full = _full_repr(value)
+            out[name], full, cut = _reprs(value, memo)
             sha[name] = None if full is None else hashlib.sha256(
                 full.encode("utf-8", "backslashreplace")).hexdigest()
-            if full is None or full != out[name]:
+            if cut:
                 short.append(name)
         except Exception:
             out[name], sha[name] = "<unreadable>", None
@@ -957,7 +1077,10 @@ def _hit(marks):
 
 def _returned(act, value):
     if act.roles:
-        result = safe_repr(value)
+        try:
+            result = _reprs(value, {})[0]
+        except Exception:
+            result = "<unreadable>"
         for r in act.roles:
             _emit("return", {"role": r.role, "fn": r.fn, "id": act.aid, "result": result})
 
@@ -991,7 +1114,7 @@ def _lookup(code):
             c = table.get(_MODULE_KEY)
         if c is not None and (c.exact is None or c.exact is code):
             return c
-    if _PENDING_NAMES and code.co_name in _PENDING_NAMES:
+    if _PENDING and (code.co_name in _PENDING_NAMES or _pending_appeared()):
         return _CANDIDATE
     return None
 
@@ -1039,22 +1162,50 @@ def _unwrap(f):
     return f
 
 
-def _runtime_targets(fq):
-    """[(code, owner, target qualname)] of the object at fq in sys.modules; [] when it is not
-    there (yet)."""
-    parts = fq.split(".")
-    for i in range(len(parts) - 1, 0, -1):
-        obj = sys.modules.get(".".join(parts[:i]))
+def _object_at(fq):
+    """(the object at fq in sys.modules, the class holding its last part or None, the class
+    it was found in or None), looked up through `__dict__` only; the object is _MISSING when
+    it is not there (yet)."""
+    splits = _SPLITS.get(fq)
+    if splits is None:
+        parts = fq.split(".")
+        splits = _SPLITS[fq] = [(".".join(parts[:i]), parts[i:])
+                                for i in range(len(parts) - 1, 0, -1)]
+    modules = sys.modules
+    for modname, rest in splits:
+        obj = modules.get(modname)
         if obj is None:
             continue
         holder = found_in = None
-        for a in parts[i:]:
+        for a in rest:
             holder = obj if isinstance(obj, type) else None
             obj, found_in = _static_attr(obj, a)
             if obj is _MISSING:
                 break
-        if obj is _MISSING:
-            continue
+        if obj is not _MISSING:
+            return obj, holder, found_in
+    return _MISSING, None, None
+
+
+def _pending_appeared():
+    """Whether the object at a pending fq_call appeared (or changed) since the last look: a
+    few dict lookups per pending entry, done at every call while one is pending, so that an
+    entry point bound at import time (`safe_load = _inst.load`) is resolved at its own first
+    call, whatever its code's name (Catherine's #189 review, point 2)."""
+    found = False
+    for p in _PENDING:
+        obj = _object_at(p[1])[0]
+        if obj is not _MISSING and _PENDING_SEEN.get(p[1], _MISSING) is not obj:
+            _PENDING_SEEN[p[1]] = obj
+            found = True
+    return found
+
+
+def _runtime_targets(fq):
+    """[(code, owner, target qualname)] of the object at fq in sys.modules; [] when it is not
+    there (yet)."""
+    obj, holder, found_in = _object_at(fq)
+    if obj is not _MISSING:
         owner = None
         if holder is not None and found_in is not None and found_in is not holder:
             owner = (holder.__module__, holder.__qualname__)
@@ -1077,11 +1228,13 @@ def _runtime_targets(fq):
 
 
 def _runtime_resolve(code):
+    """Resolve every pending entry whose object is now at its fq_call (not only the one
+    whose name `code` bears: the object can be bound under another name), then look `code`
+    up again. On 3.12+, the events DISABLEd before are restarted once a point resolves."""
     global _PENDING_NAMES
+    resolved = False
     for p in list(_PENDING):
         role, fq, names, _reason = p
-        if code.co_name not in names:
-            continue
         targets = _runtime_targets(fq)
         if not targets:
             continue
@@ -1097,6 +1250,14 @@ def _runtime_resolve(code):
         _PENDING.remove(p)
         _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[2])
         _FILES.clear()
+        resolved = True
+    if resolved and _TOOL[0] is not None:
+        # A code object DISABLEd for PY_START before it became a chain function would never
+        # call back again (Catherine's #189 review, point 2).
+        try:
+            sys.monitoring.restart_events()
+        except Exception:
+            pass
     c = _lookup(code)
     return None if c is _CANDIDATE else c
 
@@ -1236,6 +1397,27 @@ def _leave(frame, act, value):
     _raised(act, act.exc if act.exc is not None else value)
 
 
+def _trace_raw_threads():
+    """settrace (up to 3.11) is per thread: `threading.settrace` covers `threading`'s
+    threads, and this wrapper the threads started with `_thread.start_new_thread` itself
+    (Catherine's #189 review). `threading` keeps its own reference to the original."""
+    orig = getattr(_thread, "start_new_thread", None)
+    if orig is None:
+        return
+
+    def start_new_thread(function, args, kwargs=None):
+        def traced(*a, **k):
+            sys.settrace(_gtrace)
+            return function(*a, **k)
+        if kwargs is None:
+            return orig(traced, args)
+        return orig(traced, args, kwargs)
+
+    _thread.start_new_thread = start_new_thread
+    if getattr(_thread, "start_new", None) is orig:
+        _thread.start_new = start_new_thread
+
+
 # ---- Python 3.12+: sys.monitoring ------------------------------------------------------------
 
 def _mon_prepare(code, c):
@@ -1262,7 +1444,9 @@ def _mon_start(code, offset):
             if c is None:
                 return None                          # keep looking at it
         if c is None:
-            return sys.monitoring.DISABLE
+            # While an entry point is pending, every code keeps calling back (as settrace's
+            # global function sees every call): the object at fq_call may appear at any call.
+            return None if _PENDING else sys.monitoring.DISABLE
         _mon_prepare(code, c)
         if not c.roles:
             return sys.monitoring.DISABLE
@@ -1332,14 +1516,34 @@ def _start_monitoring():
 
 # ---- errors escaping P -----------------------------------------------------------------------
 
-_ERRORS_SEEN = []        # the exceptions already written (the bootstrap's and the hook's)
+#: The attribute that marks an exception already written (the bootstrap's handler and the
+#: hook can both see it). A mark on the exception, not a list of them: a list kept every
+#: exception, its traceback and frames alive for a server's lifetime (Catherine's #189
+#: review). An exception that takes no attribute is remembered among the last few only.
+_SEEN_MARK = "_vexds_chain_seen"
+_ERRORS_SEEN = []        # the last exceptions that took no mark (at most _SEEN_KEEP)
+_SEEN_KEEP = 16
+
+
+def _seen(exc):
+    """Whether `exc` was already written; marks it written."""
+    try:
+        if getattr(exc, _SEEN_MARK, False):
+            return True
+        setattr(exc, _SEEN_MARK, True)
+        return False
+    except Exception:
+        pass
+    if any(e is exc for e in _ERRORS_SEEN):
+        return True
+    _ERRORS_SEEN.append(exc)
+    del _ERRORS_SEEN[:-_SEEN_KEEP]
+    return False
 
 
 def _error(etype, exc, tb, via):
-    if exc is not None:
-        if any(e is exc for e in _ERRORS_SEEN):
-            return
-        _ERRORS_SEEN.append(exc)
+    if exc is not None and _seen(exc):
+        return
     try:
         while tb is not None and tb.tb_next is not None:
             tb = tb.tb_next
@@ -1818,19 +2022,22 @@ def _after_fork():
 
 
 def _at_exit():
+    global _PENDING_NAMES
     cap = _CAPS["calls_per_function"]
     dropped = {"%s %s" % k: n - cap for k, n in _COUNTS.items() if n > cap}
     dropped.update(("%s %s:%s" % k, n - cap) for k, n in _LINE_COUNTS.items() if n > cap)
     for role, fq, _names, why in list(_PENDING):
         _emit("resolve", {"role": role, "fn": fq, "found": False,
                           "reason": why + "; not seen at run time"})
+    del _PENDING[:]                  # the last resolve decides: none after this one
+    _PENDING_NAMES = frozenset()
     _emit("end", {"dropped": dropped})
 
 
 def install(config_path=None):
     """Start the tracer in this interpreter (see the module docstring). False when it could not
     start; never raises."""
-    global _FD, _PID, _LOCK, _REPR, _FULL_REPR, _LIB_DIRS, _LIB_FILES, _TLS, _RET_OPS, _YIELD_OPS
+    global _FD, _PID, _LOCK, _REPR, _LIB_DIRS, _LIB_FILES, _TLS, _RET_OPS, _YIELD_OPS
     global _YIELD_FROM
     if _INSTALLED[0]:
         return True
@@ -1856,7 +2063,6 @@ def install(config_path=None):
             if isinstance(caps.get(k), int) and caps[k] > 0:
                 _CAPS[k] = caps[k]
         _REPR = _new_repr(_CAPS["repr_chars"])
-        _FULL_REPR = _new_repr(None)
         _OUT_DIR[0] = os.path.dirname(os.path.abspath(out))
         _CAPTURE[0] = bool(cfg.get("capture_args"))
         import threading
@@ -1899,6 +2105,7 @@ def install(config_path=None):
             _RET_OPS, _YIELD_OPS, _YIELD_FROM = _opcodes()
             sys.settrace(_gtrace)
             threading.settrace(_gtrace)
+            _trace_raw_threads()
         _BACKEND[0] = backend
         sys.addaudithook(_audit)
         _INSTALLED[0] = True

@@ -17,12 +17,16 @@ along the seed's chain, in order (wiki/decisions/2026-12-21-vdyn-chain-observati
     site   site_t, a point of Sites_t executed (the feature-off raise t put in place of
            cut(t): c_P for CNP and VCNIEP, F_c for VCNP; VCCA cuts nothing)
 
-Each step's time is one of its executions. Pass(s): every step up to s happens, each at or
-after the previous one's chosen time (strictly after it for eps); steps that are the same
-function may share a time. A greedy pass, each step at its earliest execution not before the
-previous step's, decides it: an earlier choice never removes a later option. Halt(s):
-Pass(s), and the step of σ_c after s never executes in the whole run (start-up included);
-after site that is cut(t) for CNP and VCNIEP (c_P), H_c for VCNP. Blocked(P,x,t) =
+Each step's time is one of its executions, except eps: its time is the first effect event
+of the run (12-23: a sink before the first effect; an effect before every sink fails even
+when a later one follows a sink). Pass(s): every step up to s happens, each at or after the
+previous one's chosen time (strictly after it for eps); steps that are the same function may
+share a time. A greedy pass, each step at its earliest execution not before the previous
+step's, decides it: an earlier choice never removes a later option. Halt(s):
+Pass(s), and no execution step of σ_c after s runs anywhere in the run (start-up included;
+12-23, Catherine's #189 point 8). eps is not one of them: ¬Eff is its own predicate in
+Table 2. After site: c_P, api_c, F_c and H_c for CNP and VCNIEP (the chain is cut at c_P);
+H_c only for VCNP (its site is inside F_c, so F_c is entered). Blocked(P,x,t) =
 Halt(P,x,site) ∧ Err ⊆ Sites_t: a site run at start-up, before recv, does not count.
 
 "During the request" needs no rule of its own: every step comes after recv. An execution
@@ -66,10 +70,17 @@ def steps_t(chain: Chain, cls: str) -> tuple[str, ...]:
     return sigma[:sigma.index(cut)] + (SITE,)
 
 
-def after_site(chain: Chain, cls: str) -> str:
-    """The step of σ_c that must never run once site_t ran: cut(t) itself for CNP and
-    VCNIEP (c_P), cut(t)'s successor for VCNP (H_c)."""
-    return c_p_step(chain) if CUT[cls] == C_P else H_C
+def halted(chain: Chain, step: str, cls: str | None = None) -> tuple[str, ...]:
+    """The execution steps of σ_c that must never run once Halt's `step` passed (12-23): every
+    step of σ_c after it, eps left out (¬Eff is its own predicate). After `SITE`: from cut(t)
+    on for CNP and VCNIEP ([c_P,] api_c, F_c, H_c), H_c for VCNP (its site is inside F_c,
+    which is entered)."""
+    sigma = steps_of(chain)
+    if step == SITE:
+        rest = sigma[sigma.index(c_p_step(chain)):] if CUT[cls] == C_P else (H_C,)
+    else:
+        rest = sigma[sigma.index(step) + 1:]
+    return tuple(s for s in rest if s not in (RECV, EPS))
 
 
 def c_p_step(chain: Chain) -> str:
@@ -188,9 +199,10 @@ def _unresolved_note(r: RunRecord, chain: Chain, step: str) -> str:
 
 def passes(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Outcome:
     """Pass(P,x,step) on the run, along σ_c, or along σ_t for the feature-off class `cls`
-    (where `step` may be `SITE`). Raises `StepNotMeasured` (the step whose executions cannot
-    be read, or that was capped, or an effect at an unknown time, before any order could be
-    found)."""
+    (where `step` may be `SITE`). eps is the run's first effect event: it must come strictly
+    after the sink's chosen time (12-23). Raises `StepNotMeasured` (the step whose executions
+    cannot be read, or that was capped before any order could be found, or an effect at an
+    unknown time when no known effect already fails the order)."""
     sigma = steps_t(chain, cls) if cls in CUT and step == SITE else steps_of(chain)
     step = c_p_step(chain) if step == C_P else step
     prev: int | None = None
@@ -198,22 +210,34 @@ def passes(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Out
     for s in sigma[:sigma.index(step) + 1]:
         ex = _execs(r, chain, s)
         strict = s == EPS
-        later = [t for t in ex.times if prev is None or (t > prev if strict else t >= prev)]
+        if strict:
+            # eps is the first effect event, not any one: an effect at or before the previous
+            # step fails the order even when a later effect follows it (12-23).
+            if ex.times and (prev is None or ex.times[0] > prev) and not ex.unknown:
+                prev, prev_step = ex.times[0], s
+                continue
+            if ex.times and prev is not None and ex.times[0] <= prev:
+                return Outcome(False, s, True,
+                               f"the first effect event (t={ex.times[0]}) is not after "
+                               f"{prev_step} (t={prev})")
+            if ex.unknown:
+                raise StepNotMeasured(s, "Eff", f"{s} after {prev_step} (t={prev}): an effect "
+                                                "occurred at an unknown time, so the first "
+                                                "effect's time is not known")
+            return Outcome(False, s, False, "no effect event")
+        later = [t for t in ex.times if prev is None or t >= prev]
         if later:
             prev, prev_step = later[0], s
             continue
-        if ex.capped or ex.unknown:
-            why = ("an effect occurred at an unknown time" if ex.unknown else
-                   "the tracer's cap was reached: later executions were not recorded")
-            raise StepNotMeasured(s, "Exec" if s != EPS else "Eff",
-                                  f"{s} after {prev_step} (t={prev}): {why}")
+        if ex.capped:
+            raise StepNotMeasured(s, "Exec", f"{s} after {prev_step} (t={prev}): the tracer's "
+                                             "cap was reached: later executions were not recorded")
         if not ex.times:
-            what = {RECV: "P did not start or did not receive x", EPS: "no effect event"}.get(
-                s, f"{s} never executed")
+            what = {RECV: "P did not start or did not receive x"}.get(s, f"{s} never executed")
             return Outcome(False, s, False, what + _unresolved_note(r, chain, s))
         return Outcome(False, s, True,
-                       f"{s} executed (first at t={ex.times[0]}) but never "
-                       f"{'after' if strict else 'at or after'} {prev_step} (t={prev})")
+                       f"{s} executed (first at t={ex.times[0]}) but never at or after "
+                       f"{prev_step} (t={prev})")
     return Outcome(True)
 
 
@@ -235,17 +259,25 @@ def executions(r: RunRecord, chain: Chain, step: str, cls: str) -> tuple[int, ..
 
 
 def halt(r: RunRecord, chain: Chain, step: str, cls: str) -> Outcome:
-    """Halt(P,x,step): Pass(step), and the step of σ_c after it never executes in the whole
-    run; after `SITE`, the step `after_site` names. Raises `StepNotMeasured`."""
+    """Halt(P,x,step): Pass(step), and no step of σ_c after it (`halted`: eps left out)
+    executes in the whole run (12-23). A step that ran fails it, named (`ran`), the first in
+    σ_c's order; one that cannot be read raises `StepNotMeasured` naming it, unless a later
+    step ran (a definite failure wins over a not-measured one)."""
     step = c_p_step(chain) if step == C_P else step
     got = passes(r, chain, step, cls)
     if not got.holds:
         return got
-    sigma = steps_of(chain)
-    nxt = after_site(chain, cls) if step == SITE else sigma[sigma.index(step) + 1]
-    ran = executions(r, chain, nxt, cls)
-    if ran:
-        return Outcome(False, nxt, reason=f"{nxt} executed (first at t={ran[0]})", ran=True)
+    unread: StepNotMeasured | None = None
+    for nxt in halted(chain, step, cls):
+        try:
+            ran = executions(r, chain, nxt, cls)
+        except StepNotMeasured as nm:
+            unread = unread or nm
+            continue
+        if ran:
+            return Outcome(False, nxt, reason=f"{nxt} executed (first at t={ran[0]})", ran=True)
+    if unread is not None:
+        raise unread
     return Outcome(True)
 
 

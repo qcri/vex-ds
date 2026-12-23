@@ -3,17 +3,18 @@ outside P, and the events it left, each with the time it occurred
 (wiki/decisions/2026-12-21-vdyn-chain-observations.md, "Observations": Eff).
 
     witness       channel            event time
-    filesystem    fs_region          when an inotify watcher saw the new file in the watched
-                                     directory created or written (else its st_mtime_ns /
+    filesystem    fs_region          when an inotify watcher saw the new path (file or
+                                     directory, kept or deleted) in the watched directory
+                                     created or written (else its st_mtime_ns /
                                      st_ctime_ns, the later)
     ssrf_canary   ssrf_canary        time.time_ns() when the canary service received a request
     file_read     file_read_canary   the tracer's `audit` event of an open of the canary file
                                      made with Lib's code on the stack (`via_lib`)
     file_delete   file_delete        the marker planted in the watched directory is gone after
-                                     the run; the time of the tracer's `audit` event that
-                                     removed it (os.remove/unlink, os.rmdir, shutil.rmtree,
-                                     os.rename/replace, by real path), unknown when no such
-                                     event names it
+                                     the run; when an inotify watcher saw it removed or moved
+                                     away (its folder too), unknown when it saw nothing. The
+                                     tracer's `audit` event of the removal names how, not when
+                                     (it fires before the syscall, a failed one too)
 
 The places are the same for every seed (P5 of the alignment review): the seed names the
 kind of effect (`verification.v_dyn.witness`), never a path or a port. The PoC is told the
@@ -119,19 +120,28 @@ class Channel:
 
 
 class _Inotify:
-    """The time each path under a directory was first created or written, stamped by a
+    """The time each path under a directory was first created or written (a file or a
+    directory), stamped by a
     thread that blocks on Linux inotify (through libc, no package): `time.time_ns()` when
     the kernel's event arrived, so never before the write itself. File timestamps cannot
     give that order: the kernel stamps them from a clock that lags by up to one tick, and
     an extraction (tarfile) or `touch -d` backdates st_mtime. Subdirectories created during
-    the run are watched as they appear. `ok` is False when inotify is not available."""
+    the run are watched as they appear. A path stays in `first` once seen, also when it is
+    deleted or made unreadable later. With `removals`, the watcher sees instead when each
+    path directly under the directory was first removed or moved away (`gone`; "" for the
+    directory itself): the file_delete marker. `ok` is False when inotify is not
+    available."""
 
     _MASK = 0x2 | 0x8 | 0x80 | 0x100 | 0x4     # MODIFY, CLOSE_WRITE, MOVED_TO, CREATE, ATTRIB
+    _GONE = 0x200 | 0x40                       # DELETE, MOVED_FROM
+    _SELF_GONE = 0x400 | 0x800                 # DELETE_SELF, MOVE_SELF
     _ISDIR = 0x40000000
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, removals: bool = False):
         self.root = root
         self.first: dict[str, int] = {}
+        self.gone: dict[str, int] = {}
+        self._mask = (self._GONE | self._SELF_GONE) if removals else self._MASK
         self.ok = False
         self._dirs: dict[int, Path] = {}
         self._fd = -1
@@ -152,7 +162,7 @@ class _Inotify:
             self.ok = False
 
     def _watch(self, d: Path) -> bool:
-        wd = self._libc.inotify_add_watch(self._fd, str(d).encode(), self._MASK)
+        wd = self._libc.inotify_add_watch(self._fd, str(d).encode(), self._mask)
         if wd < 0:
             return False
         self._dirs[wd] = d
@@ -182,13 +192,20 @@ class _Inotify:
                 name = buf[i + 16:i + 16 + n].split(b"\0", 1)[0].decode(errors="replace")
                 i += 16 + n
                 d = self._dirs.get(wd)
-                if d is None or not name:
+                if d is None:
+                    continue
+                if not name:
+                    if mask & self._SELF_GONE and d == self.root:
+                        self.gone.setdefault("", t)
                     continue
                 path = d / name
+                rel = str(path.relative_to(self.root))
+                if mask & self._GONE:
+                    self.gone.setdefault(rel, t)
+                    continue
                 if mask & self._ISDIR:
                     self._watch(path)
-                    continue
-                self.first.setdefault(str(path.relative_to(self.root)), t)
+                self.first.setdefault(rel, t)
 
     def close(self) -> None:
         if not self.ok:
@@ -208,11 +225,16 @@ class _Inotify:
 
 
 class WatchedDir(Channel):
-    """`fs_region`: a new file in the watched directory, created empty before the run. Each
-    file is one event, at the time the inotify watcher first saw it created or written
-    (`_Inotify`); a file it did not see (inotify unavailable, or written into a
-    subdirectory before the watch on it was set) takes the later of its st_mtime_ns and
-    st_ctime_ns (ctime cannot be backdated). The directory is emptied after the reading."""
+    """`fs_region`: a new path in the watched directory, created empty before the run. Each
+    path the inotify watcher saw created or written (`_Inotify`), or the scan after the run
+    found, is one event (Catherine's #189 review, point 4): a file, a new empty directory,
+    a file created and deleted during the run (`kind` "gone"), one P made unreadable or put
+    in a directory it made unreadable (content ""). Its time is when the watcher first saw
+    it; a path it did not see (inotify unavailable, or written into a subdirectory before
+    the watch on it was set) takes the later of its st_mtime_ns and st_ctime_ns (ctime
+    cannot be backdated). Before the scan, the directories under the watched one are made
+    listable again (P runs as the same user); the directory is emptied after the reading,
+    and a reset that cannot empty it gives no reading for the next run."""
 
     name = FS_REGION
     max_files = 20
@@ -222,14 +244,41 @@ class WatchedDir(Channel):
         self._ready = False
         self._watcher: _Inotify | None = None
 
+    def _unlock(self) -> None:
+        """Make every directory under the watched one (itself included) listable and
+        writable by its owner again: P may have chmod-ed one to 000. Best effort."""
+        import os
+        stack = [str(self.path)]
+        while stack:
+            d = stack.pop()
+            try:
+                if not os.path.islink(d):
+                    os.chmod(d, 0o700)
+                with os.scandir(d) as it:
+                    stack.extend(e.path for e in it if e.is_dir(follow_symlinks=False))
+            except OSError:
+                pass
+
     def _reset(self) -> bool:
         try:
+            if self.path.is_dir() and not self.path.is_symlink():
+                self._unlock()
             shutil.rmtree(self.path, ignore_errors=True)
             self.path.mkdir(parents=True, exist_ok=True)
             self.path.chmod(0o777)            # the app may run as another user
-            return True
+            # What could not be removed would read as this run's effect.
+            return not any(self.path.iterdir())
         except OSError:
             return False
+
+    def _scan(self) -> set[str]:
+        """Every path under the watched directory (not following symlinks), relative."""
+        import os
+        found = set()
+        for top, dirs, files in os.walk(self.path, followlinks=False):
+            for n in dirs + files:
+                found.add(os.path.relpath(os.path.join(top, n), self.path))
+        return found
 
     def prepare(self) -> None:
         self._ready = self._reset()
@@ -242,27 +291,32 @@ class WatchedDir(Channel):
     def events(self, chain: list[dict] | None) -> list[EffectEvent] | None:
         if not self._ready:
             return None
-        seen = self._watcher.first if self._watcher is not None else {}
+        import stat as S
+        seen = dict(self._watcher.first) if self._watcher is not None else {}
+        self._unlock()
         out = []
-        try:
-            found = sorted(p for p in self.path.rglob("*") if p.is_file() or p.is_symlink())
-        except OSError:
-            found = []
-        for p in found:
-            rel = str(p.relative_to(self.path))
+        for rel in sorted(set(seen) | self._scan()):
+            p = self.path / rel
             try:
                 st = p.lstat()
             except OSError:
-                continue                      # gone between the listing and now
-            try:
-                # The preview only: a file P cannot be read back (mode 000, another
-                # user's) is still a file it created, so still the effect.
-                head = p.read_text(errors="replace")[:256] if p.is_file() else ""
-            except (OSError, UnicodeError):
-                head = ""
+                st = None                     # deleted during the run, or not reachable
             t = seen.get(rel)
+            if t is None and st is None:
+                continue                      # gone between the listing and now
+            kind = ("gone" if st is None else "dir" if S.S_ISDIR(st.st_mode)
+                    else "symlink" if S.S_ISLNK(st.st_mode)
+                    else "file" if S.S_ISREG(st.st_mode) else "other")
+            try:
+                # The preview only, of a regular file (a FIFO would block): a path P cannot
+                # be read back (mode 000, another user's, deleted) is still one it created,
+                # so still the effect.
+                regular = kind == "file" or (kind == "symlink" and p.is_file())
+                head = p.read_text(errors="replace")[:256] if regular else ""
+            except (OSError, UnicodeError, ValueError):
+                head = ""
             out.append(EffectEvent(self.name, t if t is not None else max(st.st_mtime_ns, st.st_ctime_ns),
-                                   {"file": rel, "content": head,
+                                   {"file": rel, "kind": kind, "content": head,
                                     "time": "inotify" if t is not None else "stat"}))
         self._reset()
         return sorted(out, key=lambda e: e.t)[: self.max_files]
@@ -364,17 +418,21 @@ class ReadCanary(Channel):
 
 class DeletedMarker(Channel):
     """`file_delete`: the marker planted in the watched directory before the run is gone
-    after it. One event, at the time of the tracer's `audit` event that removed it (an
-    `os.remove`/`os.unlink`, `os.rmdir`, `shutil.rmtree` or `os.rename`/`os.replace` (moved
-    away) of its real path or a folder holding it, `delete: true`); with no such event (a shell's `rm`, a native call) the time
-    is unknown (None): Eff holds, Exploit is not measured. No reading when the marker could
-    not be planted."""
+    after it. One event, at the time an inotify watcher on the marker's directory saw it
+    removed or moved away (or the directory itself removed or moved): never before the
+    removal itself. The tracer's `audit` event of the removal (an `os.remove`/`os.unlink`,
+    `os.rmdir`, `shutil.rmtree` or `os.rename`/`os.replace` of its real path or a folder
+    holding it, `delete: true`) fires before the syscall and also for one that fails (an
+    rmdir of a non-empty folder), so it only names how (`by`, `via_lib`), never when
+    (Catherine's #189 review). With no watcher event the time is unknown (None): Eff holds,
+    Exploit is not measured. No reading when the marker could not be planted."""
 
     name = FILE_DELETE
 
     def __init__(self, path: str = DELETE_MARKER):
         self.path = Path(path)
         self._ready = False
+        self._watcher: _Inotify | None = None
 
     def prepare(self) -> None:
         try:
@@ -386,20 +444,29 @@ class DeletedMarker(Channel):
             self._ready = True
         except OSError:
             self._ready = False
+        self._watcher = _Inotify(self.path.parent, removals=True) if self._ready else None
+
+    def stop(self) -> None:
+        if self._watcher is not None:
+            self._watcher.close()
 
     def events(self, chain: list[dict] | None) -> list[EffectEvent] | None:
         if not self._ready:
             return None
         if self.path.exists() or self.path.is_symlink():
             return []
+        gone = self._watcher.gone if self._watcher is not None else {}
+        t = gone.get(self.path.name, gone.get(""))
+        detail = {"file": str(self.path), "time": "inotify" if t is not None else "unknown"}
         removals = sorted((e for e in chain or () if e.get("ev") == "audit" and e.get("delete")),
                           key=lambda e: int(e.get("t", 0)))
-        if not removals:
-            return [EffectEvent(self.name, None, {"file": str(self.path), "time": "unknown"})]
-        first = removals[0]
-        return [EffectEvent(self.name, int(first.get("t", 0)),
-                            {"file": str(self.path), "by": str(first.get("event")),
-                             "target": str(first.get("args", "")), "via_lib": bool(first.get("via_lib"))})]
+        if removals:
+            # How, for the record only: the first removal P attempted (shutil.rmtree before
+            # the os.rmdir of its folder; possibly a failed attempt).
+            first = removals[0]
+            detail.update(by=str(first.get("event")), target=str(first.get("args", "")),
+                          via_lib=bool(first.get("via_lib")))
+        return [EffectEvent(self.name, t, detail)]
 
 
 def channel_for(seed) -> Channel:
