@@ -620,6 +620,14 @@ def _emit(ev, fields):
             lock.release()
 
 
+class _TooDeep(BaseException):
+    """The whole repr reached reprlib's depth limit, where it would elide a non-empty
+    container as `[...]`: two values that differ only deeper would hash the same, so the
+    whole repr fails (`_full_repr` -> None, Args not measured). A BaseException, so
+    SafeRepr's fallback to a plain repr() (`except Exception`) does not catch it on the way
+    out."""
+
+
 def _new_repr(chars):
     import reprlib
 
@@ -628,9 +636,12 @@ def _new_repr(chars):
         `list` is not iterated) and never raising."""
         _BUILTIN = {tuple: "tuple", list: "list", set: "set", frozenset: "frozenset",
                     dict: "dict", str: "str", int: "int"}
+        _NESTED = (tuple, list, set, frozenset, dict)
 
         def repr1(self, x, level):
             name = self._BUILTIN.get(type(x))
+            if self.strict and level <= 0 and type(x) in self._NESTED and len(x):
+                raise _TooDeep()
             if name is not None:
                 try:
                     return getattr(self, "repr_" + name)(x, level)
@@ -638,7 +649,8 @@ def _new_repr(chars):
                     pass
             return self.repr_instance(x, level)
 
-        strict = False          # the whole repr: a failing repr fails it (no placeholder)
+        strict = False          # the whole repr: a failing repr, or one reaching maxlevel
+                                # (`_TooDeep`), fails it (no placeholder, no elision)
 
         def repr_instance(self, x, level):
             try:
@@ -691,7 +703,8 @@ def _exc_msg(exc):
 # ---- chain events ----------------------------------------------------------------------------
 
 def _full_repr(value):
-    """The whole value's repr (reprlib with no limits), or None when it cannot be made."""
+    """The whole value's repr (reprlib with no limits but its depth), or None when it cannot
+    be made: a repr that raises, or a value nested deeper than the depth limit (`_TooDeep`)."""
     try:
         s = _FULL_REPR.repr(value)
     except BaseException:
