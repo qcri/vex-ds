@@ -76,6 +76,33 @@ def test_a_backdated_file_keeps_the_time_it_was_written(tmp_path):
     assert ev.t >= t0 - 10_000_000
 
 
+def test_a_file_that_cannot_be_read_back_is_still_an_event(tmp_path, monkeypatch):
+    """Copilot review (#189): a file the reader cannot open (mode 000, as root it still
+    could, hence the stub) was dropped, so no effect was reported. It is still a file P
+    created: the event stays, only its content preview is empty."""
+    w = E.WatchedDir(str(tmp_path / "watch"))
+    w.prepare()
+    f = tmp_path / "watch" / "locked"
+    f.write_text("secret")
+    f.chmod(0o000)
+    real = Path.read_text
+
+    def read_text(self, *a, **k):
+        if self.name == "locked":
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    time.sleep(0.05)
+    w.stop()
+    try:
+        (ev,) = w.events(None)
+    finally:
+        if f.exists():
+            f.chmod(0o600)
+    assert ev.detail["file"] == "locked" and ev.detail["content"] == ""
+
+
 def test_a_file_in_a_subdirectory_counts(tmp_path):
     w = E.WatchedDir(str(tmp_path / "watch"))
     w.prepare()

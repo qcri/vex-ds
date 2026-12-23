@@ -252,9 +252,14 @@ class WatchedDir(Channel):
             rel = str(p.relative_to(self.path))
             try:
                 st = p.lstat()
+            except OSError:
+                continue                      # gone between the listing and now
+            try:
+                # The preview only: a file P cannot be read back (mode 000, another
+                # user's) is still a file it created, so still the effect.
                 head = p.read_text(errors="replace")[:256] if p.is_file() else ""
             except (OSError, UnicodeError):
-                continue
+                head = ""
             t = seen.get(rel)
             out.append(EffectEvent(self.name, t if t is not None else max(st.st_mtime_ns, st.st_ctime_ns),
                                    {"file": rel, "content": head,
