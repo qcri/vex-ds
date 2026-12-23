@@ -721,7 +721,8 @@ def _new_rec(i: int, app_try: int, poc_try: int | None) -> dict:
 
 
 def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
-                  seed_dir: Path | None = None, given_app=None, poc_context=None) -> dict:
+                  seed_dir: Path | None = None, given_app=None, poc_context=None,
+                  synthesize_poc=None, precheck=None) -> dict:
     """Generate the app, then the PoC given that app, until a pair is admitted.
 
     `retry_app` bounds app generations and `retry_poc` bounds PoC generations
@@ -751,6 +752,13 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
     nothing can regenerate it. `poc_context`: what the PoC prompt is shown of the
     installed code (build/context.py): a PocContext, or a function returning one,
     called once the first candidate is staged (its sandbox is the one to read).
+
+    `synthesize_poc`: what writes a PoC instead of SYNTH's PoC call, called as
+    `synthesize_poc(seed, given=, feedback=, context=, previous_poc=)` and returning a
+    SynthResult with `poc_py` (the coding-agent baseline, build/baseline.py). `precheck`:
+    a check of each pair before V, `precheck(pair) -> str | None`; a sentence is a
+    rejection that uses up the attempt without a V run, and becomes the next attempt's
+    feedback (the baseline's post-session check). Both None for SYNTH.
     """
     attempts: list[dict] = []
     app_fb: list[str] = []
@@ -805,8 +813,12 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                     app_charged = True
                 t1 = time.monotonic()
                 try:
-                    poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None,
-                                     context=context(), previous_poc=last_poc)
+                    if synthesize_poc is not None:
+                        poc = synthesize_poc(seed, given=app, feedback=poc_fb or None,
+                                             context=context(), previous_poc=last_poc)
+                    else:
+                        poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None,
+                                         context=context(), previous_poc=last_poc)
                 except (ValueError, RuntimeError) as exc:
                     rec["poc_synth_s"] = round(time.monotonic() - t1, 3)
                     rec["error"] = f"poc: {type(exc).__name__}: {exc}"[:200]
@@ -823,6 +835,20 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                 rec["completion_tokens"] = rec["app_tokens"][1] + rec["poc_tokens"][1]
                 pair = app.with_poc(poc)
                 rec["poc_kind"] = pair.poc_kind
+                problem = precheck(pair) if precheck is not None else None
+                if problem:
+                    # Caught before V (the baseline's post-session check): the try is used
+                    # up, nothing is verified, and the next attempt is told what broke.
+                    rec["error"], rec["blame"] = f"{rejmod.CHECK_ERROR}{problem}"[:300], TARGET_POC
+                    attempts.append(rec)
+                    if seed_dir is not None:
+                        progstore.write_rejected(
+                            seed_dir, rec["attempt"], files=app.app_files,
+                            poc_py=pair.poc_py, verdict=None, error=rec["error"],
+                            cause=rejmod.BASELINE_CHECK, blamed=rejmod.blamed(rec["blame"]))
+                    poc_fb, last_poc = fb.keep(poc_fb, problem), pair.poc_py or None
+                    log.warning("  poc attempt %d.%d failed the check: %s", a, b, problem)
+                    continue
                 if not knows_benign_source(pair.poc_py):
                     # Without `--benign` the harmless run cannot measure, and an
                     # unmeasured reading abstains: the pair would be admitted

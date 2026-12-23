@@ -20,6 +20,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Build a dataset: synthesize, verify, mutate and obfuscate every seed."),
         ("synth", "vexds.build.synth_cmd:main",
          "Run one synthesis target (app or poc) for one seed."),
+        ("baseline", "vexds.build.baseline:main",
+         "Run the RQ1 coding-agent baseline (OpenCode) on seeds; V judges its PoCs unchanged."),
         ("reaggregate", "vexds.build.reaggregate:main",
          "Recompute a dataset's build metrics from its per-seed metrics.json."),
         ("score", "vexds.evaluate.score:main",
