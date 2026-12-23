@@ -291,6 +291,21 @@ def test_the_canary_records_each_request_and_follows_redirect_and_sent_bytes_are
     assert sent and sent[0]["sink"][1] == "say" and SR.witness_of("socket.send", [], "") == "network_send"
 
 
+def test_a_canary_request_the_driver_makes_itself_is_not_an_effect(tmp_path):
+    # justhtml 12-23: the driver fetched a URL from the package's output with its own urlopen.
+    drv = (
+        "import os, urllib.request, demo\n"
+        "c = os.environ['VEXDS_CANARY']\n"
+        "urllib.request.urlopen(c + '/driver/VEXMARK', timeout=5).read()\n"
+        "demo.fetch(c + '/package/VEXMARK')\n"
+    )
+    r = _trace(tmp_path, LIB_NET, "v1", driver=drv)
+    assert r.status == "ok", r.status
+    reqs = [e for e in r.events if e["event"] == "canary.request"]
+    assert [e["args"][2] for e in reqs] == ["/package/VEXMARK"]
+    assert reqs[0]["entry"][1] == "fetch"
+
+
 @pytest.mark.skipif(not _userns_ok(), reason="no unprivileged user namespaces here")
 def test_the_sandbox_loopback_answers_on_the_canary_addresses_and_nothing_else(tmp_path):
     import os

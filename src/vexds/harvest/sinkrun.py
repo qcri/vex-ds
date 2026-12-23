@@ -358,12 +358,11 @@ class _Canary(BaseHTTPRequestHandler):
                     caller = fr
                     break
         a = [self.command, _s(self.headers.get("Host", "")), _s(self.path), _s(body)]
+        # A request made while no thread is in the package came from the driver itself: it is
+        # answered (so the driver does not hang) but is not the package's effect.
         if caller:
-            ev = {"sink": list(caller[0]), "entry": list(caller[-1]), "via": "canary"}
-        else:
-            ev = {"sink": ["", "<not a Python frame of the package>", 0, ""],
-                  "entry": ["", "", 0, ""], "via": "canary"}
-        events.append({"event": "canary.request", "args": a, **ev})
+            events.append({"event": "canary.request", "args": a, "sink": list(caller[0]),
+                           "entry": list(caller[-1]), "via": "canary"})
         to = parse_qs(urlsplit(self.path).query).get("to")
         if urlsplit(self.path).path == "/redirect" and to:
             self.send_response(302)
