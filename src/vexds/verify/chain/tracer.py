@@ -1492,14 +1492,34 @@ def _start_monitoring():
 
 # ---- errors escaping P -----------------------------------------------------------------------
 
-_ERRORS_SEEN = []        # the exceptions already written (the bootstrap's and the hook's)
+#: The attribute that marks an exception already written (the bootstrap's handler and the
+#: hook can both see it). A mark on the exception, not a list of them: a list kept every
+#: exception, its traceback and frames alive for a server's lifetime (Catherine's #189
+#: review). An exception that takes no attribute is remembered among the last few only.
+_SEEN_MARK = "_vexds_chain_seen"
+_ERRORS_SEEN = []        # the last exceptions that took no mark (at most _SEEN_KEEP)
+_SEEN_KEEP = 16
+
+
+def _seen(exc):
+    """Whether `exc` was already written; marks it written."""
+    try:
+        if getattr(exc, _SEEN_MARK, False):
+            return True
+        setattr(exc, _SEEN_MARK, True)
+        return False
+    except Exception:
+        pass
+    if any(e is exc for e in _ERRORS_SEEN):
+        return True
+    _ERRORS_SEEN.append(exc)
+    del _ERRORS_SEEN[:-_SEEN_KEEP]
+    return False
 
 
 def _error(etype, exc, tb, via):
-    if exc is not None:
-        if any(e is exc for e in _ERRORS_SEEN):
-            return
-        _ERRORS_SEEN.append(exc)
+    if exc is not None and _seen(exc):
+        return
     try:
         while tb is not None and tb.tb_next is not None:
             tb = tb.tb_next

@@ -520,6 +520,30 @@ def test_record_error_from_a_handler(py, tmp_path):
     assert (err["via"], err["file"], err["line"]) == ("handler", CORE, 55)
 
 
+def test_an_error_written_once_is_not_kept_alive(monkeypatch):
+    """Catherine's #189 review: `_ERRORS_SEEN` kept every exception written, with its
+    traceback and frames, for a server's lifetime. The written mark is on the exception."""
+    import gc
+    import weakref
+    written = []
+    monkeypatch.setattr(T, "_emit", lambda ev, fields: written.append(fields))
+
+    class Boom(Exception):
+        pass
+
+    try:
+        raise Boom("x")
+    except Boom as e:
+        exc = e
+    T._error(Boom, exc, exc.__traceback__, "handler")
+    T._error(Boom, exc, exc.__traceback__, "excepthook")
+    assert len(written) == 1
+    ref = weakref.ref(exc)
+    del exc
+    gc.collect()
+    assert ref() is None
+
+
 # ---- sites -------------------------------------------------------------------------------------
 
 def _sites(r: Run) -> set[tuple[str, int]]:
