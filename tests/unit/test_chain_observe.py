@@ -247,6 +247,15 @@ def test_fixed_attack_readings():
     assert set(blind.not_measured) == {"Eff", "Exec"}
 
 
+def test_a_transitive_c_p_not_located_on_lib_at_fix_is_not_measured():
+    """Catherine's #189 review: a transitive seed's c_P (M.f) not located is "not called"
+    not measured (delivery_not_recorded), as api_c's is, never attack_not_delivered."""
+    chain = replace(CHAIN, consumer_call=("cfg_pkg.render",))
+    gone = ev(1, 110, "resolve", role="consumer_call", fn="cfg_pkg.render", found=False, reason="no def")
+    got = P.fixed_attack(rec([gone]), chain)
+    assert got.api_c_executed is None and "not located: consumer_call cfg_pkg.render" in got.not_measured["Exec"]
+
+
 def test_a_transitive_cnp_keeps_m_installed_so_an_unlocated_c_p_is_not_removed():
     """CNP uninstalls Lib only: its points count as not executed when unlocated, a
     transitive seed's M.f does not (Catherine's #189 review)."""

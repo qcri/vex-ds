@@ -89,9 +89,11 @@ def fixed_attack(xa_fix: RunRecord, chain: Chain) -> FixedAttack:
     got = read("Recv", lambda: O.recv(xa_fix))
     reached = read("Exec", lambda: S.passes(xa_fix, chain, S.API_C))
     ran = None if reached is None else reached.holds
-    if ran is False and reached.step == S.API_C and not reached.order and "not located" in reached.reason:
-        # api_c not located on Lib@fix (a fix that moved or renamed it): "not called" is not
-        # measured, so the outcome is delivery_not_recorded, never attack_not_delivered.
+    if ran is False and reached.step in (S.C_P, S.API_C) and not reached.order \
+            and "not located" in reached.reason:
+        # api_c not located on Lib@fix (a fix that moved or renamed it), or a transitive
+        # seed's c_P (M.f) not located: "not called" is not measured, so the outcome is
+        # delivery_not_recorded, never attack_not_delivered.
         missing["Exec"] = reached.reason
         ran = None
     return FixedAttack(eff=None if effects is None else bool(effects), recv=got,
