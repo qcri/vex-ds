@@ -68,7 +68,7 @@ baseline is OpenCode with DeepSeek** (may change later).
      3. run V unchanged;
      4. if rejected, `blame` and `retry_feedback` as they are in #189, then a new session with the files kept.
      Output goes to the usual store, marked `baseline-opencode`, with tokens, time and cost per session.
-   - **Stop rule (proposed by the agent, Jawed has not confirmed it):** in PoC-only, the seed stops if V blames the
+   - **Stop rule (Jawed, 2026-12-23):** in PoC-only, the seed stops if V blames the
      app or refuses the seed, since the given app cannot change.
    - **Tests:** unit tests for the prompt (no V check names), the import check, and the loop with a fake agent; one
      slow test of the container; then `make test-slow` with fresh images. At most one real-model session, on a
