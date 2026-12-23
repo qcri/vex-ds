@@ -2,8 +2,8 @@
 wiki/decisions/2026-12-21-vdyn-chain-observations.md).
 
 The tracer runs inside the program's own interpreter, so each test runs a fixture app through it
-in a subprocess, under every Python 3.8 to 3.13 that `uv python find` gives (missing ones are
-skipped), and reads `_vexds_chain.jsonl`. The fixture library `chainlib` lives in a directory
+in a subprocess, under every Python 3.8 to 3.13 found (`uv python find`, else `python3.X` on PATH,
+else the running interpreter for its own version; missing ones are skipped), and reads `_vexds_chain.jsonl`. The fixture library `chainlib` lives in a directory
 named site-packages (tests/fixtures/chain_tracer/), where the tracer looks for Lib's files.
 """
 
@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -30,30 +31,63 @@ CORE = str((SITE / "chainlib" / "core.py").resolve())
 VERSIONS = ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
 
 
-@functools.lru_cache(maxsize=None)
-def _python(version: str) -> str | None:
+def _is_version(path: str | None, version: str) -> bool:
+    if not path:
+        return False
+    try:
+        ver = subprocess.run([path, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return ver.returncode == 0 and ver.stdout.strip() == version
+
+
+def _uv_python(version: str) -> str | None:
     uv = shutil.which("uv")
     if uv is None:
         return None
     try:
         found = subprocess.run([uv, "python", "find", "--no-project", version],
                                capture_output=True, text=True, timeout=60)
-        path = found.stdout.strip()
-        if found.returncode != 0 or not path:
-            return None
-        ver = subprocess.run([path, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
-                             capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
-    return path if ver.stdout.strip() == version else None
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
+@functools.lru_cache(maxsize=None)
+def _python(version: str) -> str | None:
+    """An interpreter of `version`: uv's, else `python3.X` on PATH, else this one when it is
+    that version (Catherine's #189 review, point 9: without uv every version skipped, the
+    running one included)."""
+    current = "%d.%d" % sys.version_info[:2]
+    for path in (_uv_python(version), shutil.which(f"python{version}"),
+                 sys.executable if version == current else None):
+        if _is_version(path, version):
+            return path
+    return None
 
 
 @pytest.fixture(params=VERSIONS)
 def py(request) -> str:
     path = _python(request.param)
     if path is None:
-        pytest.skip(f"no Python {request.param} through uv")
+        pytest.skip(f"no Python {request.param} (uv, python{request.param} on PATH, or this one)")
     return path
+
+
+def test_the_running_python_is_always_one_of_the_versions(monkeypatch):
+    """Without uv and with nothing on PATH, the interpreter running the tests still runs its
+    own version's tracer tests."""
+    monkeypatch.setenv("PATH", "")
+    _python.cache_clear()
+    try:
+        current = "%d.%d" % sys.version_info[:2]
+        if current in VERSIONS:
+            assert _python(current) == sys.executable
+        other = next(v for v in VERSIONS if v != current)
+        assert _python(other) is None
+    finally:
+        _python.cache_clear()
 
 
 class Run:

@@ -28,7 +28,7 @@ from vexds.verify.chain import rows as R
 from vexds.verify.chain.record import DriverRecord, RunRecord, load_chain_events
 from vexds.verify.chain.seedchain import Chain, ChainFunction, tracer_config
 
-from test_chain_tracer import py  # noqa: F401  (the fixture: each Python 3.8 to 3.13 uv finds)
+from test_chain_tracer import py  # noqa: F401  (the fixture: each Python 3.8 to 3.13 found)
 
 ROOT = Path(__file__).resolve().parents[2]
 TRACER = ROOT / "src" / "vexds" / "verify" / "chain" / "tracer.py"
