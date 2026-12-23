@@ -3,8 +3,9 @@ outside P, and the events it left, each with the time it occurred
 (wiki/decisions/2026-12-21-vdyn-chain-observations.md, "Observations": Eff).
 
     witness       channel            event time
-    filesystem    fs_region          when an inotify watcher saw the new file in the watched
-                                     directory created or written (else its st_mtime_ns /
+    filesystem    fs_region          when an inotify watcher saw the new path (file or
+                                     directory, kept or deleted) in the watched directory
+                                     created or written (else its st_mtime_ns /
                                      st_ctime_ns, the later)
     ssrf_canary   ssrf_canary        time.time_ns() when the canary service received a request
     file_read     file_read_canary   the tracer's `audit` event of an open of the canary file
@@ -119,12 +120,14 @@ class Channel:
 
 
 class _Inotify:
-    """The time each path under a directory was first created or written, stamped by a
+    """The time each path under a directory was first created or written (a file or a
+    directory), stamped by a
     thread that blocks on Linux inotify (through libc, no package): `time.time_ns()` when
     the kernel's event arrived, so never before the write itself. File timestamps cannot
     give that order: the kernel stamps them from a clock that lags by up to one tick, and
     an extraction (tarfile) or `touch -d` backdates st_mtime. Subdirectories created during
-    the run are watched as they appear. `ok` is False when inotify is not available."""
+    the run are watched as they appear. A path stays in `first` once seen, also when it is
+    deleted or made unreadable later. `ok` is False when inotify is not available."""
 
     _MASK = 0x2 | 0x8 | 0x80 | 0x100 | 0x4     # MODIFY, CLOSE_WRITE, MOVED_TO, CREATE, ATTRIB
     _ISDIR = 0x40000000
@@ -187,7 +190,6 @@ class _Inotify:
                 path = d / name
                 if mask & self._ISDIR:
                     self._watch(path)
-                    continue
                 self.first.setdefault(str(path.relative_to(self.root)), t)
 
     def close(self) -> None:
@@ -208,11 +210,16 @@ class _Inotify:
 
 
 class WatchedDir(Channel):
-    """`fs_region`: a new file in the watched directory, created empty before the run. Each
-    file is one event, at the time the inotify watcher first saw it created or written
-    (`_Inotify`); a file it did not see (inotify unavailable, or written into a
-    subdirectory before the watch on it was set) takes the later of its st_mtime_ns and
-    st_ctime_ns (ctime cannot be backdated). The directory is emptied after the reading."""
+    """`fs_region`: a new path in the watched directory, created empty before the run. Each
+    path the inotify watcher saw created or written (`_Inotify`), or the scan after the run
+    found, is one event (Catherine's #189 review, point 4): a file, a new empty directory,
+    a file created and deleted during the run (`kind` "gone"), one P made unreadable or put
+    in a directory it made unreadable (content ""). Its time is when the watcher first saw
+    it; a path it did not see (inotify unavailable, or written into a subdirectory before
+    the watch on it was set) takes the later of its st_mtime_ns and st_ctime_ns (ctime
+    cannot be backdated). Before the scan, the directories under the watched one are made
+    listable again (P runs as the same user); the directory is emptied after the reading,
+    and a reset that cannot empty it gives no reading for the next run."""
 
     name = FS_REGION
     max_files = 20
@@ -222,14 +229,41 @@ class WatchedDir(Channel):
         self._ready = False
         self._watcher: _Inotify | None = None
 
+    def _unlock(self) -> None:
+        """Make every directory under the watched one (itself included) listable and
+        writable by its owner again: P may have chmod-ed one to 000. Best effort."""
+        import os
+        stack = [str(self.path)]
+        while stack:
+            d = stack.pop()
+            try:
+                if not os.path.islink(d):
+                    os.chmod(d, 0o700)
+                with os.scandir(d) as it:
+                    stack.extend(e.path for e in it if e.is_dir(follow_symlinks=False))
+            except OSError:
+                pass
+
     def _reset(self) -> bool:
         try:
+            if self.path.is_dir() and not self.path.is_symlink():
+                self._unlock()
             shutil.rmtree(self.path, ignore_errors=True)
             self.path.mkdir(parents=True, exist_ok=True)
             self.path.chmod(0o777)            # the app may run as another user
-            return True
+            # What could not be removed would read as this run's effect.
+            return not any(self.path.iterdir())
         except OSError:
             return False
+
+    def _scan(self) -> set[str]:
+        """Every path under the watched directory (not following symlinks), relative."""
+        import os
+        found = set()
+        for top, dirs, files in os.walk(self.path, followlinks=False):
+            for n in dirs + files:
+                found.add(os.path.relpath(os.path.join(top, n), self.path))
+        return found
 
     def prepare(self) -> None:
         self._ready = self._reset()
@@ -242,27 +276,32 @@ class WatchedDir(Channel):
     def events(self, chain: list[dict] | None) -> list[EffectEvent] | None:
         if not self._ready:
             return None
-        seen = self._watcher.first if self._watcher is not None else {}
+        import stat as S
+        seen = dict(self._watcher.first) if self._watcher is not None else {}
+        self._unlock()
         out = []
-        try:
-            found = sorted(p for p in self.path.rglob("*") if p.is_file() or p.is_symlink())
-        except OSError:
-            found = []
-        for p in found:
-            rel = str(p.relative_to(self.path))
+        for rel in sorted(set(seen) | self._scan()):
+            p = self.path / rel
             try:
                 st = p.lstat()
             except OSError:
-                continue                      # gone between the listing and now
-            try:
-                # The preview only: a file P cannot be read back (mode 000, another
-                # user's) is still a file it created, so still the effect.
-                head = p.read_text(errors="replace")[:256] if p.is_file() else ""
-            except (OSError, UnicodeError):
-                head = ""
+                st = None                     # deleted during the run, or not reachable
             t = seen.get(rel)
+            if t is None and st is None:
+                continue                      # gone between the listing and now
+            kind = ("gone" if st is None else "dir" if S.S_ISDIR(st.st_mode)
+                    else "symlink" if S.S_ISLNK(st.st_mode)
+                    else "file" if S.S_ISREG(st.st_mode) else "other")
+            try:
+                # The preview only, of a regular file (a FIFO would block): a path P cannot
+                # be read back (mode 000, another user's, deleted) is still one it created,
+                # so still the effect.
+                regular = kind == "file" or (kind == "symlink" and p.is_file())
+                head = p.read_text(errors="replace")[:256] if regular else ""
+            except (OSError, UnicodeError, ValueError):
+                head = ""
             out.append(EffectEvent(self.name, t if t is not None else max(st.st_mtime_ns, st.st_ctime_ns),
-                                   {"file": rel, "content": head,
+                                   {"file": rel, "kind": kind, "content": head,
                                     "time": "inotify" if t is not None else "stat"}))
         self._reset()
         return sorted(out, key=lambda e: e.t)[: self.max_files]
