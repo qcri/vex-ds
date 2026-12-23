@@ -1,7 +1,8 @@
 """V_stat for the library: does the release's own code connect the seed's chain?
 
-Two hops over the affected release's static call graph (`entry.build`, the same graph the
-entry-point search walks up):
+Two hops over the affected release's code, each checked by three engines: chain-check's own
+call graph (`entry.build`, the same graph the entry-point search walks up), CodeQL's resolved
+call graph and Pysa's taint analysis (`chaincheck_engines`):
 
   1. entry point -> root cause   the seed's `fq_call` reaches a `vulnerable_functions` def
   2. root cause  -> sink         a root-cause def reaches the sink: a def (the frame sink-find
@@ -14,6 +15,10 @@ search saw: whether the targets exist in the release, how much it reached, the r
 closest to the targets, the calls it could not resolve (dynamic dispatch, callbacks, C code),
 whether the cost limit cut it off, and, for hop 1, which public entries do reach the root cause.
 With no sink given, hop 2 lists the dangerous calls the root cause reaches instead.
+
+A hop is found when any engine finds it (V_stat's rule when a path is expected, #78); each
+engine's verdict is kept, with whether they agree. An engine with no verdict (tool missing,
+failed, timed out) never counts as "not found". The not-found log is the ast graph's.
 
 Static only: nothing imports or runs the library. "Not found" is not "no path" (getattr,
 plugins, callbacks); the log says where to look. It gates nothing.
@@ -28,7 +33,10 @@ import json
 import sys
 from pathlib import Path
 
+from . import chaincheck_engines as CE
 from . import entry as E
+
+ENGINES = ("ast", "codeql", "pysa")
 
 #: Calls that can do harm, by the name the library's imports resolve them to. Listed when no
 #: sink is given, so a reader sees what the root cause can reach.
@@ -105,7 +113,7 @@ def forward(g: E.Graph) -> dict[str, list[tuple[str, str]]]:
     return fwd
 
 
-def walk_down(fwd, sources: list[str], max_cost: float = E.MAX_COST):
+def walk_down(fwd, sources: list[str], max_cost: float = E.MAX_COST, cost_of=None):
     """Cheapest forward path from the sources to every def reached: id -> (cost, path, edges),
     and how many edges the cost limit stopped."""
     best: dict[str, tuple[float, list[str], list[str]]] = {}
@@ -117,7 +125,7 @@ def walk_down(fwd, sources: list[str], max_cost: float = E.MAX_COST):
             continue
         best[did] = (cost, path, edges)
         for callee, edge in fwd.get(did, ()):
-            c = cost + E.COST[edge]
+            c = cost + (cost_of(edge) if cost_of else E.COST[edge])
             if callee in best:
                 continue
             if c > max_cost:
@@ -222,9 +230,55 @@ def hop(g, fwd, sources, targets, holders: set[str] | None = None) -> dict:
             "closest": _closest(g, reached, sorted(goal)), "unresolved_calls": _unresolved(g, reached)}
 
 
+def _calls_match(c: str, names: set[str]) -> bool:
+    return any(c == n or c.endswith("." + n) for n in names)
+
+
+def codeql_hops(g: E.Graph, edges, ents, rc, sdefs, names) -> dict:
+    """Both hops over CodeQL's call graph (every resolved edge costs 1, none is a guess)."""
+    defs = {(d.path, d.qualname): did for did, d in g.defs.items()}
+    fwd, api = CE.edge_index(edges, defs)
+    holders = {d for d, calls in api.items() if names and any(_calls_match(c, names) for c in calls)}
+    out = {}
+
+    def one(sources, goal):
+        reached, _ = walk_down(fwd, sources, max_cost=float("inf"), cost_of=lambda e: 1.0)
+        hits = sorted((reached[t][0], t) for t in goal if t in reached)
+        if hits:
+            c, t = hits[0]
+            cost, path, kinds = reached[t]
+            return True, {"path": [p.split(":", 1)[1] for p in path], "edges": kinds}
+        return False, {"reached": len(reached)}
+
+    if ents and rc:
+        out["hop1"] = one(ents, set(rc))
+    if rc and (sdefs or holders):
+        out["hop2"] = one(rc, set(sdefs) | holders)
+    out["edges"] = sum(len(v) for v in fwd.values())
+    return out
+
+
+def _combine(h: dict, verdicts: dict, paths: dict) -> dict:
+    """The hop with every engine's verdict: found when any engine found it."""
+    h = dict(h)
+    ast_found, ast_weak = bool(h.get("found")), bool(h.get("weak"))
+    h["engines"] = verdicts
+    given = [v for v in verdicts.values() if v is not None]
+    h["agree"] = (len(set(given)) == 1) if len(given) > 1 else None
+    h["by"] = [e for e, v in verdicts.items() if v]
+    if h["by"] and not ast_found:
+        h["found"] = True
+        h["path"] = (paths.get("codeql") or {}).get("path") or []
+        h["edges"] = (paths.get("codeql") or {}).get("edges") or []
+    h["weak"] = ast_weak and not any(verdicts.get(e) for e in ("codeql", "pysa"))
+    for e, p in paths.items():
+        h[e] = p
+    return h
+
+
 def check(files: dict[str, str], fq_call: str | None, root_cause: list[dict[str, str]],
           sink_defs: list[tuple[str, str]] | None = None, sink_calls: list[str] | None = None,
-          entry_frame: tuple[str, str] | None = None) -> dict:
+          entry_frame: tuple[str, str] | None = None, engines: tuple[str, ...] = ("ast",)) -> dict:
     """Both hops on one release (`files`: path -> source). The sink is `sink_defs` ([(path,
     qualname)], runtime paths allowed) and/or `sink_calls` (call names); neither: hop 2 lists
     the dangerous calls the root cause reaches."""
@@ -290,10 +344,50 @@ def check(files: dict[str, str], fq_call: str | None, root_cause: list[dict[str,
                     seen.append({"call": ext, "in": did.split(":", 1)[1], "cost": reached[did][0]})
         h2 = {"found": False, "skipped": "no sink given", "dangerous_calls_reached": seen}
     out["root_cause_to_sink"] = h2
+
+    # the other engines, on the same located ids
+    if set(engines) - {"ast"} and rc:
+        inside = bool(h2.get("inside_root_cause"))
+        v1 = {"ast": h1.get("found") if not h1.get("skipped") else None}
+        v2 = {"ast": h2.get("found") if not h2.get("skipped") else None}
+        p1, p2, notes = {}, {}, {}
+        with CE.scratch() as td:
+            work = Path(td)
+            if "codeql" in engines:
+                edges, why = CE.codeql_edges(files, work)
+                notes["codeql"] = why
+                hops = codeql_hops(g, edges, ents, rc, sdefs, names) if edges is not None else {}
+                for key, v, p in (("hop1", v1, p1), ("hop2", v2, p2)):
+                    if edges is None:
+                        v["codeql"] = None
+                    elif key in hops:
+                        v["codeql"], p["codeql"] = hops[key]
+                if edges is not None:
+                    notes["codeql"] += f", {hops['edges']} resolved edges"
+            if "pysa" in engines:
+                outside = [s for s in sdefs if s not in rc]
+                pr = CE.run_pysa(files, work, ents, rc, outside if not inside else [],
+                                 sorted(names) if not inside else [])
+                notes["pysa"] = pr.detail
+                v1["pysa"] = pr.hop1 if ents else None
+                v2["pysa"] = pr.hop2
+                for key, p in (("hop1", p1), ("hop2", p2)):
+                    if key in pr.paths:
+                        p["pysa"] = {"issues": pr.paths[key]}
+        if set(ents) & set(rc):                     # the entry point is a root-cause def
+            v1 = {e: True for e in engines}
+        if inside:                                  # the sink is a root-cause def: no hop to search
+            v2 = {e: True for e in engines}
+        if not h1.get("skipped"):
+            h1 = _combine(h1, v1, p1)
+        if not h2.get("skipped"):
+            h2 = _combine(h2, v2, p2)
+        out["entry_to_root_cause"], out["root_cause_to_sink"] = h1, h2
+        out["engine_notes"] = notes
     out["verdict"] = ("chain" if h1.get("found") and h2.get("found")
                       else "entry_to_root_cause" if h1.get("found")
                       else "root_cause_to_sink" if h2.get("found") else "none")
-    out["weak"] = any(h.get("weak") for h in (h1, h2))
+    out["weak"] = any(h.get("weak") for h in (h1, h2) if h.get("found"))
     return out
 
 
@@ -307,7 +401,8 @@ def _sink_args(spec: str) -> tuple[list[tuple[str, str]], list[str]]:
     return [], [spec]
 
 
-def run_seed(seed_dir: Path, sink_from: Path | None = None, sinks: list[str] | None = None) -> dict:
+def run_seed(seed_dir: Path, sink_from: Path | None = None, sinks: list[str] | None = None,
+             engines: tuple[str, ...] = ENGINES) -> dict:
     import yaml
 
     from .vulnfuncs import release_files
@@ -338,7 +433,8 @@ def run_seed(seed_dir: Path, sink_from: Path | None = None, sinks: list[str] | N
     files = release_files(dist, ver)
     if not files:
         return row | {"verdict": "none", "error": f"no wheel source for {dist}=={ver}"}
-    return row | check(files, sink.get("fq_call"), sink.get("vulnerable_functions") or [], sdefs, scalls, frame)
+    return row | check(files, sink.get("fq_call"), sink.get("vulnerable_functions") or [], sdefs, scalls, frame,
+                       engines)
 
 
 def _line(r: dict) -> str:
@@ -346,10 +442,23 @@ def _line(r: dict) -> str:
         return f"{r['seed']}: error: {r['error']}"
     h1, h2 = r["entry_to_root_cause"], r["root_cause_to_sink"]
 
+    def by(h):
+        if "engines" not in h:
+            return ""
+        v = h["engines"]
+        return " [" + ", ".join(f"{e} {'yes' if x else 'no' if x is False else '-'}" for e, x in v.items()) + "]"
+
     def show(h):
         if h.get("found"):
-            return (f"found (cost {h['cost']:g}{', weak' if h['weak'] else ''}): " +
-                    (f"{h['path'][0]} [inside the root cause]" if h.get("inside_root_cause") else " -> ".join(h["path"])))
+            if h.get("inside_root_cause"):
+                return f"found: {h['path'][0]} [inside the root cause]"
+            if h.get("cost") is not None and h.get("engines", {}).get("ast", True):
+                head = f"found (cost {h['cost']:g}{', weak' if h['weak'] else ''})"
+            else:
+                head = "found"
+            where = " -> ".join(h.get("path") or []) or ", ".join(
+                f"{i['in']}:{i['line']}" for i in (h.get("pysa") or {}).get("issues", [])[:2])
+            return f"{head}{by(h)}: {where}"
         if h.get("skipped"):
             extra = ""
             if h.get("dangerous_calls_reached"):
@@ -357,7 +466,7 @@ def _line(r: dict) -> str:
                     sorted({c["call"] for c in h["dangerous_calls_reached"]}))
             return f"not checked ({h['skipped']}){extra}"
         near = ", ".join(c["def"] for c in h["closest"][:3]) or "none"
-        return (f"NOT found: reached {h['reached']} defs, {h['unresolved_calls']['count']} unresolved calls, "
+        return (f"NOT found{by(h)}: reached {h['reached']} defs, {h['unresolved_calls']['count']} unresolved calls, "
                 f"{h['cost_cut_edges']} edges past cost {h['max_cost']:g}; closest: {near}")
     notes = []
     if r["entry"].get("missing"):
@@ -382,13 +491,19 @@ def main(argv: list[str] | None = None) -> int:
                     help="a sink-find --out folder: the sink frame in <dir>/<seed>/found.json")
     ap.add_argument("--sink", action="append", default=[],
                     help="a sink to check too: path.py:Qual.name (a def) or a call name (pickle.load)")
+    ap.add_argument("--engines", default=",".join(ENGINES),
+                    help=f"comma list of {', '.join(ENGINES)} (default all); ast always runs, it writes the log")
     ap.add_argument("--json", action="store_true", help="print every seed's full record as JSON")
     ap.add_argument("--out", type=Path, help="write the full records (JSON list) here")
     a = ap.parse_args(argv)
+    engines = tuple(dict.fromkeys(["ast", *[e.strip() for e in a.engines.split(",") if e.strip()]]))
+    bad = [e for e in engines if e not in ENGINES]
+    if bad:
+        ap.error(f"unknown engine(s): {', '.join(bad)}")
     rows = []
     for d in a.seeds:
         try:
-            r = run_seed(d, a.sink_from, a.sink)
+            r = run_seed(d, a.sink_from, a.sink, engines)
         except Exception as e:                      # one bad seed does not stop a batch
             r = {"seed": d.name, "verdict": "none", "error": f"{type(e).__name__}: {e}"}
         rows.append(r)

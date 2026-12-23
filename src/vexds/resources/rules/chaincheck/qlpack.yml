@@ -1,0 +1,6 @@
+name: vexds/chaincheck
+version: 0.1.0
+# chain-check's CodeQL engine (harvest/chaincheck_engines.py): the release's resolved call
+# graph. Pinned against the CodeQL CLI bundle 2.25.6 (python-all 7.1.2), as resources/rules/codeql.
+dependencies:
+  codeql/python-all: "*"
