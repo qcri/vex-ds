@@ -54,10 +54,26 @@ def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
     (dict(failed=[("x_h", "notEff")]), "poc"),        # the harmless input was an exploit
     (dict(failed=[("x_h", "Ok")]), "app"),            # the app fails the harmless input
     (dict(failed=[("x_h", "notEff")], effect=True), "poc"),
-    # the chain stopped inside P: the app's; the harmless input missed the chain: the PoC's
-    (dict(failed=[("x_a", "Pass_H_c")]), "app"),
+    # the chain stopped inside a sound P with no effect: the PoC's input fell short (Jawed,
+    # 12-23); with an effect, P made it without the chain: the app's
+    (dict(failed=[("x_a", "Pass_H_c")]), "poc"),
+    (dict(failed=[("x_a", "Pass_c_P_order")]), "poc"),
+    (dict(failed=[("x_a", "Pass_H_c")], effect=True), "app"),
+    (dict(failed=[("x_a", "Pass_F_c")], effect=True), "app"),
+    # the app fails the harmless input: before any PoC fallback, not before the PoC's own faults
+    (dict(failed=[("x_a", "Pass_eps"), ("x_h", "Ok")]), "app"),
+    (dict(failed=[("x_a", "Pass_F_c"), ("x_h", "Ok")]), "app"),
+    (dict(failed=[("x_a", "Pass_recv"), ("x_h", "Ok")]), "app"),
+    (dict(failed=[("x_h", "Pass_H_c"), ("x_h", "Ok")]), "app"),
+    (dict(poc_client="violated", failed=[("x_a", "Client"), ("x_h", "Ok")]), "poc"),
+    (dict(failed=[("x_h", "Ok"), ("x_h", "notEff")]), "poc"),
+    # Client not measured with an effect: nothing shows the library made it, the PoC's
+    (dict(poc_client="unmeasured", effect=True, failed=[("x_a", "Client")]), "poc"),
+    # the harmless input missed the chain: the PoC's; P skipped c_P / api_c for it: the app's
     (dict(failed=[("x_h", "Pass_F_c")]), "poc"),
     (dict(failed=[("x_h", "Pass_H_c_order")], effect=True), "poc"),
+    (dict(failed=[("x_h", "Pass_recv")], effect=True), "poc"),
+    (dict(failed=[("x_h", "Pass_api_c")], effect=True), "app"),
 ])
 def test_blame(kwargs, expected):
     assert run.blame(_breakdown(**kwargs)) == expected

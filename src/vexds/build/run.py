@@ -294,19 +294,22 @@ def staged_poc_loop(seed, sandbox, retry_poc: int, seed_dir: Path | None = None)
 def blame(v) -> str:
     """Which target to regenerate after a rejected affected verdict: the app when V_spec or
     V_stat (when required) refused it, or when it never started; otherwise whoever
-    `rejection.BLAMED_BY_CAUSE` blames for V_dyn's deciding cause (the first of
-    `rejection.V_DYN_CHECKS` that failed, the attempt's rej_cause): the consumer -> the
-    app, the PoC -> the PoC (decision page, 12-22: a missing effect, an acting PoC or a
-    harmless input that misses the chain blame the PoC; the chain stopping inside P, or
-    an effect before the sink, the app). No deciding cause: the PoC."""
+    `rejection.blamed_by` blames for V_dyn's deciding cause (`rejection.deciding_cause`, the
+    attempt's rej_cause) and the attack run's effect: the consumer -> the app, the PoC ->
+    the PoC. The table (`rejection.BLAMED_BY_CAUSE`) holds the decisions (12-22, 12-23): a
+    missing effect, an acting PoC, the chain stopping inside a sound P with no effect, or a
+    harmless input that misses the chain blame the PoC; an effect before the sink, the
+    chain stopping inside P with an effect, or P failing the harmless input, the app. No
+    deciding cause: the PoC."""
     if not v.v_spec.ok:
         return TARGET_APP
     if v.v_stat_required and not v.v_stat.ok:
         return TARGET_APP
     if not v.v_dyn.runnable:        # the APP never started (delivery is not part of it)
         return TARGET_APP
-    cause = rejmod.first_v_dyn_cause(v.v_dyn.causes)
-    return TARGET_APP if rejmod.BLAMED_BY_CAUSE.get(cause) == rejmod.BLAMED[TARGET_APP] else TARGET_POC
+    effect = v.v_dyn.side_effect_observed
+    cause = rejmod.deciding_cause(v.v_dyn.causes, effect)
+    return TARGET_APP if rejmod.blamed_by(cause, effect) == rejmod.BLAMED[TARGET_APP] else TARGET_POC
 
 
 def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None, *,

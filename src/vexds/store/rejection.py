@@ -8,14 +8,15 @@ run`) or, for a dataset built before them, by `vexds migrate-stores`.
 
     rej_kind   synth_rejected | mut_rejected | obf_rejected | obf_refused
     rej_cause  synth: the first failed check of V (`SYNTH_CHECKS` order: v_spec, V_dyn's
-                      `<run>:<predicate>`, v_stat), or comment_strip, unverified,
+                      `<run>:<predicate>`, v_stat; `x_h:Ok` before a PoC fallback:
+                      `deciding_cause`), or comment_strip, unverified,
                       other; fixed_run in a build made before #186
                mut, obf_rejected: the failed roles, e.g. `v_dyn` or `v_stat+v_dyn`, or
                       V_dyn's refusal before any run (`chain_incomplete`, `no_row`)
                obf_refused: reversal_failed | not_runnable
     rej_blamed synth only: consumer | poc | seed (the attempt's blame), NULL when unknown;
                the comment strip blames the consumer, a pre-#186 fixed run the seed
-               (`BLAMED_BY_CAUSE`)
+               (`BLAMED_BY_CAUSE`, `blamed_by`)
     rej_reused 1 for a candidate taken from an earlier build (`vexds build --reuse-app`)
                and rejected by the current gate, else 0 (true/false in rejection.json).
                Its cause is the check that failed, as in a fresh run (Jawed, 2026-11-26).
@@ -72,21 +73,30 @@ NOT_RUNNABLE_TEXT = "not runnable"
 
 #: A SYNTH attempt's blame (build/run.py `blame`: the target to regenerate) as rej_blamed.
 BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
-#: Who a cause blames when the attempt has no blame of its own: a pre-#186 fixed run (the
-#: effect also fired on the fixed release, so the seed's CVE/version facts were wrong), the comment
-#: strip (the consumer's code does not survive it; the PoC is not stripped), and, for a
-#: --reuse-app parent recorded before its blame was kept, its failed check as `blame`
-#: decides it (`report paper`'s CAUSES table). `other` names no one.
+#: A key `<cause>+effect` of BLAMED_BY_CAUSE: who `<cause>` blames when the attack run had an
+#: effect (`blamed_by`); without such a key the effect does not change the cause's blame.
+WITH_EFFECT = "+effect"
+_CHAIN_STEPS = tuple(f"Pass_{s}{o}" for s in ("c_P", "api_c", "F_c", "H_c") for o in ("", "_order"))
+#: Who each cause blames: the one table SYNTH's `blame` (build/run.py), its retry feedback
+#: (build/feedback.py) and the reports (`report paper`'s CAUSES) read, through `blamed_by`
+#: and `deciding_cause`. Also who a cause blames when the attempt has no blame of its own: a
+#: pre-#186 fixed run (the effect also fired on the fixed release, so the seed's CVE/version
+#: facts were wrong), the comment strip (the consumer's code does not survive it; the PoC is
+#: not stripped), and a --reuse-app parent recorded before its blame was kept. `other`
+#: names no one.
 BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed",
                    # the attack: not delivered, no effect at all (Pass_eps, also when its
                    # time is not measured), or the PoC acted itself (Client): the PoC's (retry
-                   # it); c_P, api_c, F_c or a sink line not reached in order, or an effect
-                   # with no sink hit before it (Pass_eps_order: P made it without Lib's
-                   # sink): the consumer's (regenerate the app)
+                   # it). An effect with no sink hit before it (Pass_eps_order: P made it
+                   # without Lib's sink): the consumer's (regenerate the app)
                    "x_a:Pass_recv": "poc", "x_a:Client": "poc", "x_a:Pass_eps": "poc",
                    "x_a:Pass_eps_order": "consumer",
-                   **{f"x_a:Pass_{s}{o}": "consumer" for s in ("c_P", "api_c", "F_c", "H_c")
-                      for o in ("", "_order")},
+                   # the chain stopped inside P (c_P, api_c, F_c or a sink line not reached in
+                   # order) with no effect, while V_spec and V_stat find the app sound: the
+                   # PoC's input did not go far enough (Jawed, 2026-12-23; 3eda3dbc's blame).
+                   # With an effect, P made it without the chain: the consumer's
+                   **{f"x_a:{s}": "poc" for s in _CHAIN_STEPS},
+                   **{f"x_a:{s}{WITH_EFFECT}": "consumer" for s in _CHAIN_STEPS},
                    # the harmless input: not delivered, an exploit, or (Jawed, 12-22: it must
                    # reach the sink like the attack, Pass(H_c)) the root cause or the sink not
                    # reached in order: the PoC's harmless input; P not Ok on it, or c_P / api_c
@@ -96,6 +106,38 @@ BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed
                    **{f"x_h:Pass_{s}{o}": "poc" for s in ("F_c", "H_c") for o in ("", "_order")},
                    "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
                    COMMENT_STRIP: "consumer"}
+#: P not Ok on the harmless input. It decides before a cause that only says the PoC's input
+#: fell short (Jawed, 2026-12-23: checked before any PoC fallback, as 3eda3dbc's blame did),
+#: not before the PoC's own faults: it acted itself, or its harmless input made the effect.
+HARMLESS_NOT_OK = "x_h:Ok"
+_BEFORE_NOT_OK = ("x_a:Client", "x_h:notEff")
+
+
+def blamed_by(cause: str | None, effect: bool = False) -> str | None:
+    """Who `cause` blames (rej_blamed), `effect`: the attack run had an effect. The table's
+    `<cause>+effect` entry when there is one and an effect, else `<cause>`'s; None for no
+    cause or one the table does not name."""
+    if cause is None:
+        return None
+    if effect and f"{cause}{WITH_EFFECT}" in BLAMED_BY_CAUSE:
+        return BLAMED_BY_CAUSE[f"{cause}{WITH_EFFECT}"]
+    return BLAMED_BY_CAUSE.get(cause)
+
+
+def deciding_cause(causes, effect: bool = False) -> str | None:
+    """V_dyn's deciding cause among the failed `causes`, the attempt's rej_cause: the first of
+    `V_DYN_CHECKS`, except when P was not Ok on the harmless input (`HARMLESS_NOT_OK`) and
+    the first cause blames the PoC (or is that one): then the PoC's own fault decides when
+    there is one (`_BEFORE_NOT_OK`: it acted itself, its harmless input made the effect),
+    else `HARMLESS_NOT_OK`; 3eda3dbc's blame order. `effect`: the attack run had one. None
+    when no cause failed."""
+    causes = list(causes)
+    first = first_v_dyn_cause(causes)
+    if HARMLESS_NOT_OK in causes and (first == HARMLESS_NOT_OK
+                                      or blamed_by(first, effect) == BLAMED["poc"]):
+        return first_v_dyn_cause(c for c in causes if c in _BEFORE_NOT_OK) or HARMLESS_NOT_OK
+    return first
+
 
 FILE = "rejection.json"
 
@@ -127,18 +169,26 @@ def is_infra_error(stored: dict) -> bool:
 
 def synth_cause(verdict: dict | None, error: str | None = None) -> str:
     """The cause of a rejected SYNTH attempt from its stored verdict (`db.verdict_summary`):
-    the first check of `SYNTH_CHECKS` that failed; `unverified` with no verdict. A verdict
+    the first check of `SYNTH_CHECKS` that failed (V_dyn's: `deciding_cause`); `unverified`
+    with no verdict. A verdict
     stored before V_dyn's chain trace (probe readings) is not read: `dyn.OldVerdict`."""
     if verdict is None:
         return UNVERIFIED if is_unverified(error) else OTHER
     if verdict.get("v_spec_ok") is False and not _v_dyn(verdict).get("refused"):
         return "v_spec"
-    cause = first_v_dyn_cause(_v_dyn(verdict).get("causes") or ())
+    v_dyn = _v_dyn(verdict)
+    cause = deciding_cause(v_dyn.get("causes") or (), attack_effect(v_dyn.get("runs")))
     if cause is not None:
         return cause
     if verdict.get("v_stat_ok") is False and verdict.get("v_dyn_ok"):
         return "v_stat"
     return OTHER
+
+
+def attack_effect(runs) -> bool:
+    """Eff on the attack run of V_dyn's stored `runs` (`VDynResult.side_effect_observed`)."""
+    attack = next((r for r in runs or () if r.get("run") == "x_a"), None) or {}
+    return bool(attack.get("eff"))
 
 
 def first_v_dyn_cause(causes) -> str | None:

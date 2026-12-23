@@ -33,6 +33,8 @@ FLOW_NOT_SEEN = ("A reader of the app's source could not follow the attacker-con
                  "input into `{fq_call}`. Pass it there plainly, without indirection.")
 APP_DID_NOT_RUN = "The app did not start, or it stopped before it could handle a request."
 APP_FAILED_HARMLESS = "The app failed on an ordinary, harmless input of the expected shape."
+APP_SKIPPED_CALL_HARMLESS = ("The app did not call `{fq_call}` on the harmless input. It must pass "
+                             "every input of the expected shape to `{fq_call}`, a harmless one too.")
 EFFECT_NOT_FROM_LIBRARY = ("The effect appeared, but `{fq_call}` did not cause it. The app "
                            "must hand the input to `{fq_call}` and let it do the dangerous part.")
 LIBRARY_PART_NOT_REACHED = ("The app called `{fq_call}`, but the input never reached the part of the "
@@ -75,6 +77,17 @@ POC_BENIGN_OFF_PATH = ("With `--benign` your script's input did not go through t
                        "the attack. The harmless input must take the same path into `{fq_call}`, "
                        "only without the exploit.")
 EFFECT_DID_NOT_APPEAR = "The effect did not appear."
+#: The attack reached the app but stopped short inside it, with no effect, while the app is
+#: sound (it calls `{fq_call}`, and its source shows the input going there): one sentence
+#: per step the input failed to reach (Jawed, 2026-12-23).
+POC_CALL_NOT_REACHED = ("Your script's input reached the app, but the app never passed it to "
+                        "`{fq_call}`. Send it the way the app hands its input to `{fq_call}`.")
+POC_ROOT_CAUSE_NOT_REACHED = ("Your script's input reached `{fq_call}`, but the library's "
+                              "vulnerable code never ran on it. Shape the input so that "
+                              "`{fq_call}` takes the vulnerable path the advisory describes.")
+POC_SINK_NOT_REACHED = ("Your script's input reached the library's vulnerable code, but the "
+                        "dangerous operation never ran. Shape the input so that it goes all "
+                        "the way to it, as the advisory describes.")
 POC_NO_BENIGN = ("Your script does not handle `--benign`. With `--benign`, it must send a "
                  "harmless input of the same shape instead of the exploit.")
 
@@ -118,8 +131,12 @@ def poc_acted_itself(v_dyn) -> bool:
     that run says the payload never worked in P, not that the script cheated, so it is
     judged like any run without the effect (featurebyte, #150). With an effect, native
     code in the script could have written it without an audit event (decision
-    2026-11-05-poc-native-lib), so it stays the script's."""
+    2026-11-05-poc-native-lib), so it stays the script's. So does an effect when Client
+    could not be measured (the script left no record of its actions): nothing shows the
+    app's library made it."""
     attack = v_dyn.run(record.RUN_ATTACK) or {}
+    if attack.get("client") is None:
+        return bool(attack.get("eff")) and f"{record.RUN_ATTACK}:{rows.CLIENT}" in v_dyn.causes
     if attack.get("client") is not False:
         return False
     acted = any("event" in a for a in attack.get("poc_actions") or ())
@@ -129,12 +146,12 @@ def poc_acted_itself(v_dyn) -> bool:
 def retry_feedback(v, target: str, seed) -> str:
     """One paragraph for the next attempt at `target` (`blame(v)`), from a rejected
     verdict. Mirrors `blame`: V_spec, V_stat and an app that never started first, then
-    V_dyn's deciding cause (`rejection.first_v_dyn_cause`), so the sentence names the
+    V_dyn's deciding cause (`rejection.deciding_cause`), so the sentence names the
     failure that put the blame there."""
-    from vexds.store.rejection import first_v_dyn_cause
+    from vexds.store.rejection import deciding_cause
     fq_call = seed.cve.location.fq_call
     out = dict(getattr(v.v_dyn, "app_output", None) or {})
-    cause = first_v_dyn_cause(v.v_dyn.causes) or ""
+    cause = deciding_cause(v.v_dyn.causes, v.v_dyn.side_effect_observed) or ""
     run, _, name = cause.partition(":")
     step = name[len(rows.PASS) + 1:].removesuffix(f"_{steps.ORDER}") if name.startswith(rows.PASS + "_") else ""
     if target == TARGET_APP:
@@ -147,7 +164,8 @@ def retry_feedback(v, target: str, seed) -> str:
         if name == rows.OK:
             return _join(APP_FAILED_HARMLESS, _reported(out, "benign_stderr", "benign_answer"))
         if step in (steps.C_P, steps.API_C):
-            return SINK_NOT_CALLED.format(fq_call=fq_call)
+            return (APP_SKIPPED_CALL_HARMLESS if run == record.RUN_HARMLESS
+                    else SINK_NOT_CALLED).format(fq_call=fq_call)
         if step in (steps.F_C, steps.H_C):
             return LIBRARY_PART_NOT_REACHED.format(fq_call=fq_call)
         if v.v_dyn.side_effect_observed:
@@ -162,6 +180,10 @@ def retry_feedback(v, target: str, seed) -> str:
         return POC_NOT_DELIVERED if run == record.RUN_ATTACK else POC_BENIGN_NOT_DELIVERED
     if run == record.RUN_HARMLESS and step:
         return POC_BENIGN_OFF_PATH.format(fq_call=fq_call)
+    short = {steps.C_P: POC_CALL_NOT_REACHED, steps.API_C: POC_CALL_NOT_REACHED,
+             steps.F_C: POC_ROOT_CAUSE_NOT_REACHED, steps.H_C: POC_SINK_NOT_REACHED}.get(step)
+    if run == record.RUN_ATTACK and short is not None:
+        return _join(short.format(fq_call=fq_call), _reported(out, "stderr", "answer"))
     return _join(EFFECT_DID_NOT_APPEAR, _reported(out, "stderr", "answer"))
 
 

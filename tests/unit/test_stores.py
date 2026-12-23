@@ -110,8 +110,12 @@ def _summary(*, spec=True, stat=True, dyn=False, causes=(), refused=None):
     (_summary(spec=False, stat=False), None, "v_spec"),
     (_summary(causes=["x_a:Pass_eps"]), None, "x_a:Pass_eps"),
     # the first in the row's order, x_a before x_h
-    (_summary(causes=["x_h:Ok", "x_a:Pass_F_c"]), None, "x_a:Pass_F_c"),
-    (_summary(causes=["x_h:notEff", "x_h:Ok"]), None, "x_h:Ok"),
+    (_summary(causes=["x_h:notEff", "x_a:Pass_F_c"]), None, "x_a:Pass_F_c"),
+    # ...but P failing the harmless input decides before a PoC fallback (Jawed, 12-23)
+    (_summary(causes=["x_h:Ok", "x_a:Pass_F_c"]), None, "x_h:Ok"),
+    (_summary(causes=["x_h:Ok", "x_a:Client"]), None, "x_a:Client"),
+    # ...not before the PoC's own fault: its harmless input made the effect
+    (_summary(causes=["x_h:notEff", "x_h:Ok"]), None, "x_h:notEff"),
     # refused before any run: V_spec did not run either, the refusal is the cause
     (_summary(spec=False, stat=False, causes=["chain_incomplete"], refused="chain_incomplete"), None,
      "chain_incomplete"),
@@ -155,7 +159,9 @@ def test_the_synth_checks_are_the_affected_row_of_table_2():
     ([("x_a", "Pass_eps_order"), ("x_a", "Client")],     # the PoC acted: named first
      {"eff": ["fs_region"], "client": False, "poc_actions": [{"event": "open", "target": "/w/x"}]}),
     ([("x_a", "Pass_eps_order")], {"eff": ["fs_region"]}),   # P made it itself
-    # the chain stopped inside P, with an effect: the consumer's
+    # the chain stopped inside P, with an effect: the consumer's; with none: the PoC's
+    ([("x_a", "Pass_F_c")], {}),
+    ([("x_a", "Pass_H_c_order")], {}),
     ([("x_a", "Pass_c_P")], {"eff": ["fs_region"]}),
     ([("x_a", "Pass_api_c_order")], {"eff": ["fs_region"]}),
     ([("x_a", "Pass_F_c")], {"eff": ["fs_region"]}),
@@ -169,14 +175,18 @@ def test_the_blame_of_a_cause_is_synths(failed, x_a):
     from types import SimpleNamespace as NS
     v = NS(v_spec=NS(ok=True), v_stat=NS(ok=True), v_stat_required=True,
            v_dyn=fake_v_dyn(ok=False, failed=failed, x_a=run_obs("x_a", **x_a)))
-    cause = rejection.synth_cause(_summary(causes=v.v_dyn.causes))
+    summary = _summary(causes=v.v_dyn.causes)
+    summary["evidence"]["v_dyn"]["runs"] = v.v_dyn.runs
+    cause = rejection.synth_cause(summary)
     assert cause == min(v.v_dyn.causes, key=rejection.V_DYN_CHECKS.index)
-    assert rejection.BLAMED_BY_CAUSE[cause] == rejection.blamed(run.blame(v))
+    effect = bool(x_a.get("eff"))
+    assert rejection.blamed_by(cause, effect) == rejection.blamed(run.blame(v))
 
 
 def test_blame_follows_blamed_by_cause_for_every_cause_of_the_affected_row():
     """RQ1 rerun 12-22: blame() said the app for x_h:Pass_F_c, BLAMED_BY_CAUSE the PoC.
-    blame() reads BLAMED_BY_CAUSE, so every cause of the affected row agrees, effect or not."""
+    blame() reads BLAMED_BY_CAUSE (`blamed_by`: an effect picks a cause's `+effect` entry),
+    so every cause of the affected row agrees, effect or not."""
     from types import SimpleNamespace as NS
     from vexds.verify.chain import rows
     for run_name, causes in rows.affected_causes().items():
@@ -184,7 +194,7 @@ def test_blame_follows_blamed_by_cause_for_every_cause_of_the_affected_row():
             for eff in ([], ["fs_region"]):
                 v = NS(v_spec=NS(ok=True), v_stat=NS(ok=True), v_stat_required=True,
                        v_dyn=fake_v_dyn(ok=False, failed=[(run_name, c)], x_a=run_obs("x_a", eff=eff)))
-                assert rejection.BLAMED_BY_CAUSE[f"{run_name}:{c}"] == rejection.blamed(run.blame(v)), \
+                assert rejection.blamed_by(f"{run_name}:{c}", bool(eff)) == rejection.blamed(run.blame(v)), \
                     (run_name, c, eff)
 
 

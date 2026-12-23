@@ -3,7 +3,7 @@ title: V_dyn reads the paper's observations from one chain trace
 type: decision
 status: stable
 sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/resources/probes.yaml, ../../src/vexds/verify/audit.py, 2026-12-17-fixed-run-audit.md, ../suggestions/vdyn-attribution-f4-f5.md]
-updated: 2026-12-21
+updated: 2026-12-23
 updated_by: claude (vex-ds-v4-hs)
 ---
 
@@ -38,6 +38,7 @@ on branch `vex-ds-v4-hs/vdyn-chain`, stacked on PR #188 (issue #186). Replaces t
 | 12-22 | **The consumer call c_P**: the call P itself makes, which the mutations change: api_c for a direct seed, the `reach_via` wrapper M.f for a transitive one (Table 2's V_spec column already says "a call of api_c or of M.f"). The chain is c_P → api_c → root cause → sink → effect (c_P = api_c when direct). Args(P,x) and VCCA's constant are read at c_P; "api_c ∈ / ∉ Exec" stay on api_c. |
 | 12-22 | **D6/P8 come back in the tracer**: at c_P only, an argument that is an existing file path (D6: ply, monai, snorkel) or a loopback URL (P8: SSRF seeds) has its bytes recorded (capped, hashed) in a side file; the VCCA mutator ships them and points the constant at the shipped copy. Mutation input only; admission does not read it. |
 | 12-22 | **A failed Exploit names its reason**: `x_a:Exploit_no_effect` and `x_a:Exploit_poc_acted` blame the PoC; `x_a:Exploit_no_sink_before_effect` blames the app (the program made the effect without Lib's sink); a not-measured Exploit keeps `x_a:Exploit`. |
+| 12-23 | **Blame of the chain stopping inside P** (corrects 456aeb5a): the attack stops at c_P, api_c, F_c or H_c (or out of order) with **no effect** while V_spec and V_stat find P sound → the **PoC** (its input fell short; the feedback names the step it missed). With an effect → the app (unchanged). `x_h:Ok` → the app, decided before any PoC fallback (not before the PoC acting itself or a harmless input with the effect). `x_h:Pass_c_P`/`Pass_api_c` → the app; the harmless input not delivered or missing F_c/H_c → the PoC. Client not measured with an effect → the PoC. One table, `store/rejection.py` `BLAMED_BY_CAUSE` (`<cause>+effect` keys), read by blame(), the feedback and the reports. |
 | 12-21 | The audit's attack on Lib@vuln (the reference run) decides Exploit, so the reference checks the chain too. |
 
 ## The chain of a seed
@@ -137,7 +138,8 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
 - a missing effect blames the PoC;
 - an effect before the sink blames the app;
 - `Client` blames the PoC;
-- a harmless input that misses the chain blames the PoC.
+- a harmless input that misses the chain blames the PoC;
+- (12-23) the attack's chain stopping inside a sound P with no effect blames the PoC, with an effect the app.
 
 The 12-21 form, kept for the record:
 

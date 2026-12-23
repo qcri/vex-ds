@@ -84,20 +84,22 @@ MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": 
 # this order (rejection.SYNTH_CHECKS): V_spec, V_dyn's refusal or the affected row of Table
 # 2 (`<run>:<predicate>`, Pass named by the step that failed: `rows.affected_causes`;
 # wiki/decisions/2026-12-21-vdyn-chain-observations.md, 12-22), V_stat, then the checks
-# outside V. (cause, blamed on, text for the table)
+# outside V. (cause, blamed on, text for the table). Blamed on is `rejection.BLAMED_BY_CAUSE`;
+# where the attack's chain stops inside the consumer it is the PoC's with no effect, the
+# consumer's with one (`rejection.blamed_by`; the caption says so).
 CAUSES = [
     ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
     (rej.CHAIN_INCOMPLETE, "seed", "the seed's chain cannot be checked"),
     ("x_a:Pass_recv", "PoC", "the attack does not reach the consumer"),
     ("x_a:Client", "PoC", "the PoC acts itself instead of only delivering the attack"),
-    ("x_a:Pass_c_P", "consumer", r"the attack does not reach the consumer's call $c_P$"),
-    ("x_a:Pass_c_P_order", "consumer", r"$c_P$ runs, but not after the attack arrives"),
-    ("x_a:Pass_api_c", "consumer", r"the attack does not call $api_c$"),
-    ("x_a:Pass_api_c_order", "consumer", r"$api_c$ runs, but not after the attack arrives (and $c_P$)"),
-    ("x_a:Pass_F_c", "consumer", r"the root cause $F_c$ does not run"),
-    ("x_a:Pass_F_c_order", "consumer", r"the root cause $F_c$ runs, but not after $api_c$"),
-    ("x_a:Pass_H_c", "consumer", r"no sink line of $H_c$ runs"),
-    ("x_a:Pass_H_c_order", "consumer", r"a sink line runs, but not after the root cause $F_c$"),
+    ("x_a:Pass_c_P", "PoC", r"the attack does not reach the consumer's call $c_P$"),
+    ("x_a:Pass_c_P_order", "PoC", r"$c_P$ runs, but not after the attack arrives"),
+    ("x_a:Pass_api_c", "PoC", r"the attack does not call $api_c$"),
+    ("x_a:Pass_api_c_order", "PoC", r"$api_c$ runs, but not after the attack arrives (and $c_P$)"),
+    ("x_a:Pass_F_c", "PoC", r"the root cause $F_c$ does not run"),
+    ("x_a:Pass_F_c_order", "PoC", r"the root cause $F_c$ runs, but not after $api_c$"),
+    ("x_a:Pass_H_c", "PoC", r"no sink line of $H_c$ runs"),
+    ("x_a:Pass_H_c_order", "PoC", r"a sink line runs, but not after the root cause $F_c$"),
     ("x_a:Pass_eps", "PoC", "the attack causes no effect"),
     ("x_a:Pass_eps_order", "consumer", "the effect comes without the sink running before it"),
     ("x_h:Pass_recv", "PoC", "the harmless input does not reach the consumer"),
@@ -758,7 +760,8 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
          r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{4pt}",
          r"  \caption{Why \textsc{synth} attempts were rejected: the first deciding check that failed, per "
          r"attempt (one consumer and one PoC). The checks are taken in the order listed. On a real-world consumer "
-         r"$V_{\text{stat}}$ is advisory and never rejects." + _synth_caption(rows, "The attempts") + "}",
+         r"$V_{\text{stat}}$ is advisory and never rejects. An attack that stops inside the consumer "
+         r"blames the PoC when no effect appeared, the consumer when one did." + _synth_caption(rows, "The attempts") + "}",
          r"  \label{tab:synth-failures}",
          r"  \begin{tabular}{@{}l l " + "r" * (len(kinds) + 1) + "@{}}", r"    \toprule",
          "    " + " & ".join([r"\textbf{Cause}", r"\textbf{Blamed on}", *(title[k] for k in kinds), "Total"]) +

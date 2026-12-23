@@ -1002,3 +1002,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-22] code | Blocked_t over the mutant's chain | claude (vex-ds-v4-hs)
 - Blocked_t = Halt(site_t) ∧ Err ⊆ Sites_t along σ_t (cut(t): c_P for CNP/VCNIEP, F_c for VCNP), a start-up site no longer counts; the feature-off rows and Exploit follow the decision page's 12-22 table; causes Blocked_site, Blocked_halt_<step>, Blocked_err, noSite_*; handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-23] code | blame of the chain stopping inside P | claude (vex-ds-v4-hs)
+- x_a:Pass_c_P .. Pass_H_c(_order) with no effect blame the PoC again (Jawed, 12-23; 456aeb5a had sent them to the app), with an effect the app; x_h:Ok decides before a PoC fallback; one table `rejection.BLAMED_BY_CAUSE` with `<cause>+effect` keys, read through `blamed_by` / `deciding_cause` by blame(), retry_feedback() and synth_cause (decisions/2026-12-21-vdyn-chain-observations, 12-23 row).
