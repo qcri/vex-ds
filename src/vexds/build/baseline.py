@@ -14,8 +14,8 @@ One seed copy, up to K tries (K = 3 PoC-only), each try one OpenCode session:
      bash, read, edit, write, glob, grep, webfetch, task, todowrite; `skill` and `question`
      off; no permission prompts. 30 minutes, and a token cap when one is given;
   2. the post-session check (`check_session`, `pin_problem`): the given app is unchanged,
-     poc.py exists, every import of poc.py is the standard library or a module of the lock,
-     and the pinned library is the pinned version, imported from its install. A failed check
+     poc.py exists and is not a script already judged, every import of poc.py is the
+     standard library or a module of the lock, and the pinned library is the pinned version, imported from its install. A failed check
      uses up the try without going to V, and the next session is told what broke the rule;
   3. V, unchanged (`verify` on the stored app with the agent's poc.py);
   4. on a rejection, `blame` and `retry_feedback` as SYNTH gets them (build/feedback.py, the
@@ -26,9 +26,19 @@ the seed stops when V refuses it (`TARGET_SEED`) or blames the app, which a PoC-
 cannot change (Jawed, 2026-12-23). The agent is never shown V's checks or verdict, SYNTH's
 programs, the stored poc.py, or a fix commit; the web is open, so it may find those itself.
 
-Output goes to the usual store layout, marked `baseline-opencode`: an admitted pair under
-`D/baseline-opencode/`, each rejected try under `D_rej/synth.attempt-<n>/`, and
-`metrics.json` with tokens, time and cost per session, plus `sessions.json`.
+Direct and transitive seeds both run. A transitive seed's closure (app, packaged wrapper M,
+lock) is staged from the stored build as `--reuse-app` stages it; the agent sees M's source
+beside the app, as SYNTH's PoC prompt shows it.
+
+Output is what `vexds build` writes for a parent, so `vexds report` reads it unchanged: an
+admitted pair under `D/synth/` with its sample.json (V's verdict in it), each rejected try
+under `D_rej/synth.attempt-<n>/`, the dataset's vexds.db and rq1_metrics.json. The generator
+is `baseline-opencode` in metrics.json and in the sample's PoC provenance. metrics.json also
+has tokens, time and cost per session (sessions.json holds the same records).
+
+A session the model service failed (the proxy is down, an API error ended it, or the model
+never answered) is not the agent's failure: the seed stops as `error`, with error.json and no
+metrics.json, which the reports count as a crashed build. Rerun it into a fresh --out.
 
 Model access: the QCRI LiteLLM proxy (OpenAI-compatible, plain HTTP over the VPN), from
 VEXDS_BASELINE_BASE_URL, VEXDS_BASELINE_API_KEY and VEXDS_BASELINE_MODEL (the key file the
@@ -49,6 +59,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -221,19 +232,33 @@ def stdlib_modules() -> frozenset[str]:
     return frozenset(sys.stdlib_module_names) | {"__future__"}
 
 
+def _names_an_importer(func: ast.expr, importers: set[str]) -> bool:
+    if isinstance(func, ast.Name):
+        return func.id in importers
+    return isinstance(func, ast.Attribute) and func.attr in ("import_module", "__import__")
+
+
 def imported_modules(code: str) -> list[tuple[str, int]]:
-    """Top-level names a script imports (absolute imports), with their line."""
+    """Top-level names a script imports, with their line: import statements, and
+    `importlib.import_module` / `__import__` of a literal name. A computed name cannot be
+    read here; V's image does not have the package, so the script fails there."""
     tree = ast.parse(code)
     out = []
+    # The names import_module goes by here: `from importlib import import_module as im`.
+    importers = {"__import__"} | {a.asname or a.name for n in ast.walk(tree)
+                                  if isinstance(n, ast.ImportFrom) and n.module == "importlib"
+                                  for a in n.names if a.name in ("import_module", "__import__")}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             out += [(a.name.split(".")[0], node.lineno) for a in node.names]
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             out.append((node.module.split(".")[0], node.lineno))
-        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-              and node.func.id == "__import__" and node.args and isinstance(node.args[0], ast.Constant)
-              and isinstance(node.args[0].value, str)):
-            out.append((node.args[0].value.split(".")[0], node.lineno))
+        elif isinstance(node, ast.Call) and _names_an_importer(node.func, importers):
+            arg = node.args[0] if node.args else next(
+                (k.value for k in node.keywords if k.arg == "name"), None)
+            if (isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                    and not arg.value.startswith(".")):
+                out.append((arg.value.split(".")[0], node.lineno))
     return out
 
 
@@ -265,18 +290,6 @@ def check_session(work: Path, given: dict[str, str], allowed: frozenset[str]) ->
     return None
 
 
-_LOCK_MODULES = r"""
-import json, sys
-from importlib import metadata
-names = {n.lower().replace("_", "-") for n in json.loads(sys.argv[1])}
-mods = set()
-for mod, dists in metadata.packages_distributions().items():
-    if any(d.lower().replace("_", "-") in names for d in dists):
-        mods.add(mod)
-print(json.dumps(sorted(mods)))
-"""
-
-
 def lock_names(lock_text: str) -> list[str]:
     out = []
     for line in lock_text.splitlines():
@@ -289,15 +302,13 @@ def lock_names(lock_text: str) -> list[str]:
     return out
 
 
-def lock_modules(image: str, names: list[str], timeout_s: int = 300) -> frozenset[str]:
-    """The importable top-level modules of the lock's distributions, read in V's per-CVE
-    image, where the lock is installed (`yaml` for PyYAML)."""
-    r = subprocess.run(["docker", "run", "--rm", "--network=none", "--entrypoint", "python", image,
-                        "-c", _LOCK_MODULES, json.dumps(names)],
-                       capture_output=True, text=True, timeout=timeout_s)
-    if r.returncode != 0:
-        raise RuntimeError(f"reading the lock's modules in {image} failed: {r.stderr[-300:]}")
-    return frozenset(json.loads(r.stdout.strip().splitlines()[-1]))
+def lock_modules(image: str, names: list[str]) -> frozenset[str]:
+    """The importable top-level modules of the lock's distributions, read in V's image for
+    the seed, where the lock is installed (`yaml` for PyYAML)."""
+    from vexds.build.manifests import canon, installed
+    wanted = {canon(n) for n in names}
+    _, top, _ = installed(image)
+    return frozenset(mod for mod, dists in top.items() if any(canon(d) in wanted for d in dists))
 
 
 # ------------------------------------------------------------------ the container
@@ -470,6 +481,46 @@ def pin_problem(rec: dict | None, pin: Pin) -> str | None:
     return None
 
 
+class SessionError(Exception):
+    """The model service failed a session, not the agent. Neither ValueError nor
+    RuntimeError, which `two_call_loop` takes for a used-up try: it ends the seed."""
+
+
+def session_problem(log_path: Path) -> str | None:
+    """What a session's event log (`opencode run --format json`) says went wrong with the
+    model service: it ended on an error event, or the model never answered. None if neither."""
+    kinds, last = set(), {}
+    try:
+        lines = log_path.read_text().splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(ev, dict) and ev.get("type"):
+            kinds.add(ev["type"])
+            last = ev
+    if last.get("type") == "error":
+        return "the session ended on an error: " + json.dumps(last.get("error"))[:200]
+    if not kinds & {"text", "tool_use", "step_finish", "reasoning"}:
+        return "the model never answered"
+    return None
+
+
+def proxy_problem(timeout_s: int = 20) -> str | None:
+    """None when the model service answers `/models`, else what failed (never the key)."""
+    import urllib.request
+    req = urllib.request.Request(os.environ.get(ENV_BASE_URL, "").rstrip("/") + "/models",
+                                 headers={"Authorization": "Bearer " + os.environ.get(ENV_API_KEY, "")})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s):
+            return None
+    except (OSError, ValueError) as e:
+        return f"the model service does not answer: {type(e).__name__}: {e}"[:200]
+
+
 class OpenCodeRunner:
     """Runs sessions for one seed copy in the baseline image. /work and HOME are host folders
     kept for the whole seed copy, so the agent's files stay between tries and each session's
@@ -479,7 +530,8 @@ class OpenCodeRunner:
     def __init__(self, image: str, work: Path, home: Path, *, model: str,
                  timeout_s: int = SESSION_TIMEOUT_S, token_cap: int | None = None,
                  log_dir: Path | None = None, pin: Pin | None = None):
-        self.image, self.work, self.home, self.model = image, work, home, model
+        # Absolute: Docker reads a relative `-v` source as a volume name.
+        self.image, self.work, self.home, self.model = image, work.resolve(), home.resolve(), model
         self.timeout_s, self.token_cap, self.log_dir, self.pin = timeout_s, token_cap, log_dir, pin
         self.name_prefix = f"vexds-baseline-{os.getpid()}-{int(time.time())}"
 
@@ -501,6 +553,12 @@ class OpenCodeRunner:
                   f'{self.pin.dist} {self.pin.module.split(".")[0]} {out}; exit $rc')
         return [*head, "-e", "VEXDS_PIN_PROBE=" + _PIN_PROBE, "--entrypoint", "sh", self.image,
                 "-c", script, "sh", *cmd]
+
+    def service_problem(self) -> str | None:
+        return proxy_problem()
+
+    def log_problem(self, try_no: int) -> str | None:
+        return session_problem((self.log_dir or self.home) / f"session-{try_no}.jsonl")
 
     def pin_record(self, try_no: int) -> dict | None:
         f = self.home / "share" / PIN_FILE.format(try_no=try_no)
@@ -597,6 +655,7 @@ class BaselineAgent:
         self.runner, self.seed, self.app_files = runner, seed, app_files
         self.allowed, self.cost_in, self.cost_out = lock_mods, cost_in, cost_out
         self.sessions: list[Session] = []
+        self.judged: set[str] = set()              # each poc.py that passed the check
         work = runner.work
         work.mkdir(parents=True, exist_ok=True)
         for rel, text in app_files.items():
@@ -607,26 +666,40 @@ class BaselineAgent:
 
     def __call__(self, seed, *, given, feedback=None, context=None, previous_poc=None) -> SynthResult:
         n = len(self.sessions)
+        self._service_up(n, "before")
         prompt = task_prompt(seed, self.app_files, feedback, previous_poc)
         s = self.runner.run(n, prompt)
+        tokens_in = s.tokens_in + s.tokens_cache_read + s.tokens_cache_write
         if self.cost_in is not None and self.cost_out is not None:
-            s.cost_usd = round(s.tokens_in / 1e6 * self.cost_in + s.tokens_out / 1e6 * self.cost_out, 6)
+            s.cost_usd = round(tokens_in / 1e6 * self.cost_in + s.tokens_out / 1e6 * self.cost_out, 6)
         self.sessions.append(s)
-        if s.status == "failed" and not s.session_id:
-            raise RuntimeError(f"session {n} did not start: {s.detail[-200:]}")
+        log_problem = getattr(self.runner, "log_problem", lambda n: None)(n)
+        if log_problem:
+            raise SessionError(f"session {n} ({s.status}): {log_problem}; {s.detail[-200:]}")
+        if s.status in ("failed", "timeout"):
+            self._service_up(n, "after")
         poc = self.runner.work / POC
         text = poc.read_text(errors="replace") if poc.is_file() else ""
         prov = TargetProvenance(prompt_id=GENERATOR, model=self.runner.model,
                                 backend=f"opencode-{OPENCODE_VERSION}",
-                                prompt_tokens=s.tokens_in, completion_tokens=s.tokens_out,
+                                prompt_tokens=tokens_in, completion_tokens=s.tokens_out,
                                 version=1, prompt_sha=hashlib.sha256(prompt.encode()).hexdigest())
         return SynthResult(poc_py=text, per_target={TARGET_POC: prov})
+
+    def _service_up(self, n: int, when: str) -> None:
+        problem = getattr(self.runner, "service_problem", lambda: None)()
+        if problem:
+            raise SessionError(f"{when} session {n}: {problem}")
 
     def precheck(self, pair) -> str | None:
         problem = check_session(self.runner.work, self.app_files, self.allowed)
         pin = getattr(self.runner, "pin", None)
         if problem is None and pin is not None:
             problem = pin_problem(self.runner.pin_record(len(self.sessions) - 1), pin)
+        if problem is None and pair.poc_py in self.judged:
+            problem = "You did not change poc.py: this script was already rejected."
+        if problem is None:
+            self.judged.add(pair.poc_py)
         return problem
 
 
@@ -635,67 +708,116 @@ class BaselineAgent:
 @dataclass
 class SeedOutcome:
     seed_id: str
-    status: str                        # admitted | rejected | skipped | error
+    status: str                        # admitted | rejected | skipped | refused | error
     detail: str = ""
     tries: int = 0
     sessions: list = field(default_factory=list)
+    metrics: dict | None = None
 
 
-def stored_app(reuse_root: Path, seed_id: str) -> dict[str, str] | None:
-    """The app a previous build admitted for the seed (`--reuse-app`'s layout), without its PoC."""
+@dataclass(frozen=True)
+class GivenApp:
+    """A stored build's admitted app: its code folder, and for a transitive seed the packaged
+    wrapper M and the closure's lock. `files` is what the agent sees in /work and what a
+    rejected try archives: the app, and M's package beside it, as SYNTH's prompt shows them."""
+    files: dict[str, str]
+    code: Path
+    lock: Path | None = None
+    deps: Path | None = None
+
+    @property
+    def wrappers(self) -> list[str]:
+        """M's distribution name(s): installed in V's image, but never in the lock."""
+        return sorted(d.name for d in self.deps.iterdir() if d.is_dir()) if self.deps else []
+
+
+def stored_app(reuse_root: Path, seed_id: str, *, transitive: bool = False) -> GivenApp | None:
+    """The app a previous build admitted for the seed (`--reuse-app`'s layout), without its
+    PoC. None when there is none (a transitive seed also needs M and the lock)."""
     from vexds.store import progstore
-    code = progstore.find_program_dir(Path(reuse_root) / seed_id, "synth") / progstore.CODE_DIR
+    frozen = Path(reuse_root) / seed_id
+    code = progstore.find_program_dir(frozen, "synth") / progstore.CODE_DIR
     if not (code / "app.py").is_file():
         return None
-    return {str(p.relative_to(code)): p.read_text() for p in sorted(code.rglob("*"))
-            if p.is_file() and "__pycache__" not in p.parts}
+
+    def read(root: Path, *, skip: tuple[str, ...] = ()) -> dict[str, str]:
+        return {p.relative_to(root).as_posix(): p.read_text() for p in sorted(root.rglob("*"))
+                if p.is_file() and "__pycache__" not in p.parts and p.name not in skip}
+
+    files = read(code)
+    if not transitive:
+        return GivenApp(files, code)
+    lock = frozen / progstore.SHARED_DIR / progstore.LOCK_FILE
+    deps = frozen / progstore.SHARED_DIR / progstore.DEPS_DIR
+    if not (lock.is_file() and deps.is_dir()):
+        return None
+    for dist in sorted(d for d in deps.iterdir() if d.is_dir()):
+        files.update(read(dist, skip=("pyproject.toml",)))
+    return GivenApp(files, code, lock, deps)
 
 
 def run_seed_poc_only(seed_id: str, out_root: Path, reuse_root: Path, *, model: str,
                       tries: int = TRIES_POC_ONLY, timeout_s: int = SESSION_TIMEOUT_S,
                       token_cap: int | None = None, cost_in=None, cost_out=None,
-                      runner_factory=None, sandbox_factory=None) -> SeedOutcome:
-    """The PoC-only flow on one seed copy. `runner_factory(image, work, home)` and
+                      recorder=None, runner_factory=None, sandbox_factory=None) -> SeedOutcome:
+    """The PoC-only flow on one seed copy. `runner_factory(sandbox, out_dir, names)` and
     `sandbox_factory(seed)` replace the container and V's sandbox in tests."""
     from vexds.build import run as R
     from vexds.spec.models import is_provided_app, is_transitive
     from vexds.store import progstore
 
     seed = R.load_seed(R._seed_path(seed_id))
-    if is_transitive(seed) or is_provided_app(seed) or seed.app is not None:
-        return SeedOutcome(seed_id, "skipped", "not a synthesized direct seed (PoC-only covers those first)")
-    app_files = stored_app(reuse_root, seed.seed_id)
-    if app_files is None:
-        return SeedOutcome(seed_id, "skipped", f"no stored app under {Path(reuse_root) / seed.seed_id}")
-    out_dir = Path(out_root) / seed.seed_id
+    transitive = is_transitive(seed)
+    if is_provided_app(seed) or (seed.app is not None and not transitive):
+        return SeedOutcome(seed.seed_id, "skipped", "a real project's seed: not part of RQ1")
+    frozen = Path(reuse_root) / seed.seed_id
+    given = stored_app(reuse_root, seed.seed_id, transitive=transitive)
+    if given is None:
+        return SeedOutcome(seed.seed_id, "skipped", f"no stored app under {frozen}")
+    # V would refuse this seed after the first session (`chain_incomplete`), and the stop
+    # rule would end it: `vexds build` refuses it up front, so no session is paid for here.
+    if problem := R.chain_problem(seed):
+        return SeedOutcome(seed.seed_id, "refused", f"chain_incomplete: {problem}")
+    out_dir = Path(out_root).resolve() / seed.seed_id
     if out_dir.exists():
         raise FileExistsError(f"{out_dir} already exists; use a fresh --out")
+    if transitive:
+        # As `run_seed` does with --reuse-app: the wrapper's name and the closure's lock are
+        # the stored build's, and V judges over that closure.
+        if not seed.cve.location.reach_via:
+            seed = R._with_reach_via(seed, R._reused_reach_via(frozen))
+        if seed.app is None:
+            seed = R._synthetic_app(seed, given.lock)
+        seed = R._retarget(seed, given.code.resolve(), given.lock.resolve(), given.deps.resolve())
     out_dir.mkdir(parents=True)
-    origin = str(reuse_root)
-    app = SynthResult(app_files=app_files, per_target={TARGET_APP: TargetProvenance.reused(origin)})
+    origin = R._recorded_path(Path(reuse_root))
+    app = SynthResult(app_files=given.files, per_target={TARGET_APP: TargetProvenance.reused(origin)})
     t0 = time.monotonic()
+    kwargs = (dict(app_spec=seed.app) if transitive else
+              dict(extra_reqs=seed.library.extra_reqs, lockfile=seed.library.lockfile))
     open_sb = sandbox_factory or (lambda s: R.open_sandbox(
-        s.library.purl, s.library.version, python_version=s.library.python_version,
-        extra_reqs=s.library.extra_reqs, lockfile=s.library.lockfile))
-    with open_sb(seed) as sandbox:
-        for rel, text in app_files.items():
-            f = sandbox.workdir / rel
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(text)
-        lock_text = _seed_lock_text(seed)
-        names = lock_names(lock_text) if lock_text else [seed.library.purl.split("/")[-1]]
+        s.library.purl, s.library.version, python_version=s.library.python_version, **kwargs))
+    with open_sb(seed) as sandbox, tempfile.TemporaryDirectory(prefix="vexds-baseline-lock-") as tmp:
+        if not transitive:                      # a closure's sandbox starts with the app staged
+            for rel, text in given.files.items():
+                f = sandbox.workdir / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(text)
+        # What V's image installs: the closure's lock, or the per-CVE image frozen, which is
+        # the seed's own lock when it has one.
+        lock = given.lock if transitive else R._freeze_dependencies(seed, Path(tmp))
+        names = lock_names(lock.read_text()) + given.wrappers
         if runner_factory is None:
             image = ensure_baseline_image(sandbox.docker_image, model)
             mods = lock_modules(sandbox.docker_image, names)
-            pin = Pin(seed.library.purl.split("/")[-1], seed.library.version, seed.cve.location.module)
+            pin = Pin(progstore._purl_pkg_name(seed.library.purl), seed.library.version,
+                      seed.cve.location.module)
+            (out_dir / "home" / "share").mkdir(parents=True, exist_ok=True)
             runner = OpenCodeRunner(image, out_dir / "work", out_dir / "home", model=model,
                                     timeout_s=timeout_s, token_cap=token_cap, log_dir=out_dir, pin=pin)
-            (out_dir / "home" / "share").mkdir(parents=True, exist_ok=True)
         else:
             runner, mods = runner_factory(sandbox, out_dir, names)
-        agent = BaselineAgent(runner, seed, app_files, mods, names, cost_in, cost_out)
-
-        from contextlib import contextmanager
+        agent = BaselineAgent(runner, seed, given.files, mods, names, cost_in, cost_out)
 
         @contextmanager
         def candidate(app):
@@ -704,42 +826,88 @@ def run_seed_poc_only(seed_id: str, out_root: Path, reuse_root: Path, *, model: 
                 return R.verify(sandbox, seed, app.app_py, expect_affected=True)
             yield attempt, None
 
-        res = R.two_call_loop(seed, 1, tries, candidate=candidate, seed_dir=out_dir, given_app=app,
-                              poc_context=None, synthesize_poc=agent, precheck=agent.precheck)
-    admitted = res["synth"] is not None
-    if admitted:
-        prog = progstore.store_path(out_dir, progstore.STORE_D, GENERATOR)
-        progstore.materialize(prog, source=app.app_py, seed=seed,
-                              extra_file_overrides={k: v for k, v in app_files.items() if k != "app.py"})
-        progstore.write_shared(out_dir, seed, res["synth"].poc_py)
+        try:
+            res = R.two_call_loop(seed, 1, tries, candidate=candidate, seed_dir=out_dir, given_app=app,
+                                  poc_context=None, synthesize_poc=agent, precheck=agent.precheck)
+        except SessionError as e:
+            sessions = [asdict(s) for s in agent.sessions]
+            (out_dir / "error.json").write_text(json.dumps(
+                {"seed_id": seed.seed_id, "generator": GENERATOR, "error": str(e),
+                 "sessions": sessions}, indent=2))
+            return SeedOutcome(seed.seed_id, "error", str(e), len(sessions), sessions)
+        synth, run_id = res["synth"], None
+        if synth is not None:
+            run_id = _store_admitted(seed, out_dir, given, lock, synth, res["aff_verdict"], recorder)
     sessions = [asdict(s) for s in agent.sessions]
     attempts = res["attempts"]
-    m = {"seed_id": seed.seed_id, "generator": GENERATOR, "flow": "poc-only",
+    priced = cost_in is not None and cost_out is not None
+    block = R._synth_block(attempts, synth, cost_in if priced else 0.0, cost_out if priced else 0.0)
+    if not priced:                              # an unknown price is not a free run
+        block["cost_usd"] = None
+        for t in block["by_target"].values():
+            t["cost_usd"] = None
+    n = 1 if synth is not None else 0
+    m = {"seed_id": seed.seed_id, "cve": seed.cve.id, "cwe": seed.cve.cwe,
+         "category": seed.category.value, "sink": seed.cve.location.fq_call,
+         "generator": GENERATOR, "flow": "poc-only",
          "opencode": OPENCODE_VERSION, "model": model, "app_from": origin,
          "tries": tries, "session_timeout_s": timeout_s, "token_cap": token_cap,
-         "admitted": admitted, "attempts": attempts, "sessions": sessions,
+         "synth": block, "mutants": [], "obfuscations": [],
+         "counts": {"affected": n, "not_affected": 0, "held_out": 0, "disagreements": 0, "n_samples": n},
+         "sessions": sessions,
          "totals": {"sessions": len(sessions),
                     "v_judgments": sum(1 for a in attempts if a.get("verify_s") is not None),
                     "tokens_in": sum(s["tokens_in"] for s in sessions),
                     "tokens_out": sum(s["tokens_out"] for s in sessions),
                     "seconds": round(sum(s["seconds"] for s in sessions), 1),
-                    "cost_usd": (round(sum(s["cost_usd"] or 0 for s in sessions), 6)
-                                 if cost_in is not None else None)},
-         "wall_s": round(time.monotonic() - t0, 1)}
+                    "cost_usd": round(sum(s["cost_usd"] or 0 for s in sessions), 6) if priced else None},
+         "wall_s": round(time.monotonic() - t0, 3)}
     (out_dir / "metrics.json").write_text(json.dumps(m, indent=2, default=str))
     (out_dir / "sessions.json").write_text(json.dumps(sessions, indent=2))
+    R._record_rejected_attempts(recorder, run_id, seed, out_dir, m)
+    if recorder is not None and run_id is not None:
+        recorder.finish_run(run_id, "ok")
     last = attempts[-1] if attempts else {}
-    return SeedOutcome(seed.seed_id, "admitted" if admitted else "rejected",
-                       "" if admitted else (last.get("error") or f"blame {last.get('blame')}"),
-                       len(attempts), sessions)
+    if synth is None and last.get("verify_s") is not None and last.get("error"):
+        status = "error"                        # V errored twice: nothing was judged
+    else:
+        status = "admitted" if synth is not None else "rejected"
+    return SeedOutcome(seed.seed_id, status,
+                       "" if synth is not None else (last.get("error") or f"blame {last.get('blame')}"),
+                       len(attempts), sessions, m)
 
 
-def _seed_lock_text(seed) -> str | None:
-    if not seed.library.lockfile:
-        return None
-    from vexds.sandbox import resolve_repo_path
-    p = resolve_repo_path(seed.library.lockfile)
-    return p.read_text() if p.is_file() else None
+def _store_admitted(seed, out_dir: Path, given: GivenApp, lock: Path, synth, verdict, recorder):
+    """An admitted pair, stored as `run_seed` stores a parent: the program, the shared PoC and
+    lock (what a replay installs), sample.json with V's verdict, and the DB rows. Returns the
+    DB run id (None without a DB)."""
+    from vexds.build import run as R
+    from vexds.build.writer import fresh_sample_id, make_sample, write_sample
+    from vexds.spec.models import VexStatus
+    from vexds.store import progstore
+    if given.deps is not None:
+        seed = R._promote_closure(seed, out_dir, given.code, given.lock, given.deps)
+    progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
+    if given.deps is None:
+        shutil.copy(lock, out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE)
+    else:
+        R._write_closure_manifests(seed, out_dir)
+    run_id = (recorder.start_run(seed, synth_model=synth.model, synth_backend=synth.backend)
+              if recorder is not None else None)
+    prog = progstore.store_path(out_dir, progstore.STORE_D, "synth")
+    extra = {k: v for k, v in given.files.items() if k != "app.py"} if given.deps is None else None
+    pid = R._archive_program(recorder, run_id, "synth", prog, seed=seed, source=synth.app_py,
+                             poc_py=synth.poc_py, expect_affected=True, extra_file_overrides=extra)
+    sample_id = fresh_sample_id()
+    path = write_sample(make_sample(
+        seed=seed, sample_id=sample_id, program_source=synth.app_py, poc_py=synth.poc_py,
+        status=VexStatus.affected, justification=None, breakdown=verdict,
+        synth=synth.provenance()), prog)
+    if recorder is not None:
+        vid = recorder.record_verdict(pid, expect_affected=True, breakdown=verdict)
+        recorder.record_sample(sample_id, program_id=pid, verdict_id=vid, status=VexStatus.affected,
+                               justification=None, held_out=False, json_path=path)
+    return run_id
 
 
 # ------------------------------------------------------------------ CLI
@@ -772,23 +940,42 @@ def main(argv: list[str] | None = None) -> int:
     missing = [k for k in (ENV_BASE_URL, ENV_API_KEY, ENV_MODEL) if not os.environ.get(k)]
     if missing:
         ap.error("set " + ", ".join(missing) + " (the proxy's URL, key and model; see the handoff)")
+    if (a.cost_in is None) != (a.cost_out is None):
+        ap.error("--cost-in and --cost-out go together")
+    if os.getuid() == 0:
+        ap.error("do not run as root: the session container runs as this user, and the agent "
+                 "must not be root")
+    a.out = a.out.resolve()
     a.out.mkdir(parents=True, exist_ok=True)
-    rows = []
+    from vexds.build import run as R
+    from vexds.store import db
+    rows, metrics = [], []
+    conn = db.connect(a.out / "vexds.db")
+    recorder = db.Recorder(conn, a.out)
     for sid in a.seeds:
         try:
             o = run_seed_poc_only(sid, a.out, a.reuse_app, model=model, tries=a.tries,
                                   timeout_s=a.session_timeout, token_cap=a.token_cap,
-                                  cost_in=a.cost_in, cost_out=a.cost_out)
+                                  cost_in=a.cost_in, cost_out=a.cost_out, recorder=recorder)
         except Exception as e:              # noqa: BLE001 - one seed does not stop the batch
             o = SeedOutcome(sid, "error", f"{type(e).__name__}: {e}"[:300])
-        rows.append(asdict(o))
+        rows.append({k: v for k, v in asdict(o).items() if k != "metrics"})
+        if o.metrics is not None:
+            metrics.append(o.metrics)
+        elif o.status == "error":
+            metrics.append({"seed_id": o.seed_id, "synth": {}, "mutants": [], "obfuscations": []})
         print(f"{o.seed_id}: {o.status}" + (f" after {o.tries} tries" if o.tries else "")
               + (f" ({o.detail})" if o.detail else ""), flush=True)
     (a.out / "baseline-summary.json").write_text(json.dumps(rows, indent=2, default=str))
-    skipped = [r["seed_id"] for r in rows if r["status"] == "skipped"]
-    if skipped:
-        print("skipped (no stored app, or not a synthesized direct seed): " + ", ".join(skipped))
-    return 0
+    conn.close()
+    (a.out / "rq1_metrics.json").write_text(json.dumps(R.aggregate(metrics, a.cost_in, a.cost_out), indent=2))
+    for status, why in (("skipped", "no stored app, or a real project"),
+                        ("refused", "V cannot check the seed's chain"),
+                        ("error", "not judged; rerun into a fresh --out")):
+        ids = [r["seed_id"] for r in rows if r["status"] == status]
+        if ids:
+            print(f"{status} ({why}): " + ", ".join(ids))
+    return 1 if any(r["status"] == "error" for r in rows) else 0
 
 
 if __name__ == "__main__":

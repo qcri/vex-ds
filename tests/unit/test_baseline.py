@@ -22,6 +22,10 @@ from vdyn_fakes import v_dyn as fake_v_dyn
 HERE = Path(__file__).resolve().parent
 SEED_ID = "pyyaml-cve-2020-14343"
 APP = "import yaml\n\ndef handle(body):\n    return yaml.full_load(body)\n"
+T_SEED_ID = "pyyaml-cve-2020-14343-transitive"
+T_VIA = "config_ingest.parse_config"
+T_APP = "import config_ingest\n\ndef handle(body):\n    return config_ingest.parse_config(body)\n"
+T_M = "import yaml\n\ndef parse_config(body):\n    return yaml.full_load(body)\n"
 GOOD_POC = ("import sys, yaml\nif '--benign' in sys.argv:\n    print('a: 1')\n"
             "else:\n    print('!!python/object/apply:os.system [\"id\"]')\n")
 
@@ -164,29 +168,47 @@ def harness(tmp_path, monkeypatch):
     code.mkdir(parents=True)
     (code / "app.py").write_text(APP)
 
-    def go(actions, verdicts):
+    def freeze(seed, stage):                          # V's image, frozen
+        lock = Path(stage) / "requirements.lock"
+        lock.write_text("pyyaml==5.3.1\n")
+        return lock
+    monkeypatch.setattr(run, "_freeze_dependencies", freeze)
+    monkeypatch.setattr(run, "_write_closure_manifests", lambda seed, out_dir: None)
+    # The transitive copy: the app, the packaged wrapper M and the closure's lock.
+    frozen = tmp_path / "rebuild" / T_SEED_ID
+    for rel, text in {"D/synth/code/app.py": T_APP, "shared/requirements.lock": "pyyaml==5.3.1\n",
+                      "shared/poc.py": "STORED_POC = 1\n",
+                      "shared/deps/config-ingest/pyproject.toml": "[project]\nname='config-ingest'\n",
+                      "shared/deps/config-ingest/config_ingest/__init__.py": T_M,
+                      "seed.json": json.dumps({"cve": {"location": {"reach_via": [T_VIA]}}})}.items():
+        (frozen / rel).parent.mkdir(parents=True, exist_ok=True)
+        (frozen / rel).write_text(text)
+
+    def go(actions, verdicts, seed_id=SEED_ID, **kw):
         verified, box = [], {}
         wd = tmp_path / "sandbox"
         wd.mkdir(exist_ok=True)
 
         @contextmanager
         def sandbox(seed):
+            box["seed"] = seed
             yield SimpleNamespace(workdir=wd, docker_image="vexds-cve:x")
 
         def fake_verify(sb, seed, app_py, expect_affected):
-            assert app_py == APP and expect_affected
+            assert app_py == (APP if seed_id == SEED_ID else T_APP) and expect_affected
             verified.append((sb.workdir / "poc.py").read_text())
             return verdicts.pop(0)
 
         def factory(sb, out_dir, names):
             box["runner"] = FakeRunner(out_dir / "work", actions)
+            box["runner"].names, box["runner"].judged = names, box["seed"]
             return box["runner"], frozenset({"yaml"})
 
         monkeypatch.setattr(run, "verify", fake_verify)
         out = tmp_path / "out"
-        o = B.run_seed_poc_only(SEED_ID, out, tmp_path / "rebuild", model="m1",
-                                runner_factory=factory, sandbox_factory=sandbox)
-        return o, box["runner"], verified, out / SEED_ID
+        o = B.run_seed_poc_only(seed_id, out, tmp_path / "rebuild", model="m1",
+                                runner_factory=factory, sandbox_factory=sandbox, **kw)
+        return o, box.get("runner"), verified, out / seed_id
     return go
 
 
@@ -200,8 +222,9 @@ def test_a_failed_check_uses_a_try_without_v_and_the_next_session_is_told_why(ha
     assert m["generator"] == "baseline-opencode" and m["flow"] == "poc-only"
     assert m["totals"] == {"sessions": 2, "v_judgments": 1, "tokens_in": 200, "tokens_out": 20,
                            "seconds": 2.0, "cost_usd": None}
-    assert m["attempts"][0]["error"].startswith("check: ")
-    assert (out / "D" / "baseline-opencode" / "code" / "app.py").read_text() == APP
+    assert m["synth"]["attempts"][0]["error"].startswith("check: ") and m["synth"]["admitted"]
+    assert (out / "D" / "synth" / "code" / "app.py").read_text() == APP
+    assert (out / "shared" / "requirements.lock").read_text() == "pyyaml==5.3.1\n"
     assert (out / "shared" / "poc.py").read_text() == GOOD_POC
     rej = json.loads((out / "D_rej" / "synth.attempt-0" / "rejection.json").read_text())
     assert (rej.get("rej_cause"), rej.get("rej_blamed")) == ("baseline_check", "poc")
@@ -217,7 +240,8 @@ def test_an_agent_that_edits_the_app_is_refused_before_v(harness):
 
 
 def test_three_poc_rejections_end_the_seed_copy(harness):
-    o, runner, verified, out = harness([write_poc(GOOD_POC)] * 3, [_verdict()] * 3)
+    o, runner, verified, out = harness([write_poc(GOOD_POC + f"# {i}\n") for i in range(3)],
+                                       [_verdict()] * 3)
     assert o.status == "rejected" and o.tries == 3 and len(verified) == 3
     assert len(runner.prompts) == 3 and not (out / "D").exists()
 
@@ -236,10 +260,168 @@ def test_a_seed_without_a_stored_app_is_skipped(tmp_path, monkeypatch):
     assert o.status == "skipped"
 
 
-def test_a_transitive_seed_is_skipped(tmp_path):
-    o = B.run_seed_poc_only("pyyaml-cve-2020-14343-transitive", tmp_path / "out", tmp_path,
-                            model="m1", runner_factory=lambda *a: pytest.fail("no session"))
-    assert o.status == "skipped"
+def test_a_transitive_seed_runs_over_its_stored_closure(harness):
+    seen = {}
+
+    def session(work):
+        seen.update({p.relative_to(work).as_posix(): p.read_text() for p in work.rglob("*") if p.is_file()})
+        write_poc(GOOD_POC)(work)
+    o, runner, verified, out = harness([session], [_verdict(admitted=True)], T_SEED_ID)
+    assert o.status == "admitted" and verified == [GOOD_POC]
+    # the agent sees the app and M's source, never the stored PoC
+    assert seen["app.py"] == T_APP and seen["config_ingest/__init__.py"] == T_M
+    assert not any("STORED_POC" in t for t in seen.values()) and "poc.py" not in seen
+    assert "config_ingest/__init__.py" in runner.prompts[0]
+    assert runner.names == ["pyyaml", "config-ingest"]          # the lock, and M beside it
+    # V judged the stored closure, M installed as a dependency
+    app = runner.judged.app
+    assert app.source.endswith("D/synth/code/") and app.deps.endswith("shared/deps/")
+    assert app.library_pin == "pyyaml==5.3.1"
+    assert (out / "D/synth/code/app.py").read_text() == T_APP
+    assert not (out / "D/synth/code/config_ingest").exists()
+    assert (out / "shared/deps/config-ingest/config_ingest/__init__.py").read_text() == T_M
+    assert (out / "D/synth/sample.json").is_file()
+
+
+def test_an_agent_that_edits_the_wrapper_is_refused_before_v(harness):
+    def edit(work):
+        (work / "config_ingest" / "__init__.py").write_text(T_M + "# x\n")
+        write_poc(GOOD_POC)(work)
+    o, runner, verified, _ = harness([edit] * 3, [], T_SEED_ID)
+    assert o.status == "rejected" and verified == []
+    assert "config_ingest/__init__.py" in runner.prompts[1]
+
+
+def test_a_seed_v_cannot_check_is_refused_before_any_session(harness, monkeypatch):
+    monkeypatch.setattr(run, "chain_problem", lambda seed: "no harmful_calls")
+    o, runner, verified, out = harness([], [])
+    assert o.status == "refused" and runner is None and not out.exists()
+
+
+def test_the_reports_read_an_admitted_seed(harness, tmp_path):
+    """The parent is stored as `vexds build` stores one: paper.py and rq1.py read it."""
+    from vexds.evaluate.metrics import paper
+    from vexds.store import db
+    (tmp_path / "out").mkdir()
+    conn = db.connect(tmp_path / "out" / "vexds.db")
+    o, _, _, out = harness([write_poc(GOOD_POC + "# 1\n"), write_poc(GOOD_POC)],
+                           [_verdict(), _verdict(admitted=True)],
+                           recorder=db.Recorder(conn, tmp_path / "out"), cost_in=1.0, cost_out=2.0)
+    assert o.status == "admitted"
+    sample = json.loads((out / "D" / "synth" / "sample.json").read_text())
+    assert sample["vex"]["statements"][0]["status"] == "affected"
+    assert sample["provenance"]["synth"]["poc"]["prompt_id"] == "baseline-opencode"
+    assert [paper._label(x) for x in paper._samples(out)] == ["affected"]
+    facts = paper.synth_facts(out)
+    assert facts["pocs"] == 2 and facts["failed_attempts"] == 1 and not facts["synth_crashed"]
+    assert facts["cost_usd"] == pytest.approx(0.0002, abs=1e-4)
+    rows = conn.execute("SELECT store, step, COUNT(*) FROM programs GROUP BY store, step").fetchall()
+    assert {tuple(r) for r in rows} == {("D", "synth", 1), ("D_rej", "synth", 1)}
+    assert conn.execute("SELECT status FROM runs").fetchone()[0] == "ok"
+    conn.close()
+    agg = run.aggregate([o.metrics], 1.0, 2.0)
+    assert agg["n_seeds_synth_admitted"] == 1 and agg["yields"]["synth_attempts"] == 2
+
+
+# ------------------------------------------------------------------ the model service fails
+
+@pytest.mark.parametrize("problems,sessions", [(["down"], 0), ([None, "down"], 1)],
+                         ids=["before-a-session", "found-after-a-timeout"])
+def test_a_dead_model_service_is_not_a_rejection(harness, monkeypatch, problems, sessions):
+    left = list(problems)
+    monkeypatch.setattr(FakeRunner, "service_problem", lambda self: left.pop(0), raising=False)
+    real = FakeRunner.run
+
+    def run_(self, n, prompt):
+        s = real(self, n, prompt)
+        s.status = "timeout"
+        return s
+    monkeypatch.setattr(FakeRunner, "run", run_)
+    o, runner, verified, out = harness([lambda w: None], [])
+    assert o.status == "error" and len(o.sessions) == sessions and verified == []
+    assert (out / "error.json").is_file() and not (out / "metrics.json").exists()
+    assert not (out / "D_rej").exists()
+
+
+def test_a_session_the_service_ended_stops_the_seed(harness, monkeypatch):
+    monkeypatch.setattr(FakeRunner, "log_problem", lambda self, n: "the model never answered" if n else None,
+                        raising=False)
+    o, runner, verified, _ = harness([write_poc(GOOD_POC), lambda w: None], [_verdict()])
+    assert o.status == "error" and len(verified) == 1            # the old poc.py is not judged again
+
+
+def test_a_timeout_with_the_service_up_is_the_agents(harness, monkeypatch):
+    monkeypatch.setattr(FakeRunner, "service_problem", lambda self: None, raising=False)
+    real = FakeRunner.run
+
+    def run_(self, n, prompt):
+        s = real(self, n, prompt)
+        s.status = "timeout"
+        return s
+    monkeypatch.setattr(FakeRunner, "run", run_)
+    o, runner, verified, _ = harness([lambda w: None, write_poc(GOOD_POC)], [_verdict(admitted=True)])
+    assert o.status == "admitted" and o.tries == 2 and "did not write" in runner.prompts[1]
+
+
+def test_an_unchanged_poc_is_not_judged_twice(harness):
+    o, runner, verified, _ = harness([write_poc(GOOD_POC), lambda w: None, lambda w: None], [_verdict()])
+    assert o.status == "rejected" and o.tries == 3 and len(verified) == 1
+    assert "did not change poc.py" in runner.prompts[2]
+
+
+@pytest.mark.parametrize("events,bad", [
+    ([{"type": "step_start"}, {"type": "text"}, {"type": "step_finish"}], None),
+    ([{"type": "text"}, {"type": "error", "error": {"name": "APIError"}}], "APIError"),
+    ([{"type": "error", "error": {}}, {"type": "text"}], None),          # it recovered
+    ([{"type": "step_start"}], "never answered"),
+    ([], "never answered"),
+])
+def test_session_problem(tmp_path, events, bad):
+    log = tmp_path / "s.jsonl"
+    log.write_text("".join(json.dumps(e) + "\n" for e in events) + "not json\n")
+    got = B.session_problem(log)
+    assert got is None if bad is None else bad in got
+
+
+def test_proxy_problem_never_shows_the_key(monkeypatch):
+    monkeypatch.setenv(B.ENV_BASE_URL, "http://127.0.0.1:9/v1")
+    monkeypatch.setenv(B.ENV_API_KEY, "sk-secret")
+    got = B.proxy_problem(timeout_s=2)
+    assert got and "sk-secret" not in got
+
+
+@pytest.mark.parametrize("code,names", [
+    ("import importlib\nimportlib.import_module('requests.adapters')\n", {"requests"}),
+    ("from importlib import import_module as im\nim('requests')\n", {"requests"}),
+    ("import importlib as i\ni.import_module(name='requests')\n", {"requests"}),
+    ("import importlib\nimportlib.import_module('json')\n", set()),
+    ("import importlib\nn = input()\nimportlib.import_module(n)\n", set()),       # not readable here
+])
+def test_dynamic_imports_are_checked(code, names):
+    problems = B.import_problems(code, frozenset())
+    assert len(problems) == len(names) and all(f"`{n}`" in p for n, p in zip(names, problems))
+
+
+def test_lock_modules_matches_distribution_names(monkeypatch):
+    monkeypatch.setattr("vexds.build.manifests.installed", lambda image: (
+        {}, {"yaml": ["PyYAML"], "ruamel": ["ruamel.yaml"], "pip": ["pip"]}, "3.8.1"))
+    assert B.lock_modules("img", ["pyyaml", "ruamel_yaml"]) == {"yaml", "ruamel"}
+
+
+def test_the_runner_mounts_absolute_paths(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    r = B.OpenCodeRunner("img", Path("out/w"), Path("out/h"), model="m1")
+    assert f"{tmp_path}/out/w:/work" in r._docker("n", "run")
+
+
+@pytest.mark.parametrize("extra,uid", [(["--cost-in", "1"], 1000), ([], 0)], ids=["one-price", "root"])
+def test_the_cli_refuses(monkeypatch, tmp_path, extra, uid):
+    for k in (B.ENV_BASE_URL, B.ENV_API_KEY, B.ENV_MODEL):
+        monkeypatch.setenv(k, "x")
+    monkeypatch.setattr(B.os, "getuid", lambda: uid)
+    with pytest.raises(SystemExit):
+        B.main([SEED_ID, "--reuse-app", str(tmp_path), "--out", str(tmp_path / "o"), *extra])
+    assert not (tmp_path / "o").exists()
 
 
 def test_a_check_error_is_its_own_cause_and_not_an_infrastructure_error():
