@@ -192,6 +192,21 @@ class VulnLocation(BaseModel):
         return v
 
 
+class FixedCommit(BaseModel):
+    """A fix that is a commit, not a PyPI release: the fixed image installs the library
+    as `<dist> @ git+<repo>@<commit>` (Jawed, 2026-12-10; x.js, arXiv 2610.18585
+    §3.2.2, uses the patching commit when no patched release is named). The full hash,
+    so the install and the image tag name one tree."""
+    model_config = {"extra": "forbid"}
+    repo: str = Field(pattern=r"^https://[^\s@#?]+$")       # e.g. https://github.com/owner/project
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+    @property
+    def ref(self) -> str:
+        """What the fixed run installs and records: `git+<repo>@<commit>`."""
+        return f"git+{self.repo}@{self.commit}"
+
+
 class Library(BaseModel):
     purl: str
     version: str
@@ -215,10 +230,26 @@ class Library(BaseModel):
     # fix (ply, snorkel, terminal-controller, ai-prompter): the check is recorded
     # as unavailable, not blocking (#42 review, 2026-10-14).
     fixed_version: str | None = None
+    # The fix as a commit, when no fixed release is on PyPI (templated_dictionary's
+    # 1.4.1): the fixed run installs it instead. Never with fixed_version.
+    fixed_commit: FixedCommit | None = None
     # Where `cve.location.vulnerable_functions` was read from: the release or commit
     # that fixes the CVE, or "none" (schema v2 `library.upstream_fix`). Required with
     # a non-empty list.
     upstream_fix: str | None = None
+
+    @model_validator(mode="after")
+    def _one_fixed_form(self):
+        if self.fixed_version and self.fixed_commit:
+            raise ValueError("library: fixed_version and fixed_commit both set; the fixed run "
+                             "installs one, so give the release or the commit")
+        return self
+
+    @property
+    def fixed_install(self) -> str | None:
+        """What the fixed run installs: the fixed release, else `git+<repo>@<commit>`, else
+        None (no fixed run)."""
+        return self.fixed_version or (self.fixed_commit.ref if self.fixed_commit else None)
 
 
 class AppSpec(BaseModel):

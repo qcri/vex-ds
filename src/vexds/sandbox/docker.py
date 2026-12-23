@@ -41,8 +41,10 @@ from pathlib import Path
 
 from vexds.sandbox import (
     app_closure_key,
+    library_requirement,
     parse_library_pin,
     resolve_repo_path,
+    version_tag,
 )
 
 if False:  # typing only
@@ -202,9 +204,10 @@ def _purl_pkg_name(purl: str) -> str:
 def cve_image_tag(purl: str, version: str, pyver: str, extra_reqs: list[str] | None = None) -> str:
     """The per-CVE image's tag. The seed's `extra_reqs` are part of it (a short
     hash), so a seed that pins a dependency (terminal-controller's `mcp<2`) never
-    reuses an image built without the pin."""
+    reuses an image built without the pin. A commit ref's tag carries the full hash
+    (`version_tag`)."""
     safe = _purl_pkg_name(purl).lower().replace("-", "_")
-    ver = version.replace(".", "_").replace("+", "_")
+    ver = version_tag(version)
     extra = ""
     if extra_reqs:
         import hashlib
@@ -233,7 +236,8 @@ def ensure_cve_image(
         return tag
 
     pkg = _purl_pkg_name(purl)
-    reqs = [f"{pkg}=={version}", "coverage>=7.4", *(extra_reqs or [])]
+    # `pkg==version`, or `pkg @ git+<repo>@<hash>` for the fixed run of a fix only a commit has
+    reqs = [library_requirement(pkg, version), "coverage>=7.4", *(extra_reqs or [])]
     # shlex.quote so requirement specifiers with shell metacharacters (e.g.
     # "numpy<2") survive the Dockerfile RUN /bin/sh -c layer intact.
     req_str = " ".join(shlex.quote(r) for r in reqs)
@@ -250,7 +254,8 @@ def ensure_cve_image(
         )
     if build.returncode != 0:
         raise RuntimeError(
-            f"cve image build for {pkg}=={version} (py{pyver}) failed:\n{build.stderr[-2000:]}"
+            f"cve image build for {library_requirement(pkg, version)} (py{pyver}) failed:\n"
+            f"{build.stderr[-2000:]}"
         )
     return tag
 
@@ -559,10 +564,15 @@ for line in open(lock):
     if not line or line.startswith("#") or line.startswith("-"): continue
     m = re.match(r"([A-Za-z0-9._-]+)\s*==", line)
     if m: names.add(canon(m.group(1)))
-pin_name = pin_ver = None
+pin_name = pin_ver = pin_commit = None
 if pin:
     pm = re.fullmatch(r"\s*([A-Za-z0-9._-]+)\s*==\s*([^\s;]+)\s*", pin)
-    pin_name, pin_ver = pm.group(1), pm.group(2); names.add(canon(pin_name))
+    if pm:
+        pin_name, pin_ver = pm.group(1), pm.group(2)
+    else:   # `name @ git+<repo>@<hash>`: the version is the commit's, so check the commit
+        cm = re.fullmatch(r"\s*([A-Za-z0-9._-]+)\s*@\s*git\+\S+@([0-9a-f]{40})\s*", pin)
+        pin_name, pin_commit = cm.group(1), cm.group(2)
+    names.add(canon(pin_name))
 resolved = {}
 for n in sorted(names):
     try: resolved[n] = md.version(n)
@@ -570,14 +580,29 @@ for n in sorted(names):
 payload = {"requested_library_pin": pin, "resolved": resolved}
 if pin:
     got = resolved.get(canon(pin_name))
-    payload["library_pin_satisfied"] = (got == pin_ver)
-    if got != pin_ver:
-        sys.stderr.write("library_pin NOT satisfied: requested %s==%s, resolved %r\n"
-                         % (pin_name, pin_ver, got))
+    if pin_commit:
+        try: du = json.loads(md.distribution(pin_name).read_text("direct_url.json") or "{}")
+        except Exception: du = {}
+        got = (du.get("vcs_info") or {}).get("commit_id")
+        payload["library_commit"] = got
+    want = pin_commit or pin_ver
+    payload["library_pin_satisfied"] = (got == want)
+    if got != want:
+        sys.stderr.write("library_pin NOT satisfied: requested %s, resolved %r\n" % (pin, got))
         json.dump(payload, open(out, "w"), indent=2); sys.exit(1)
 json.dump(payload, open(out, "w"), indent=2)
 print("resolved.json:", json.dumps(payload))
 '''
+
+
+def library_pin_install(pin: str, cache: str) -> str:
+    """The Dockerfile line installing `library_pin` over the lock. A commit pin
+    (`name @ git+<repo>@<hash>`) is forced in without dependencies: its version can
+    equal the locked release's (templated_dictionary's fix commit says 1.2), so pip
+    could keep the locked one, and the closure stays the lock's; resolved.json then
+    checks the commit that was installed."""
+    force = " --force-reinstall --no-deps" if parse_library_pin(pin)[1].startswith("git+") else ""
+    return f"RUN {cache} pip install --disable-pip-version-check{force} {shlex.quote(pin)}"
 
 
 def system_dep_check(dep: str) -> str:
@@ -644,10 +669,7 @@ def ensure_app_image(
         "-r /app/requirements.lock 'coverage>=7.4'",
     ]
     if app_spec.library_pin:
-        lines.append(
-            f"RUN {cache} pip install --disable-pip-version-check "
-            f"{shlex.quote(app_spec.library_pin)}"
-        )
+        lines.append(library_pin_install(app_spec.library_pin, cache))
     if deps_dir is not None:
         lines += ["COPY deps/ /tmp/deps/", deps_install(cache)]
     lines += [

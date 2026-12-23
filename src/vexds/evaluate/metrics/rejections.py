@@ -73,7 +73,9 @@ FORM_KEY = dict(FORMS + [IMAE])
 # (key, text for the CSV, text for the .tex table), in the order the rules are tried.
 PATTERNS = [
     ("v_spec", "V_spec refused the app", r"$V_{\text{spec}}$ refused the app"),
-    ("fixed_release", "effect also on the fixed release", "effect also on the fixed release"),
+    # A build made before #186 only: the fixed-release run decided then, recorded only now.
+    ("fixed_release", "effect also on the fixed release (build before #186)",
+     r"effect also on the fixed release (build before \#186)"),
     ("benign_crash", "app crashes on the harmless input", "app crashes on the harmless input"),
     ("poc_attacks", "PoC carried out the attack itself", "PoC carried out the attack itself"),
     ("poc_not_delivered", "PoC never delivered its input to the app",

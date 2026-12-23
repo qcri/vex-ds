@@ -127,6 +127,8 @@ def build(h: Harvest) -> dict[str, dict]:
     library["affected_version"] = h.affected_version
     if h.fixed_version:
         library["fixed_version"] = h.fixed_version
+    elif getattr(h, "fixed_commit", None):
+        library["fixed_commit"] = dict(h.fixed_commit)      # the fix has no PyPI release
     library["python_version"] = DEFAULT_PYTHON
 
     advisory = {"id": h.vuln_id, "uri": h.advisory_uri, "cwe": list(h.cwe)}
@@ -164,8 +166,13 @@ def build(h: Harvest) -> dict[str, dict]:
                        f"prompt {h.safe_alt.get('prompt_id', 'safealt')} v{h.safe_alt.get('version', 1)}"
                        + ("; SAME model as SYNTH: schema v2 model separation not met"
                           if h.safe_alt.get("same_model_as_synth") else ""))}
-    if h.fixed_version:
-        seed_prov["library.fixed_version"] = {"by": "auto", "source": "advisory fix boundary"}
+    # Also when it is unset: the source then says why (no fix, a fix only as a commit, the
+    # fixed release not on PyPI), so the fixed run's "no fixed version" is never silent.
+    if h.fixed_version or h.fixed_version_from:
+        seed_prov["library.fixed_version"] = {"by": "auto",
+                                              "source": h.fixed_version_from or "advisory fix boundary"}
+    if "fixed_commit" in library:
+        seed_prov["library.fixed_commit"] = {"by": "auto", "source": h.fixed_commit_from}
     if h.excluded_reason:
         seed_prov["advisory.disputed"] = {"by": "auto", "source": h.excluded_reason}
     if "description" in advisory:

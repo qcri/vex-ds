@@ -1,9 +1,10 @@
 """The fixed run (#34, phase C of the code pass).
 
 After the SYNTH loop admits a parent, its PoC is fired once more at the same app
-with the library at `library.fixed_version`, in a second container. If the effect
-still fires, the parent does not test its CVE: it is rejected with its whole
-lineage (Jawed, 2026-10-07 Q2) and no new SYNTH attempt is made (2026-10-13).
+with the library at `library.fixed_version`, in a second container. It rejected a
+parent whose effect still fired (Jawed, 2026-10-07 Q2) until #186 (2026-12-17): now
+the run is off by default in builds (`--fixed-run`) and recorded only, and `vexds
+audit fixed` audits the admitted PoCs (tests/unit/test_fixed_audit.py).
 Docker is stubbed here; tests/integration/test_fixed_run_docker.py runs it for real.
 """
 
@@ -23,7 +24,7 @@ from vexds.spec.models import AppSpec, Seed, load_seed, seed_paths
 from vexds.verify import gate
 from vexds.verify.dyn import VDynResult
 from vexds.verify.probes import (
-    FIXED_PROBE, ROLE_DECIDES_AFFECTED, ProbeResult, fixed_probes_for, load_catalogue)
+    FIXED_PROBE, ROLE_DECIDES_AFFECTED, ROLE_RECORDED, ProbeResult, fixed_probes_for, load_catalogue)
 
 REPO = Path(__file__).resolve().parents[2]
 SEED = Seed.model_validate(yaml.safe_load(
@@ -44,9 +45,10 @@ def test_fixed_version_is_optional():
     assert SEED.library.fixed_version is None
 
 
-def test_the_fixed_run_probe_is_decisive_and_reuses_no_effect():
+def test_the_fixed_run_probe_is_recorded_and_reuses_no_effect():
+    """#186: the fixed-release run decides nothing."""
     (probe,) = fixed_probes_for()
-    assert (probe.name, probe.role) == (FIXED_PROBE, ROLE_DECIDES_AFFECTED)
+    assert (probe.name, probe.role) == (FIXED_PROBE, ROLE_RECORDED)
     assert load_catalogue()["probes"][FIXED_PROBE]["check"] == "no_effect"
 
 
@@ -57,19 +59,28 @@ PAPER = {
     "terminal-controller-cve-2025-61492": None, "utcp-cli-cve-2026-45369": "1.1.2",
     # The 10 other direct seeds of the 24 (committed 2026-11-10 for the rebuild).
     "copier-cve-2025-55214": "9.9.1", "dulwich-cve-2026-42563": "1.2.5",
-    "flask-reuploaded-cve-2026-27641": "1.5.0", "linuxfabrik-lib-cve-2026-55426": None,
+    "flask-reuploaded-cve-2026-27641": "1.5.0", "linuxfabrik-lib-cve-2026-55426": "5.0.0",
     "numexpr-cve-2023-39631": "2.8.5", "owlmixin-cve-2017-16618": "2.0.0",
     "pyyaml-cve-2017-18342": "5.1", "redshift-connector-cve-2026-8838": "2.1.14",
-    "templated_dictionary-cve-2023-6395": None, "transmute-core-cve-2023-47204": "1.13.5",
+    # the fix commit (`library.fixed_commit`): 1.4.1 never reached PyPI (2026-12-13)
+    "templated_dictionary-cve-2023-6395": "git+https://github.com/xsuchy/templated-dictionary"
+                                          "@bcd90f0dafa365575c4b101e6f5d98c4ef4e4b69",
+    "transmute-core-cve-2023-47204": "1.13.5",
 }
 
 
 def test_the_paper10_direct_seeds_carry_their_fixed_version():
-    got = {}
+    """What each seed's fixed run installs (`fixed_install`); the transitive twins the same.
+    terminal-controller and snorkel have no fix: no fixed-version reading, recorded (#186)."""
+    got, twins = {}, {}
     for p in seed_paths(REPO / "datasets/paper10-direct/spec/seeds"):
         s = load_seed(p)
-        got[s.seed_id] = s.library.fixed_version
+        got[s.seed_id] = s.library.fixed_install
     assert got == PAPER
+    for p in seed_paths(REPO / "datasets/paper10/spec/seeds"):
+        s = load_seed(p)
+        twins[s.seed_id.removesuffix("-transitive")] = s.library.fixed_install
+    assert {k: v for k, v in PAPER.items() if k in twins} == twins
 
 
 # --------------------------------------------------------------------------
@@ -189,38 +200,82 @@ class _Breakdown:
         return self.v_dyn.ok
 
 
-@pytest.mark.parametrize("fires,measured,admitted,state", [
-    (True, True, False, "fires"),
-    (False, True, True, "clean"),
-    (False, False, True, "unavailable"),
+@pytest.mark.parametrize("fires,measured,state", [
+    (True, True, "fires"),
+    (False, True, "clean"),
+    (False, False, "unavailable"),
 ])
-def test_apply_and_state(fires, measured, admitted, state):
-    reading = ProbeResult(FIXED_PROBE, "control", not fires, ROLE_DECIDES_AFFECTED,
+def test_record_and_state(fires, measured, state):
+    """#186: the reading is recorded in V_dyn and never changes the verdict."""
+    reading = ProbeResult(FIXED_PROBE, "control", not fires, ROLE_RECORDED,
                           measured=measured, evidence={"fixed_version": "6.0.1"})
     v = _Breakdown()
-    assert gate.apply_fixed_reading(v, reading) is admitted
-    assert v.v_dyn.probe(FIXED_PROBE) is reading
+    assert gate.record_fixed_reading(v, reading) is None
+    assert v.admitted and v.v_dyn.probe(FIXED_PROBE) is reading
     assert run.fixed_state(reading) == state
-    assert ("does not test its CVE" in v.v_dyn.detail) is (not admitted)
+    assert "fixed run (recorded)" in v.v_dyn.detail
+    assert ("also appears with the library at 6.0.1" in v.v_dyn.detail) is fires
+    assert not hasattr(gate, "apply_fixed_reading") and not hasattr(run, "mark_rejected_by_fixed_run")
 
 
-def test_a_parent_rejected_by_the_fixed_run_is_not_counted_as_admitted():
-    """#42 review point 5: the synth block is written before the fixed run."""
-    from vexds.build.run import aggregate, mark_rejected_by_fixed_run
+# --------------------------------------------------------------------------
+# An unavailable fixed run is counted with its reason (2026-12-10)
+# --------------------------------------------------------------------------
 
-    def seed_metrics(admitted):
-        return {"seed_id": "s", "wall_s": 1.0, "mutants": [], "obfuscations": [],
-                "counts": {"disagreements": 0},
-                "synth": {"n_attempts": 1, "admitted": admitted, "cost_usd": None,
-                          "retries_to_first_affected": 0, "prompt_tokens": 0,
-                          "completion_tokens": 0, "synth_wall_s": 0.0, "by_target": {}}}
 
-    rejected = seed_metrics(True)
-    mark_rejected_by_fixed_run(rejected)
-    assert rejected["synth"] == {**seed_metrics(False)["synth"], "rejected_by": "fixed_run"}
-    out = aggregate([rejected], None, None)
-    assert out["n_seeds_synth_admitted"] == 0 and out["N_total_samples"] == 0
-    assert aggregate([seed_metrics(True)], None, None)["n_seeds_synth_admitted"] == 1
+@pytest.mark.parametrize("reason, kind", [
+    ("no fixed version", "no fixed version"),
+    ("the fixed image did not build: CalledProcessError", "image did not build"),
+    ("the fixed run gave no reading", "no reading"),
+    ("the app did not run", "no reading"),
+    ("the fixed run needs the docker backend", "not docker"),
+    (None, "unknown"),
+])
+def test_unavailable_kind(reason, kind):
+    assert gate.unavailable_kind(reason) == kind
+
+
+def test_the_summary_counts_parents_with_no_fixed_run():
+    out = gate.fixed_run_summary([("a", "clean", None), ("b", "unavailable", "no fixed version"),
+                                  ("c", "unavailable", "the fixed image did not build: X"),
+                                  ("d", "unavailable", "no fixed version"), ("e", None, None)])
+    assert out == {"checked": 4, "clean": 1, "fires": 0, "no_fixed_run": 3,
+                   "by_reason": {"image did not build": 1, "no fixed version": 2},
+                   "seeds": {"b": "no fixed version", "c": "the fixed image did not build: X",
+                             "d": "no fixed version"}}
+
+
+def test_the_summary_counts_rows_not_seed_ids():
+    """PR #183 review: `report paper` takes one seed in several --part inputs, so two
+    unavailable parents of one seed count twice, with both reasons."""
+    out = gate.fixed_run_summary([("a", "unavailable", "no fixed version"),
+                                  ("a", "unavailable", "the fixed image did not build: X"),
+                                  ("a", "unavailable", "no fixed version"), ("b", "clean", None)])
+    assert (out["checked"], out["clean"], out["no_fixed_run"]) == (4, 1, 3)
+    assert out["by_reason"] == {"image did not build": 1, "no fixed version": 2}
+    assert out["seeds"] == {"a": "no fixed version; the fixed image did not build: X"}
+
+
+def test_the_build_summary_counts_the_parents_with_no_fixed_run():
+    from vexds.build.run import aggregate
+
+    def seed_metrics(sid, state, reason=None, admitted=True):
+        m = {"seed_id": sid, "wall_s": 1.0, "mutants": [], "obfuscations": [],
+             "counts": {"disagreements": 0}, "fixed_run": state,
+             "synth": {"n_attempts": 1, "admitted": admitted, "cost_usd": None,
+                       "retries_to_first_affected": 0, "prompt_tokens": 0, "completion_tokens": 0}}
+        return {**m, "fixed_run_reason": reason} if reason else m
+
+    out = aggregate([seed_metrics("a", "clean"), seed_metrics("b", "unavailable", "no fixed version"),
+                     seed_metrics("c", "unavailable", "no fixed version", admitted=False),
+                     seed_metrics("f", "fires", admitted=False), seed_metrics("old", "unavailable"),
+                     seed_metrics("none", None, admitted=False)], None, None)
+    # every parent that reached the fixed run counts (a missing reading never rejects, #186;
+    # c was rejected by a later step); "old" is a metrics.json written before the reason was
+    # kept; "none" never reached it
+    assert out["fixed_run"] == {"checked": 5, "clean": 1, "fires": 1, "no_fixed_run": 3,
+                                "by_reason": {"no fixed version": 2, "unknown": 1},
+                                "seeds": {"b": "no fixed version", "c": "no fixed version", "old": None}}
 
 
 def test_a_rejected_transitive_parent_leaves_no_promoted_closure(tmp_path):
@@ -361,7 +416,8 @@ def _frozen_closure(root: Path, seed_id: str) -> None:
 def _reused_closure_build(tmp_path, monkeypatch, by, verdict=None):
     """run_seed with --reuse-app over a frozen transitive closure, stubbed below the
     pipeline (no Docker, no LLM), with a DB: the gate answers `verdict` (admits by
-    default); `by` = fixed_run makes the fixed run fire, comment_strip refuses the strip."""
+    default); the strip is refused; `by` = fixed_run also turns the fixed run on
+    (`--fixed-run`) and makes it fire."""
     from contextlib import contextmanager
     from vexds.build.strip_comments import CommentStripRefused
     from vexds.store import db as dbmod
@@ -389,12 +445,13 @@ def _reused_closure_build(tmp_path, monkeypatch, by, verdict=None):
     monkeypatch.setattr(run, "verify", lambda *a, **kw: verdict or admitted)
     monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
     monkeypatch.setattr(run, "fixed_state", lambda reading: "fires" if by == "fixed_run" else "clean")
-    monkeypatch.setattr(run, "apply_fixed_reading", lambda aff, reading: by != "fixed_run")
+    monkeypatch.setattr(run, "record_fixed_reading", lambda aff, reading: None)
     monkeypatch.setattr(run, "strip_comments", refuse)
 
     rec = dbmod.Recorder(dbmod.connect(tmp_path / "out" / "vexds.db"), tmp_path / "out")
     m = run.run_seed(seed.seed_id, tmp_path / "out", retry_app=0, retry_poc=0, cost_in=0,
-                     cost_out=0, reuse_from=tmp_path / "frozen", recorder=rec)
+                     cost_out=0, reuse_from=tmp_path / "frozen", recorder=rec,
+                     fixed_run_on=by == "fixed_run")
     return m, tmp_path / "out" / seed.seed_id, rec
 
 
@@ -413,17 +470,19 @@ def _stored_record(out, rec):
 @pytest.mark.parametrize("by", ["fixed_run", "comment_strip"])
 def test_a_rejected_reused_closure_keeps_its_helpers_and_m(tmp_path, monkeypatch, by):
     """--reuse-app over a transitive seed: SYNTH's stand-in holds app.py alone, so
-    the archive is read from the promoted closure. Both rejections (the fixed run
-    and the comment strip, P12) keep app.py, the helper module and the packaged M
-    under D_rej/ before D/synth/ and shared/deps/ are dropped. The record (row and
-    rejection.json): the fixed run blames the seed, the strip the consumer, and the
-    parent is rej_reused (#169 review)."""
+    the archive is read from the promoted closure. A rejection after SYNTH (the
+    comment strip, P12) keeps app.py, the helper module and the packaged M under
+    D_rej/ before D/synth/ and shared/deps/ are dropped. The record (row and
+    rejection.json): the strip blames the consumer, and the parent is rej_reused (#169
+    review). With `by` = fixed_run the fixed run (--fixed-run) fires first: recorded
+    only (#186), so the strip is still what rejects the parent."""
     from vexds.store import progstore
     m, out, rec = _reused_closure_build(tmp_path, monkeypatch, by)
     assert _stored_record(out, rec) == {
-        "rej_kind": "synth_rejected", "rej_cause": by,
-        "rej_blamed": "seed" if by == "fixed_run" else "consumer", "rej_reused": True}
-    assert m["synth"]["rejected_by"] == by and m["counts"]["n_samples"] == 0
+        "rej_kind": "synth_rejected", "rej_cause": "comment_strip",
+        "rej_blamed": "consumer", "rej_reused": True}
+    assert m["synth"]["rejected_by"] == "comment_strip" and m["counts"]["n_samples"] == 0
+    assert m.get("fixed_run") == ("fires" if by == "fixed_run" else None)
     archive = out / progstore.STORE_REJ / "synth.attempt-0"
     assert (archive / "code" / "app.py").read_text() == "import config_ingest\nfrom helpers import util\n"
     assert (archive / "code" / "helpers" / "util.py").read_text() == "X = 1\n"

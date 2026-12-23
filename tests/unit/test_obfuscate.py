@@ -384,7 +384,7 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
     (metrics entries, archived program kwargs, sample.json files, verify calls).
     `verdicts`, when given, are what successive verify() calls return. `no_code`: the
     refused rewrite carries no source. `fixed`: the fixed run's reading (ProbeResult),
-    else the real one (unavailable: no Docker). `justification`: the source is a
+    and the build's `--fixed-run` on; else off (the default, #186). `justification`: the source is a
     not_affected mutant of it instead. `calls` collects each verify() call's keyword
     arguments and each fixed run."""
     import json
@@ -416,7 +416,8 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
     metrics: list = []
     status = VexStatus.affected if justification is None else VexStatus.not_affected
     run._emit_obfs(seed, None, "parent-id", "import yaml\n", None, status, justification,
-                   tmp_path, synth, metrics, parent_benign="parent answer")
+                   tmp_path, synth, metrics, parent_benign="parent answer",
+                   fixed_run_on=fixed is not None)
     samples = [json.loads(p.read_text()) for p in tmp_path.rglob("sample.json")]
     return metrics, archived, samples, verified
 
@@ -498,11 +499,12 @@ def _fixed(triggered: bool):
 
 @pytest.mark.parametrize("triggered,state,status", [
     (True, "clean", "affected"),                  # no effect on the fixed version: kept
-    (False, "fires", "under_investigation"),      # the effect also fires: rejected
+    (False, "fires", "affected"),                 # the effect also appears: recorded, kept (#186)
 ])
 def test_an_affected_twin_gets_the_harmless_and_the_fixed_run(tmp_path, monkeypatch,
                                                               triggered, state, status):
-    """2026-11-25-full-runs-and-vstat-rule: an affected twin gets the runs of its parent."""
+    """2026-11-25-full-runs-and-vstat-rule: an affected twin gets the runs of its parent;
+    the fixed run (with --fixed-run) is recorded only (#186)."""
     calls: list = []
     metrics, _, samples, _ = _emit(tmp_path, monkeypatch, fixed=_fixed(triggered), calls=calls)
     kw, fixed = calls
@@ -510,9 +512,21 @@ def test_an_affected_twin_gets_the_harmless_and_the_fixed_run(tmp_path, monkeypa
     assert kw["expect_affected"] is True and kw["justification"] is None
     assert fixed == "fixed"
     (entry,) = metrics
-    assert entry["fixed_run"] == state and entry["label_preserved"] is (state == "clean")
+    assert entry["fixed_run"] == state and entry["label_preserved"] is True
     (sample,) = samples
     assert sample["vex"]["statements"][0]["status"] == status
+
+
+def test_an_affected_twin_gets_no_fixed_run_by_default(tmp_path, monkeypatch):
+    """#186: the fixed-release run is off unless the build asks for it."""
+    from vexds.build import run
+    monkeypatch.setattr(run, "fixed_run", lambda *a: pytest.fail("the fixed run ran"))
+    calls: list = []
+    metrics, _, samples, _ = _emit(tmp_path, monkeypatch, calls=calls)
+    (kw,) = calls
+    (entry,) = metrics
+    assert entry["fixed_run"] == "n/a" and entry["label_preserved"] is True
+    assert samples[0]["vex"]["statements"][0]["status"] == "affected"
 
 
 def test_a_not_affected_twin_gets_the_harmless_run_in_its_justifications_roles(tmp_path, monkeypatch):

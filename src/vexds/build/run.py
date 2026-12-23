@@ -64,7 +64,7 @@ from vexds.build.synth import (SynthResult, TargetProvenance, choose_wrapper_nam
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.verify.spec import app_sink_sites, staged_app_files  # noqa: E402
 from vexds.verify.dyn import knows_benign_source  # noqa: E402
-from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
+from vexds.verify.gate import fixed_run, fixed_run_summary, record_fixed_reading  # noqa: E402
 from vexds.verify.probes import (  # noqa: E402
     ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
     SINK_ARGS_PROBE, library_reach_missing)
@@ -359,11 +359,12 @@ def parent_output(v) -> str | None:
 def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None, *,
                         cause: str | None, blamed: str | None, detail: str | None = None,
                         reused: bool = False) -> None:
-    """Archive a parent the fixed run rejected under D_rej/, with EVERY file of
-    its app (a transitive app's wrapper M too, as the synth loop's own rejections
+    """Archive a parent rejected after SYNTH admitted it under D_rej/, with EVERY file
+    of its app (a transitive app's wrapper M too, as the synth loop's own rejections
     do), and only then drop its promoted closure, which held the only other copy
-    of M (#42 review, second round, point 4). Also a parent the comment strip
-    refuses (P12), and a --reuse-app closure the current gate rejects.
+    of M (#42 review, second round, point 4): a parent the comment strip refuses
+    (P12), and a --reuse-app closure the current gate rejects. (Named for the fixed
+    run, which used it until #186 made that run recorded only.)
 
     A transitive closure is archived whole from where it was promoted, not only
     from `synth`: a --reuse-app parent's `app_files` holds app.py alone
@@ -372,9 +373,8 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     copied as bytes, every other file of the promoted code dir (a real app's
     closure, reused, has databases, PDFs, images), and deps/ a copy of shared/deps/
     (PR #140 review). A direct seed has neither: code/ is its `app_files`, as before.
-    `cause` (fixed_run, comment_strip; None: the first failed check of `verdict`, for a
-    reused closure the gate rejects), `blamed` (rej_blamed: `seed` for the fixed run,
-    `consumer` for the comment strip, the verdict's `blame` for a reused closure),
+    `cause` (comment_strip; None: the first failed check of `verdict`, for a reused
+    closure the gate rejects), `blamed` (rej_blamed: `consumer` for the comment strip, the verdict's `blame` for a reused closure),
     `reused` (the parent came from --reuse-app) and `detail` go to rejection.json."""
     archive = progstore.write_rejected(out_dir, attempt,
                                        files=dict(synth.app_files or {"app.py": synth.app_py}),
@@ -513,7 +513,7 @@ def app_deps_names(seed) -> tuple[str, ...]:
 
 def drop_promoted_closure(out_dir: Path) -> None:
     """A transitive parent's closure is promoted into the dataset when it is
-    admitted (`_promote_closure`); one the fixed run then rejects must not stay
+    admitted (`_promote_closure`); one rejected after that (the comment strip) must not stay
     there as if it had made samples (#42 review). The attempt itself is kept under
     D_rej/ by `write_rejected`. No-op for a direct seed."""
     shutil.rmtree(progstore.store_path(out_dir, progstore.STORE_D, "synth"), ignore_errors=True)
@@ -530,14 +530,6 @@ def _drop_manifests(out_dir: Path) -> None:
     from vexds.build.manifests import MANIFEST_FILES
     for name in MANIFEST_FILES:
         (out_dir / progstore.SHARED_DIR / name).unlink(missing_ok=True)
-
-
-def mark_rejected_by_fixed_run(m: dict) -> None:
-    """A parent the fixed run rejects is not admitted: the seed's synth block is
-    written before the fixed run, so without this `aggregate()` counted it in
-    n_seeds_synth_admitted, Y_synth and N_total_samples (#42 review)."""
-    m["synth"]["admitted"] = False
-    m["synth"]["rejected_by"] = "fixed_run"
 
 
 #: How `strip_synthetic_parent` keys a file of the packaged M in what it returns.
@@ -636,14 +628,15 @@ def install_stripped_m(sandbox, seed, changed) -> None:
         seed.app, python_version=seed.library.python_version)
 
 
-def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict):
+def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict, fixed_run_on: bool = False):
     """P12, Mohannad's #140 review: a parent that lost a docstring is admitted again
     over the stripped program. A docstring is runtime data: ply's yacc builds its
     grammar from `p_*` docstrings, click shows a command's docstring as help, and
     neither the tree check nor a search for `__doc__` in the app sees such a read.
     (Comments alone need no re-verification: the tree is the same.) So the parent's
     admission is run again as the synth loop ran it, `verify` with the benign
-    baseline and then the fixed run, in the sandbox the mutants use (its workdir
+    baseline (and, with `fixed_run_on`, the fixed run, recorded only: #186), in the
+    sandbox the mutants use (its workdir
     holds the stripped app, its image the stripped M: `install_stripped_m` ran).
     Returns the new verdict, which becomes the parent's (its evidence, benign output
     and sink calls are the stored program's). A parent no longer admitted, or a
@@ -654,10 +647,10 @@ def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict):
     try:
         v = verify(sandbox, seed, strip.synth.app_py, expect_affected=True, baseline=True)
         rec = {k: val for k, val in dbmod.verdict_summary(v).items() if k != "evidence"}
-        if v.admitted:
+        if v.admitted and fixed_run_on:
             reading = fixed_run(sandbox, seed)
             rec["fixed_run"] = fixed_state(reading)
-            rec["admitted"] = apply_fixed_reading(v, reading)
+            record_fixed_reading(v, reading)
     except Exception as exc:  # noqa: BLE001 - refused and recorded, never a half-stripped seed
         m["parent_reverify"] = {"admitted": False,
                                 "error": f"{type(exc).__name__}: {exc}"[:300]}
@@ -670,24 +663,42 @@ def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict):
         failed = [name for name in ("v_spec_ok", "v_stat_ok", "v_dyn_ok") if not rec[name]]
         raise CommentStripRefused(
             "without its docstrings the parent is no longer admitted (re-verify, P12): "
-            + (", ".join(failed) + " failed" if failed else "the fixed run fires"))
+            + (", ".join(failed) + " failed" if failed else "not admitted"))
     log.info("  parent re-verified without its docstrings (P12): admitted")
     return v
 
 
-#: The fixed run's state of a not_affected sample (a mutant, or an obfuscation of
-#: one): it shows no effect, so the fixed run has none to remove and is not run
-#: (2026-11-25-full-runs-and-vstat-rule).
+#: The fixed run's state of a sample it was not run on: a not_affected sample (a mutant,
+#: or an obfuscation of one) shows no effect, so the fixed run has none to remove
+#: (2026-11-25-full-runs-and-vstat-rule); an affected variant of a build without
+#: `--fixed-run` (off by default since #186).
 FIXED_NA = "n/a"
 
 
 def fixed_state(reading) -> str:
     """The fixed run's reading for the metrics: "clean" (no effect on the fixed
-    version), "fires" (the parent or the obfuscation is rejected), or "unavailable"
-    (no reading). A sample with no fixed run records FIXED_NA."""
+    version), "fires" (the effect appears there; recorded, never a rejection since
+    #186), or "unavailable" (no reading). A sample with no fixed run records FIXED_NA."""
     if not reading.measured:
         return "unavailable"
     return "clean" if reading.triggered else "fires"
+
+
+def fixed_run_record(reading) -> dict:
+    """What metrics.json keeps of a fixed run, for a parent and for an obfuscated variant:
+    `fixed_run` (fixed_state); when unavailable, `fixed_run_reason` (so the summary can
+    count it); `fixed_run_installed`, the release or
+    `git+<repo>@<hash>` the image installed; `fixed_run_harmless`, the harmless input's
+    `benign_handled` on the fixed version (gate.with_harmless)."""
+    ev = getattr(reading, "evidence", None) or {}
+    rec = {"fixed_run": fixed_state(reading)}
+    if rec["fixed_run"] == "unavailable":
+        rec["fixed_run_reason"] = ev.get("reason")
+    if ev.get("fixed_version"):
+        rec["fixed_run_installed"] = ev["fixed_version"]
+    if ev.get("harmless"):
+        rec["fixed_run_harmless"] = ev["harmless"]
+    return rec
 
 
 def baseline_state(v) -> str | None:
@@ -969,15 +980,16 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                parent_program_id=None, wrapper_override=None,
                parent_name: str = "synth", extra_overrides=None,
                vcnp: dict | None = None, library=None,
-               parent_benign: str | None = None, salt: str | None = None) -> list[bool]:
+               parent_benign: str | None = None, salt: str | None = None,
+               fixed_run_on: bool = False) -> list[bool]:
     # Each obfuscation gets the runs of the sample it rewrites
     # (wiki/decisions/2026-11-25-full-runs-and-vstat-rule.md): the attack run and the
     # harmless run, in that sample's roles (an affected parent's, or a mutant's
     # justification roles: VCCA's constant, CNP's absent component, the feature-off
     # error), the benign answer compared with `parent_benign`, the admitted parent's
-    # (as for a mutant). An affected one also gets the fixed run: the effect must be
-    # gone with the library at its fixed version. A not_affected one shows no effect,
-    # so it has none to remove: `fixed_run: n/a`.
+    # (as for a mutant). With `fixed_run_on` (off by default), an affected one also gets
+    # the fixed run, recorded only (#186). A not_affected one shows no effect, so it has
+    # none to remove: `fixed_run: n/a`.
     # `salt`: the names the obfuscators make are hashed with it; the parent's id in
     # the build --reuse-app reuses (`_reused_sample_id`), else `parent_id`.
     # `parent_name` is the parent program's lineage folder; each obfuscation is
@@ -1060,11 +1072,12 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             continue
         # The app.py verify() staged is the twin's, so the fixed run fires at it.
         fixed = FIXED_NA
-        if expect_affected and v.admitted:
+        fixed_rec: dict = {}
+        if expect_affected and v.admitted and fixed_run_on:
             reading = fixed_run(sandbox, seed)
-            fixed = fixed_state(reading)
-            if not apply_fixed_reading(v, reading):
-                log.warning("  obf %s: the effect also fires on %s", obf_id, seed.library.fixed_version)
+            fixed_rec = fixed_run_record(reading)
+            fixed = fixed_rec.pop("fixed_run")
+            record_fixed_reading(v, reading)
         vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
@@ -1100,7 +1113,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         preserved.append(v.admitted)
         metrics_obfs.append({"parent": parent_id, "obfuscator": obf.obfuscator_id,
                              "label_preserved": v.admitted, "verify_s": vs,
-                             "baseline": baseline_state(v), "fixed_run": fixed})
+                             "baseline": baseline_state(v), "fixed_run": fixed, **fixed_rec})
     return preserved
 
 
@@ -1503,7 +1516,7 @@ def _reused_sample_id(reuse_from: Path | None, seed_id: str, lineage: str) -> st
 
 def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_in, cost_out,
              recorder=None, synthesize: bool = False,
-             reuse_from: Path | None = None) -> dict:
+             reuse_from: Path | None = None, fixed_run_on: bool = False) -> dict:
     seed = load_seed(_seed_path(seed_id))
     out_dir = out_root / seed.seed_id
     if is_transitive(seed) and seed.app is None and not synthesize and reuse_from is None:
@@ -1621,36 +1634,31 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         attempts = sr["attempts"]
         n_attempts = len(attempts)
         # The admitted parent came from an earlier build (--reuse-app): a rejection of it
-        # below (fixed run, comment strip) is rej_reused, as the gate's own is.
+        # below (the comment strip) is rej_reused, as the gate's own is.
         reused_parent = bool(attempts and attempts[-1].get("reused_from"))
         m["synth"] = _synth_block(attempts, synth, cost_in, cost_out)
 
-        # The fixed run (#34): the admitted parent must not fire with the library at
-        # its fixed version. Checked once, on the final parent; a parent that still
-        # fires is rejected with its whole lineage (no mutants, no obfuscations)
-        # and no new SYNTH attempt is made (Jawed, 2026-10-13).
+        # The PoC must be in the workdir from here on: a sandbox opened over a closure
+        # starts without one, so a transitive seed's fixed run always read "clean" (#42
+        # review), and the mutants and obfuscations need it too.
         if synth is not None:
-            # The PoC must be in the workdir for the fixed run too: a sandbox opened
-            # over a closure starts without one, so a transitive seed's fixed run
-            # always read "clean" (#42 review).
             _stage_poc(sandbox, synth)
+        # The fixed run (#34), off by default and recorded only (#186, Jawed 2026-12-17):
+        # the fixed-release run no longer decides admission; `vexds audit fixed` audits
+        # the admitted PoCs on a stored build. With --fixed-run, the final parent's reading
+        # goes into metrics.json and its verdict, and nothing is rejected for it.
+        if synth is not None and fixed_run_on:
             reading = fixed_run(sandbox, seed)
-            m["fixed_run"] = fixed_state(reading)
-            log.info("  fixed run: %s", m["fixed_run"])
-            if not apply_fixed_reading(aff, reading):
-                reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
-                                    synth, dbmod.verdict_summary(aff), cause=rejmod.FIXED_RUN,
-                                    blamed=rejmod.BLAMED_BY_CAUSE[rejmod.FIXED_RUN],
-                                    reused=reused_parent)
-                log.error("  REJECTED by the fixed run: the effect also fires on %s; "
-                          "no samples", seed.library.fixed_version)
-                mark_rejected_by_fixed_run(m)
-                synth = None
+            m.update(fixed_run_record(reading))
+            record_fixed_reading(aff, reading)
+            log.info("  fixed run (recorded): %s%s%s", m["fixed_run"],
+                     f" on {m['fixed_run_installed']}" if m.get("fixed_run_installed") else "",
+                     f" ({m['fixed_run_reason']})" if m.get("fixed_run_reason") else "")
 
         # P12: a synthetic parent loses SYNTH's comments once admitted, before it is
         # archived, mutated and obfuscated (strip_synthetic_parent). A staged app (a
         # real project, a hand-written fixture) keeps its own. A strip that changes
-        # the program refuses the seed, as the fixed run does.
+        # the program refuses the seed.
         if synth is not None and not is_provided_app(seed) and (pre_sr is not None or not has_app):
             # A docstring removed re-verifies the parent over the stripped program
             # (reverify_stripped_parent); its verdict becomes the parent's. `synth`
@@ -1664,7 +1672,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                              strip.comments, strip.docstrings)
                 install_stripped_m(sandbox, seed, strip.changed)
                 if strip.docstrings:
-                    aff = reverify_stripped_parent(sandbox, seed, strip, m)
+                    aff = reverify_stripped_parent(sandbox, seed, strip, m, fixed_run_on)
                 synth = strip.synth
             except CommentStripRefused as exc:
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
@@ -1679,7 +1687,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 synth = None
 
         if synth is None:
-            if m.get("fixed_run") != "fires" and not m["synth"].get("rejected_by"):
+            if not m["synth"].get("rejected_by"):
                 log.error("  SYNTH FAILED after %d attempts; no samples", n_attempts)
             m["wall_s"] = round(time.monotonic() - t_seed, 3)
             m["counts"] = {"affected": 0, "not_affected": 0, "held_out": 0,
@@ -1689,7 +1697,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             return m
 
         # ---- open the DB run now that Synth admitted a program ----
-        # (The PoC is already in the workdir, staged before the fixed run; it serves
+        # (The PoC is already in the workdir, staged after SYNTH admitted it; it serves
         # the affected program, every mutant and every obfuscation.)
         progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
         if seed.app is None:
@@ -1722,7 +1730,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                    VexStatus.affected, None, out_dir, synth, m["obfuscations"],
                    recorder=recorder, run_id=run_id, parent_program_id=synth_pid,
                    parent_benign=parent_output(aff),
-                   salt=_reused_sample_id(reuse_from, seed.seed_id, "synth"))
+                   salt=_reused_sample_id(reuse_from, seed.seed_id, "synth"),
+                   fixed_run_on=fixed_run_on)
 
         # ---- status-changing mutations + their obfuscations ----
         # Transitive (P->M->L) seeds mutate the WRAPPER file M, not app.py. Cache
@@ -1990,6 +1999,10 @@ def aggregate(per_seed: list[dict], cost_in, cost_out) -> dict:
             "synth_attempts": synth_attempts, "mut_applied": mut_applied,
             "obf_attempted": obf_attempted, "obf_refused": obf_refused,
         },
+        # The parents the fixed run ran on (`--fixed-run`): no effect, effect, or no
+        # reading and why; recorded only (#186).
+        "fixed_run": fixed_run_summary([(m["seed_id"], m.get("fixed_run"), m.get("fixed_run_reason"))
+                                        for m in per_seed]),
         "synth_retries_to_first_affected": {
             "per_seed": {m["seed_id"]: m["synth"]["retries_to_first_affected"] for m in per_seed},
             "max": max(retries) if retries else None,
@@ -2042,6 +2055,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--cost-out", type=float, default=DEFAULT_COST_OUT)
     ap.add_argument("--db", dest="use_db", default=True, action=argparse.BooleanOptionalAction,
                     help="Materialize program bytes + index every sample in <out>/vexds.db (default on; --no-db to skip).")
+    ap.add_argument("--fixed-run", dest="fixed_run_on", default=False,
+                    action=argparse.BooleanOptionalAction,
+                    help="Also fire each admitted affected parent's PoC (and its affected "
+                         "variants') with the library at its fixed version, and record the "
+                         "reading in metrics.json (default off). It never rejects: the "
+                         "fixed-release run is an audit, `vexds audit fixed` (#186).")
     ap.add_argument("--temperature", type=float, default=None,
                     help="SYNTH sampling temperature for both backends (default: each "
                          "backend's own; recorded per target in sample.json)")
@@ -2104,7 +2123,8 @@ def main(argv: list[str] | None = None) -> None:
                 per_seed.append(run_seed(sid, args.out, args.retry_app, args.retry_poc,
                                          args.cost_in, args.cost_out, recorder=recorder,
                                          synthesize=args.synthesize,
-                                         reuse_from=args.reuse_app))
+                                         reuse_from=args.reuse_app,
+                                         fixed_run_on=args.fixed_run_on))
             except Exception as exc:  # noqa: BLE001
                 log.exception("seed %s crashed: %s", sid, exc)
                 per_seed.append({"seed_id": sid, "synth": {}, "mutants": [], "obfuscations": [],

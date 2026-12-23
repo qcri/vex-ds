@@ -1789,13 +1789,15 @@ def v_dyn(
     justification: str | None = None,
     feature_off_defs: list[dict] | None = None,
     poc_sink_calls: list[dict] | None = None,
+    capture_sink_args: bool = False,
 ) -> VDynResult:
     """One launch-deliver-observe-judge pass. `benign=True` runs the PoC with
     `--benign` (the benign run, see `v_dyn_baselined`); the verdict it returns is
     then not meant to be used, only its readings. `followup` probes (the benign
     run's) are checked after this run's own, from what they observed.
     `poc_sink_calls`: the sink calls a VCCA mutant's PoC run recorded, for its benign
-    run's `sink_args_constant` (#109)."""
+    run's `sink_args_constant` (#109). `capture_sink_args`: record the sink's calls in
+    this (attack) run too, for `poc_sink_args` (the fixed-run audit's step 2, #186)."""
     spec: VDynSpec = seed.verification.v_dyn
     app_path = sandbox.workdir / "app.py"
     runner_path = sandbox.workdir / "_vexds_runner.py"
@@ -1892,9 +1894,10 @@ def v_dyn(
         from vexds.verify.spec import staged_app_files
         env["VEXDS_FEATURE_OFF_FILES"] = json.dumps(sorted(staged_app_files(sandbox.workdir)))
     from vexds.verify.probes.registry import VCCA
-    if benign or justification == VCCA:
+    if benign or justification == VCCA or capture_sink_args:
         # The benign run records the sink's arguments (`benign_sink_args`, D5), and
-        # so does a VCCA mutant's PoC run (`poc_sink_args`, #109).
+        # so does a VCCA mutant's PoC run (`poc_sink_args`, #109) and the fixed-run
+        # audit's attack run (#186).
         env.update(sink_capture_env(seed))
         if benign:
             # Only the harmless run downloads a loopback URL the sink takes (P8):

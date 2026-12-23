@@ -125,7 +125,7 @@ class _Stop(Exception):
 
 def _stub_build(monkeypatch, tmp_path, freeze):
     """A direct seed's build up to its admitted parent, stubbed: SYNTH admits, the
-    fixed run is clean, `freeze` stands in for `freeze_cve_image`. Returns the order
+    fixed run (when asked for) is clean, `freeze` stands in for `freeze_cve_image`. Returns the order
     of the steps; the build stops at the parent's archive, the first record."""
     order = []
 
@@ -142,7 +142,7 @@ def _stub_build(monkeypatch, tmp_path, freeze):
         "synth": synth, "aff_verdict": SimpleNamespace(), "attempts": []})
     monkeypatch.setattr(run_rq1, "fixed_run", lambda sb, seed: order.append("fixed_run"))
     monkeypatch.setattr(run_rq1, "fixed_state", lambda reading: "clean")
-    monkeypatch.setattr(run_rq1, "apply_fixed_reading", lambda aff, reading: True)
+    monkeypatch.setattr(run_rq1, "record_fixed_reading", lambda aff, reading: None)
 
     def fake_freeze(purl, version, **kw):
         order.append("freeze")
@@ -161,7 +161,7 @@ def test_run_seed_freezes_an_admitted_direct_parent_after_the_fixed_run(tmp_path
     order = _stub_build(monkeypatch, tmp_path, lambda: LOCK)
     with pytest.raises(_Stop):
         run_rq1.run_seed(seed.seed_id, tmp_path / "out", retry_app=1, retry_poc=1,
-                         cost_in=0, cost_out=0)
+                         cost_in=0, cost_out=0, fixed_run_on=True)
     assert order == ["fixed_run", "freeze", "archive"]
     assert (tmp_path / "out" / seed.seed_id / "shared" / "requirements.lock").read_text() == LOCK
 
@@ -173,6 +173,6 @@ def test_a_freeze_failure_stops_the_build_before_any_record(tmp_path, seed, monk
     with pytest.raises(RuntimeError, match="not name==version"):
         run_rq1.run_seed(seed.seed_id, tmp_path / "out", retry_app=1, retry_poc=1,
                          cost_in=0, cost_out=0)
-    assert order == ["fixed_run", "freeze"]                # no program archived, no sample
+    assert order == ["freeze"]          # no fixed run by default (#186); no program archived, no sample
     shared = tmp_path / "out" / seed.seed_id / "shared"
     assert not (shared / "requirements.lock").exists()

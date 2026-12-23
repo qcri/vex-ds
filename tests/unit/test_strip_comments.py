@@ -187,8 +187,8 @@ def _admitted():
 
 def _stub_build(monkeypatch, tmp_path, app=APP, parent_verdict=None, fixed=True):
     """A direct seed's whole build, stubbed below the pipeline: SYNTH admits `app`
-    (written to the workdir, as the real loop does), the fixed run is clean
-    (`fixed`=False: it fires), every verdict admits; `parent_verdict(source)`, when
+    (written to the workdir, as the real loop does), the fixed run, when the build turns
+    it on, is clean (`fixed`=False: it fires; recorded only, #186), every verdict admits; `parent_verdict(source)`, when
     given, answers the parent's re-verification (expect_affected with the
     baseline). Returns the workdir and the sources `verify` was given after the
     parent; `verified.parent` lists the parent re-verifications' sources."""
@@ -200,6 +200,7 @@ def _stub_build(monkeypatch, tmp_path, app=APP, parent_verdict=None, fixed=True)
     verified = _Verified()
     verified.parent = []
     first = [None]          # SYNTH's verdict: the first fixed run is always clean
+    recorded = []
 
     @contextmanager
     def fake_open_sandbox(purl, version, **kwargs):
@@ -227,8 +228,9 @@ def _stub_build(monkeypatch, tmp_path, app=APP, parent_verdict=None, fixed=True)
     monkeypatch.setattr(run, "open_sandbox", fake_open_sandbox)
     monkeypatch.setattr(run, "synth_with_retry", fake_synth)
     monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
-    monkeypatch.setattr(run, "fixed_state", lambda reading: "clean")
-    monkeypatch.setattr(run, "apply_fixed_reading", lambda aff, reading: fixed or aff is first[0])
+    monkeypatch.setattr(run, "fixed_state",
+                        lambda reading: "clean" if fixed or not recorded else "fires")
+    monkeypatch.setattr(run, "record_fixed_reading", lambda aff, reading: recorded.append(aff))
     monkeypatch.setattr(run, "parent_sink_calls", lambda v: CALLS)
     monkeypatch.setattr(run, "verify", fake_verify)
     monkeypatch.setattr(dockersandbox, "freeze_cve_image", lambda *a, **kw: "PyYAML==5.3.1\n")
@@ -289,21 +291,18 @@ def test_a_refused_strip_makes_no_samples(tmp_path, monkeypatch):
     assert json.loads((out / "metrics.json").read_text())["synth"]["rejected_by"] == "comment_strip"
 
 
-@pytest.mark.parametrize("by, blamed", [("fixed_run", "seed"), ("comment_strip", "consumer")])
-def test_a_fresh_parent_rejected_after_v_is_blamed_and_not_reused(tmp_path, monkeypatch, by, blamed):
-    """#169 review: a parent SYNTH made in this run that the fixed run (the effect also
-    fires on the fixed release: the seed's facts) or the comment strip (the consumer's
+def test_a_fresh_parent_rejected_after_v_is_blamed_and_not_reused(tmp_path, monkeypatch):
+    """#169 review: a parent SYNTH made in this run that the comment strip (the consumer's
     code does not survive it) rejects has that blame and rej_reused 0, in its row and its
-    rejection.json alike."""
+    rejection.json alike. (The fixed run rejected too, blamed on the seed, until #186.)"""
     from vexds.store import db as dbmod
     from vexds.store import rejection
+    by, blamed = "comment_strip", "consumer"
     _stub_build(monkeypatch, tmp_path)
-    if by == "fixed_run":
-        monkeypatch.setattr(run, "apply_fixed_reading", lambda aff, reading: False)
-    else:
-        def refuse(source):
-            raise CommentStripRefused("tree check")
-        monkeypatch.setattr(run, "strip_comments", refuse)
+
+    def refuse(source):
+        raise CommentStripRefused("tree check")
+    monkeypatch.setattr(run, "strip_comments", refuse)
     seed = load_seed(DIRECT_SEED)
     rec = dbmod.Recorder(dbmod.connect(tmp_path / "out" / "vexds.db"), tmp_path / "out")
     m = run.run_seed(seed.seed_id, tmp_path / "out", retry_app=1, retry_poc=1,
@@ -457,7 +456,7 @@ def test_a_staged_app_keeps_its_comments(tmp_path, monkeypatch):
         "aff_verdict": _admitted(), "attempts": []})
     monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
     monkeypatch.setattr(run, "fixed_state", lambda reading: "clean")
-    monkeypatch.setattr(run, "apply_fixed_reading", lambda aff, reading: True)
+    monkeypatch.setattr(run, "record_fixed_reading", lambda aff, reading: None)
     monkeypatch.setattr(run, "strip_synthetic_parent", lambda *a: calls.append(a))
 
     def stop(*a, source, **kw):
@@ -624,10 +623,10 @@ def _not_admitted(source):
     return v
 
 
-def _build(tmp_path):
+def _build(tmp_path, fixed_run_on=False):
     seed = load_seed(DIRECT_SEED)
     m = run.run_seed(seed.seed_id, tmp_path / "out", retry_app=1, retry_poc=1,
-                     cost_in=0, cost_out=0)
+                     cost_in=0, cost_out=0, fixed_run_on=fixed_run_on)
     return m, tmp_path / "out" / seed.seed_id
 
 
@@ -647,25 +646,34 @@ def test_a_removed_docstring_re_verifies_the_parent_over_the_stripped_program(tm
     assert m["docstrings_stripped"] == {"app.py": 1}
     assert verified.parent == [stripped]                     # once, the stripped app
     assert m["parent_reverify"] == {"v_spec_ok": True, "v_stat_ok": True, "v_dyn_ok": True,
-                                    "admitted": True, "fixed_run": "clean"}
+                                    "admitted": True}              # no fixed run by default (#186)
     assert (out / "D" / "synth" / "code" / "app.py").read_text() == stripped
     assert m["counts"]["n_samples"] > 0
 
 
-@pytest.mark.parametrize("why", ["affected", "fixed_run", "error"])
+def test_a_re_verification_whose_fixed_run_fires_keeps_the_parent(tmp_path, monkeypatch):
+    """#186: with --fixed-run, the re-verification's fixed run is recorded only; an effect
+    on the fixed version no longer refuses the seed."""
+    _stub_build(monkeypatch, tmp_path, fixed=False)
+    m, out = _build(tmp_path, fixed_run_on=True)
+    assert m["parent_reverify"]["admitted"] is True and m["parent_reverify"]["fixed_run"] == "fires"
+    assert not m["synth"].get("rejected_by") and m["counts"]["n_samples"] > 0
+    assert (out / "D" / "synth" / "code" / "app.py").is_file()
+
+
+@pytest.mark.parametrize("why", ["affected", "error"])
 def test_a_failed_re_verification_restores_the_parent_and_refuses_the_seed(tmp_path, monkeypatch, why):
     """Without its docstrings the parent is no longer admitted (V_dyn sees no
-    effect, the fixed run fires, or the re-verification errors): the unstripped
-    files are put back and the seed is refused like a strip the tree check refuses;
-    nothing is mutated."""
+    effect, or the re-verification errors): the unstripped files are put back and the
+    seed is refused like a strip the tree check refuses; nothing is mutated."""
     def errors(source):
         raise RuntimeError("docker went away")
     workdir, verified = _stub_build(
-        monkeypatch, tmp_path, fixed=why != "fixed_run",
+        monkeypatch, tmp_path,
         parent_verdict={"affected": _not_admitted, "error": errors}.get(why))
     m, out = _build(tmp_path)
     assert m["synth"]["admitted"] is False and m["synth"]["rejected_by"] == "comment_strip"
-    assert {"affected": "v_dyn_ok failed", "fixed_run": "the fixed run fires",
+    assert {"affected": "v_dyn_ok failed",
             "error": "errored: docker went away"}[why] in m["synth"]["error"]
     assert m["parent_reverify"]["admitted"] is False
     assert m["counts"]["n_samples"] == 0 and verified == []      # no mutant, no twin verified
@@ -713,7 +721,7 @@ def test_a_transitive_parent_is_re_verified_in_the_image_over_the_stripped_m(tmp
     monkeypatch.setattr(run, "verify", fake_verify)
     monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
     monkeypatch.setattr(run, "fixed_state", lambda reading: "clean")
-    monkeypatch.setattr(run, "apply_fixed_reading", lambda aff, reading: True)
+    monkeypatch.setattr(run, "record_fixed_reading", lambda aff, reading: None)
     monkeypatch.setattr(dockersandbox, "ensure_app_image", lambda *a, **kw: "app-image-stripped-m")
     monkeypatch.setattr(progstore, "write_shared", stop)        # the first step after the strip
     with pytest.raises(_Stop):
