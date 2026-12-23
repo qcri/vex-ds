@@ -34,19 +34,41 @@ TOPK = 8
 DEFAULT_MODEL = "claude-sonnet-4-6"
 DEFAULT_SYNTH_MODEL = "claude-opus-4-6"
 
+#: The roles, kept apart (harvest-scale review 2026-12-16: the old prompt called the
+#: function the fix changed "the internal sink" and could not decline, so it picked
+#: classes, exceptions and stdlib re-exports while its own `why` said none was right).
 SYSTEM = (
-    "You identify the PUBLIC library API a consumer program calls to reach a "
-    "vulnerability. You are given the advisory, the vulnerability class, and "
-    "candidate symbols WITH their real signature and whether each is a public API "
-    "of the pinned package. Rank them MOST to LEAST likely to be the public entry "
-    "point a CONSUMER imports and calls. Rules: strongly prefer visibility=public "
-    "with a parameter that could carry attacker input; DEMOTE visibility=private, "
-    "DEMOTE visibility=not-in-package (it is a name from prose that does not exist "
-    "in this package), and treat changed_by_fix as the INTERNAL sink -- map UP to "
-    "the public caller rather than picking it. A stdlib primitive (pickle.loads, "
-    "subprocess.Popen) ranks high only if consumers call it directly. "
-    'Answer ONLY JSON: {"ranking": ["<names, best first>"], "why": "<one sentence>"}.'
+    "A vulnerability in a library is a path with three different roles. Keep them apart:\n"
+    "- ENTRY POINT: the public function or method of THIS package that a consumer "
+    "program calls, passing attacker-controlled data as an argument, and whose call "
+    "leads to the harmful effect. This is what you must find.\n"
+    "- ROOT CAUSE: the function whose logic is the flaw, usually what the fix changed "
+    "(changed_by_fix). Often an internal helper. It is the entry point only if "
+    "consumers call it directly with the attacker data.\n"
+    "- SINK: the dangerous operation the path ends in (open, write, subprocess, eval, "
+    "pickle.loads, urlopen, a socket connect). Usually stdlib or another package. "
+    "Never the entry point unless consumers call it directly on this package.\n"
+    "NEVER the entry point: a class or type only named for its constructor or as a "
+    "configuration/settings object, an exception class, a typing or stdlib name "
+    "re-exported by the package (Path, IO, typing.*), a Protocol or abstract base "
+    "method, a UI component class, a constant, a module.\n"
+    "Some vulnerabilities are reached only through an HTTP route, a CLI command or a "
+    "framework callback, not a Python call a consumer makes; then the entry point is "
+    "usually not among the candidates.\n"
+    "You get the advisory, the class, and candidate symbols with their signature (when "
+    "known), visibility in the pinned package, changed_by_fix and named_in_advisory. "
+    "Visibility not-in-package means the name is from prose and does not exist here.\n"
+    "Answer ONLY JSON: {\"entry_point\": \"<one candidate name, or null when NO "
+    "candidate is the entry point>\", \"entry_kind\": \"call|http_route|cli|callback|"
+    "unknown\", \"root_cause\": \"<the candidate that is the root cause, or null>\", "
+    "\"ranking\": [\"<candidate names, most to least likely entry point>\"], \"why\": "
+    "\"<one sentence>\"}. When several candidates are each a valid entry point, pick the "
+    "one a consumer most directly calls with the attacker data. Answer null only when NO "
+    "candidate is an entry point, rather than pick one you believe is wrong: a null sends "
+    "the CVE to a person, a wrong pick wastes a build."
 )
+
+ENTRY_KINDS = ("call", "http_route", "cli", "callback", "unknown")
 
 
 class JudgeUnavailable(RuntimeError):
@@ -63,6 +85,12 @@ class Verdict:
     tokens_in: int = 0
     tokens_out: int = 0
     cached: bool = False
+    # The judge found no candidate to be the entry point (entry_point null): the CVE
+    # goes to a person, the heuristic order is kept and never counts as judged.
+    abstained: bool = False
+    entry_kind: str | None = None       # ENTRY_KINDS, as the judge saw the entry point
+    root_cause: str | None = None       # the candidate it names as the root cause
+    suggested: str | None = None        # abstained, but named something not a candidate
     records: list[dict] = field(default_factory=list)
 
 
@@ -114,18 +142,42 @@ def dedup_advisory(descriptions: dict[str, str]) -> str:
     return "\n".join(parts)[:1500]
 
 
-def _parse(text: str, names: list[str]) -> tuple[list[str], str]:
+def _parse(text: str, names: list[str]) -> dict:
+    """The reply as {ranking, why, abstained, entry_kind, root_cause, suggested}.
+
+    `entry_point` null, or a name that is not a candidate, is an abstention: the
+    judge found no candidate to be the entry point (a name it made up is kept as
+    `suggested`, for the person who reviews the CVE, never as the pick). A chosen
+    entry point goes first in the ranking. A reply without `entry_point` (the
+    earlier format) ranks only. No usable reply: empty ranking, not abstained."""
+    empty = {"ranking": [], "why": "", "abstained": False, "entry_kind": None,
+             "root_cause": None, "suggested": None}
     try:
         out = json.loads(text[text.index("{"):text.rindex("}") + 1])
     except (ValueError, json.JSONDecodeError):
-        return [], ""
-    return [n for n in out.get("ranking", []) if n in names], str(out.get("why", ""))[:300]
+        return empty
+    if not isinstance(out, dict):
+        return empty
+    ranking = [n for n in out.get("ranking") or [] if n in names]
+    res = {**empty, "ranking": ranking, "why": str(out.get("why", ""))[:300],
+           "entry_kind": out.get("entry_kind") if out.get("entry_kind") in ENTRY_KINDS else None,
+           "root_cause": out.get("root_cause") if out.get("root_cause") in names else None}
+    if "entry_point" in out:
+        ep = out["entry_point"]
+        if isinstance(ep, str) and ep in names:
+            res["ranking"] = [ep] + [n for n in ranking if n != ep]
+        else:
+            res["abstained"] = True
+            if isinstance(ep, str) and ep.strip() and ep.strip().lower() not in ("null", "none"):
+                res["suggested"] = ep.strip()[:120]
+    return res
 
 
 def rank(vuln_id: str, category: str | None, advisory: str, records: list[dict],
          use_cache: bool = True) -> Verdict:
-    """Ask the model to order `records` (dicts with at least `name`). A reply
-    with no usable ranking is not cached, so the next run asks again."""
+    """Ask the model for the entry point among `records` (dicts with at least `name`)
+    and an order. A reply with neither a ranking nor an abstention is not cached, so
+    the next run asks again."""
     _load_env()
     model = os.environ.get("VEXDS_RECON_MODEL") or DEFAULT_MODEL
     synth = os.environ.get("VEXDS_ANTHROPIC_MODEL") or os.environ.get("ANTHROPIC_DEFAULT_OPUS_MODEL") \
@@ -140,25 +192,28 @@ def rank(vuln_id: str, category: str | None, advisory: str, records: list[dict],
         try:
             d = json.loads(cf.read_text())
             return Verdict(d["ranking"], d.get("why", ""), model, sha, model == synth,
-                           d.get("in", 0), d.get("out", 0), cached=True, records=records)
+                           d.get("in", 0), d.get("out", 0), cached=True, records=records,
+                           abstained=d.get("abstained", False), entry_kind=d.get("entry_kind"),
+                           root_cause=d.get("root_cause"), suggested=d.get("suggested"))
         except (ValueError, KeyError):
             pass
 
     client, model = _client()
-    base = dict(model=model, max_tokens=600, system=SYSTEM, messages=[{"role": "user", "content": user}])
+    base = dict(model=model, max_tokens=800, system=SYSTEM, messages=[{"role": "user", "content": user}])
     try:
         resp = client.messages.create(**base, thinking={"type": "adaptive"}, output_config={"effort": "low"})
     except TypeError:
         resp = client.messages.create(**base)          # an SDK without those parameters
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-    ranking, why = _parse(text, names)
+    p = _parse(text, names)
     u = getattr(resp, "usage", None)
     t_in, t_out = (getattr(u, "input_tokens", 0) or 0, getattr(u, "output_tokens", 0) or 0) if u else (0, 0)
-    if ranking:
+    if p["ranking"] or p["abstained"]:
         try:
             cf.parent.mkdir(parents=True, exist_ok=True)
-            cf.write_text(json.dumps({"ranking": ranking, "why": why, "in": t_in, "out": t_out,
-                                      "raw": text[:500]}))
+            cf.write_text(json.dumps({**p, "in": t_in, "out": t_out, "raw": text[:500]}))
         except OSError:
             pass
-    return Verdict(ranking, why, model, sha, model == synth, t_in, t_out, records=records)
+    return Verdict(p["ranking"], p["why"], model, sha, model == synth, t_in, t_out, records=records,
+                   abstained=p["abstained"], entry_kind=p["entry_kind"], root_cause=p["root_cause"],
+                   suggested=p["suggested"])

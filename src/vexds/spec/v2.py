@@ -96,6 +96,10 @@ class _File(_Strict):
     # one only needs accounting for when it is set.
     LLM_FIELDS: ClassVar[tuple[str, ...]] = ()
     OPTIONAL_LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.safe_alternatives_note",)
+    # [human] or [derived] fields a tool may draft: set by a person or a sure rule they need
+    # nothing; drafted (provenance by llm/auto, not verified) they must be listed in
+    # `unverified`, so the build refuses the seed until someone reviews them.
+    DRAFTABLE_FIELDS: ClassVar[tuple[str, ...]] = ()
 
     def field_value(self, dotted: str):
         o = self
@@ -107,10 +111,26 @@ class _File(_Strict):
     def _unverified_names_fields(self):
         # A typo in `unverified` (`sink.fqcall`) would leave a seed a draft for a
         # field that does not exist, while validation passed.
-        unknown = [f for f in self.unverified if f not in self.LLM_FIELDS]
+        allowed = self.LLM_FIELDS + self.DRAFTABLE_FIELDS
+        unknown = [f for f in self.unverified if f not in allowed]
         if unknown:
             raise ValueError(f"unverified lists {unknown}, which are not [llm] fields of this file "
-                             f"(those are {list(self.LLM_FIELDS) or 'none'})")
+                             f"(those are {list(self.LLM_FIELDS) or 'none'}"
+                             + (f"; draftable: {list(self.DRAFTABLE_FIELDS)}" if self.DRAFTABLE_FIELDS else "")
+                             + ")")
+        return self
+
+    @model_validator(mode="after")
+    def _drafts_accounted(self):
+        for f in self.DRAFTABLE_FIELDS:
+            val = self.field_value(f)
+            p = self.provenance.get(f)
+            drafted = val not in (None, "", []) and p is not None and p.by in ("llm", "auto") and not p.verified
+            if drafted and f not in self.unverified:
+                raise ValueError(f"{f!r} was drafted (by: {p.by}) but is not listed in `unverified`")
+            if f in self.unverified and not drafted:
+                raise ValueError(f"{f!r} is listed in `unverified` but is not a draft "
+                                 "(unset, or set by a person or verified)")
         return self
 
     @model_validator(mode="after")
@@ -435,6 +455,8 @@ class VSpec(_Strict):
 
 class VerificationFile(_File):
     LLM_FIELDS: ClassVar[tuple[str, ...]] = ("v_dyn.library_reach_function",)
+    # A witness the harvester guessed (a path CWE whose advisory says neither read nor write).
+    DRAFTABLE_FIELDS: ClassVar[tuple[str, ...]] = ("v_dyn.witness",)
 
     v_dyn: VDyn
     v_stat: VStat = Field(default_factory=VStat)

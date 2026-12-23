@@ -112,6 +112,7 @@ class Cand:
     public_api: bool = False          # a public callable of the pinned package
     named_in_text: bool = False       # its name appears in the advisory or patch
     unresolved: bool = False          # named in text, but the package has no such symbol
+    kind: str | None = None           # set by the kind check (harvest/kind.py) when it ran
 
     def base(self) -> int:
         return (4 * self.in_prose_dotted + 3 * self.in_prose_near + 3 * self.in_fix
