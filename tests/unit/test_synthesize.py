@@ -282,3 +282,51 @@ def test_the_app_keeps_the_app_answer_cap(monkeypatch):
     seen = _canned(monkeypatch, 'Reasoning {"poc_py": "no"}\n{"app_py": "x = 1\\n"}')
     r = synthesize(_seed(DIRECT), synth.TARGET_APP)
     assert seen["max_tokens"] == synth.APP_MAX_TOKENS and r.app_py == "x = 1\n"
+
+
+def _openai_client(monkeypatch, content):
+    """A stand-in OpenAI-path client that records what `_chat` sends."""
+    from types import SimpleNamespace as NS
+    sent = {}
+
+    class _Completions:
+        def create(self, **kw):
+            sent.update(kw)
+            return NS(choices=[NS(message=NS(content=content))],
+                      usage=NS(prompt_tokens=3, completion_tokens=4))
+
+    client = NS(chat=NS(completions=_Completions()))
+    monkeypatch.setattr(synth, "_client", lambda: (client, "openai", "m"))
+    return sent
+
+
+def test_the_openai_path_sends_the_answer_cap(monkeypatch):
+    """DeepSeek through the LiteLLM proxy (#193): the cap is sent on the OpenAI
+    path too, not only to Anthropic."""
+    sent = _openai_client(monkeypatch, "{}")
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    synth._chat(msgs, None, max_tokens=synth.POC_MAX_TOKENS)
+    assert sent["max_tokens"] == synth.POC_MAX_TOKENS
+    synth._chat(msgs, None)
+    assert sent["max_tokens"] == synth.APP_MAX_TOKENS
+
+
+def test_a_leading_think_block_is_dropped_before_parsing(monkeypatch):
+    """The reasoning's own braces never reach the JSON parser."""
+    raw = '<think>\nmaybe {"poc_py": "wrong"} or {broken\n</think>\n{"poc_py": "print(1)\\n"}'
+    _openai_client(monkeypatch, raw)
+    text, *_ = synth._chat([{"role": "system", "content": "s"},
+                            {"role": "user", "content": "u"}], None)
+    assert text == '{"poc_py": "print(1)\\n"}'
+    assert synth._extract_json_object(text, key="poc_py") == {"poc_py": "print(1)\n"}
+
+
+@pytest.mark.parametrize("raw, kept", [
+    ("<think>a</think>answer", "answer"),
+    ("  \n<think>\nx\ny\n</think>\n\n{}", "{}"),
+    ("no think block", "no think block"),
+    ("text <think>a</think> later", "text <think>a</think> later"),   # not leading
+    ("<think>never closed {", "<think>never closed {"),               # not closed
+])
+def test_strip_think_removes_only_a_leading_closed_block(raw, kept):
+    assert synth.strip_think(raw) == kept

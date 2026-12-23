@@ -141,10 +141,20 @@ def _client() -> tuple[OpenAI | AzureOpenAI, str, str]:
     return client, "openai", model
 
 
-#: The answer's token cap (Anthropic backends). A real app's PoC answers ran into
+#: The answer's token cap (every backend). A real app's PoC answers ran into
 #: 8,000 (#63: 2 of 3 read answers, a third cut off), so the PoC gets more room.
 APP_MAX_TOKENS = 8000
 POC_MAX_TOKENS = 16000
+
+
+_THINK = re.compile(r"\A\s*<think>.*?</think>\s*", re.DOTALL)
+
+
+def strip_think(text: str) -> str:
+    """The answer without a leading `<think>...</think>` block, which reasoning
+    models (DeepSeek) may return in the text before their answer; its braces would
+    otherwise be tried as JSON. Only a leading, closed block is removed."""
+    return _THINK.sub("", text, count=1)
 
 
 def _extract_json_object(text: str, key: str | None = None) -> dict:
@@ -368,7 +378,8 @@ def _chat(messages: list[dict], model: str | None,
           max_tokens: int = APP_MAX_TOKENS) -> tuple[str, str, str, int | None, int | None]:
     """One model call. Returns (raw text, backend, model id, prompt tokens,
     completion tokens). The three backends `_client` selects; `max_tokens` caps the
-    answer where the backend takes a cap (Anthropic)."""
+    answer on every backend (a reasoning model's thinking counts against it). A
+    leading `<think>...</think>` block of an OpenAI-path answer is dropped."""
     client, backend, default_id = _client()
     target_id = model or default_id
     if not target_id:
@@ -391,8 +402,9 @@ def _chat(messages: list[dict], model: str | None,
         return (raw, backend, target_id,
                 getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None))
     resp = client.chat.completions.create(
-        model=target_id, messages=messages, temperature=synth_temperature(backend))
-    raw = resp.choices[0].message.content or ""
+        model=target_id, messages=messages, temperature=synth_temperature(backend),
+        max_tokens=max_tokens)
+    raw = strip_think(resp.choices[0].message.content or "")
     usage = getattr(resp, "usage", None)
     return (raw, backend, target_id,
             getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None))
