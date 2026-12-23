@@ -736,7 +736,8 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
     A rejected attempt tells the next attempt at the blamed target why
     (`build/feedback.py`, #80): the app's prompt carries the last `fb.KEEP` app
     failures, the PoC's the last `fb.KEEP` PoC failures against the same app
-    (a new app starts the PoC's with none). Each record keeps the feedback its
+    (a new app starts the PoC's with none), and a PoC prompt also shows the last
+    rejected poc.py against that app under its feedback. Each record keeps the feedback its
     prompts carried (`feedback`). A PoC that does not handle `--benign` is
     rejected before it is verified, so no parent is admitted without the
     harmless check (#49 point 4).
@@ -768,6 +769,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
         rec["feedback"]["app"] = list(app_fb)
         given_app_fb = list(app_fb)
         poc_fb: list[str] = []
+        last_poc: str | None = None     # the last rejected poc.py against this app
         t0 = time.monotonic()
         try:
             app = given_app or synthesize(seed, TARGET_APP, feedback=app_fb or None)
@@ -804,7 +806,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                 t1 = time.monotonic()
                 try:
                     poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None,
-                                     context=context())
+                                     context=context(), previous_poc=last_poc)
                 except (ValueError, RuntimeError) as exc:
                     rec["poc_synth_s"] = round(time.monotonic() - t1, 3)
                     rec["error"] = f"poc: {type(exc).__name__}: {exc}"[:200]
@@ -832,7 +834,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                             seed_dir, rec["attempt"], files=app.app_files,
                             poc_py=pair.poc_py, verdict=None, error=rec["error"],
                             blamed=rejmod.blamed(rec["blame"]))
-                    poc_fb = fb.keep(poc_fb, fb.POC_NO_BENIGN)
+                    poc_fb, last_poc = fb.keep(poc_fb, fb.POC_NO_BENIGN), pair.poc_py
                     log.warning("  poc attempt %d.%d does not handle --benign", a, b)
                     continue
                 tv = time.monotonic()
@@ -879,7 +881,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                                     "regenerated, so the seed stops", a, b)
                     app_fb = fb.keep(app_fb, why)
                     break   # the app is at fault: regenerate it, not the PoC
-                poc_fb = fb.keep(poc_fb, why)
+                poc_fb, last_poc = fb.keep(poc_fb, why), pair.poc_py
     return {"attempts": attempts, "synth": None, "aff_verdict": None, "state": None}
 
 

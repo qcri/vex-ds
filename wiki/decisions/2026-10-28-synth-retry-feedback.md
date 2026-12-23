@@ -3,8 +3,8 @@ title: SYNTH retries tell the next attempt why the last one was rejected
 type: decision
 status: draft
 sources: [../../src/vexds/build/feedback.py, ../../src/vexds/build/run.py, ../../src/vexds/build/prompt.py, ../../src/vexds/build/synth.py, ../../src/vexds/verify/dyn.py, ../../src/vexds/verify/gate.py, ../../src/vexds/store/progstore.py, 2026-09-30-synth-targets.md]
-updated: 2026-10-28
-updated_by: claude
+updated: 2026-12-23
+updated_by: claude (vex-ds-v4-hs)
 ---
 
 Until 2026-10-28 a rejected attempt taught the next one nothing: `two_call_loop` (`build/run.py`)
@@ -53,7 +53,10 @@ names the failure that put the blame on that target.
   target, not the mechanics).
 - **Which target hears what.** The app's prompt carries the last 3 app failures; the PoC's prompt
   the last 3 PoC failures against the same app. A new app starts the PoC's history empty: the old
-  app's errors no longer apply.
+  app's errors no longer apply. **The last rejected poc.py** against the same app is shown under
+  its feedback (Jawed, 2026-12-23: a PoC retry was told why, but not shown the script it was
+  told about); only the last one, the earlier ones by their feedback alone. A new app shows none.
+  `PROMPT_VERSIONS` poc 9 (`regenerate.py`, `PREVIOUS_POC`; first attempts are unchanged).
 - **A PoC without `--benign` is rejected before verify** (#49 point 4, Jawed 2026-10-28). Without
   the flag the harmless run cannot measure and an unmeasured reading abstains, so the pair would be
   admitted unchecked. The loop checks the PoC's source (`dyn.knows_benign_source`, the same check

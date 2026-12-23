@@ -471,6 +471,55 @@ def test_a_poc_without_benign_is_retried_before_any_verify(model):
     assert m.calls[2][1] == [fb.POC_NO_BENIGN]
 
 
+def test_a_poc_retry_shows_the_last_rejected_script(monkeypatch):
+    """Jawed, 2026-12-23 (a bug): a PoC retry was told why its script was rejected but not
+    shown the script. The PoC prompt now carries the last rejected poc.py under its
+    feedback: the first prompt none, the second the first script, the third the second
+    script only."""
+    seed = load_seed(FIXTURE)
+    prompts: list[str] = []
+
+    def synthesize(seed, target, given=None, feedback=None, previous_poc=None, **_):
+        if target == "app":
+            return SynthResult(app_files={"app.py": "APP SOURCE\n"},
+                               per_target={"app": TargetProvenance("rho_app_v1", "m", "b", 1, 1)})
+        prompts.append(build_messages(seed, "poc", app_files=given.app_files, feedback=feedback,
+                                      previous_poc=previous_poc)[1]["content"])
+        n = len(prompts)
+        return SynthResult(poc_py=f"import sys\nB = '--benign' in sys.argv\nSCRIPT_{n} = {n}\n",
+                           per_target={"poc": TargetProvenance("rho_poc_v1", "m", "b", 1, 1)})
+
+    monkeypatch.setattr(run, "synthesize", synthesize)
+    m = Model([_v(output={"stderr": "e1"}), _v(output={"stderr": "e2"}), _v(admitted=True)])
+    out = run.two_call_loop(seed, 1, 3, candidate=m.candidate)
+    assert out["synth"] is not None and len(prompts) == 3
+    assert "SCRIPT_" not in prompts[0] and "rejected:" not in prompts[0]
+    assert "SCRIPT_1 = 1" in prompts[1] and "SCRIPT_2" not in prompts[1]
+    assert "SCRIPT_2 = 2" in prompts[2] and "SCRIPT_1" not in prompts[2]
+    # under the feedback it belongs to, before the output rule
+    assert prompts[1].index("e1") < prompts[1].index("SCRIPT_1") < prompts[1].index("OUTPUT --")
+
+
+def test_a_new_app_starts_its_pocs_without_a_rejected_script(monkeypatch):
+    """The script shown is the last one rejected against the same app; a new app starts
+    over, as its PoC feedback does."""
+    seed = load_seed(FIXTURE)
+    seen: list = []
+
+    def synthesize(seed, target, given=None, feedback=None, previous_poc=None, **_):
+        if target == "app":
+            return SynthResult(app_files={"app.py": "A\n"},
+                               per_target={"app": TargetProvenance("rho_app_v1", "m", "b", 1, 1)})
+        seen.append(previous_poc)
+        return SynthResult(poc_py=f"import sys\nB = '--benign' in sys.argv  # {len(seen)}\n",
+                           per_target={"poc": TargetProvenance("rho_poc_v1", "m", "b", 1, 1)})
+
+    monkeypatch.setattr(run, "synthesize", synthesize)
+    m = Model([_v(), _v(spec=False), _v(admitted=True)])
+    run.two_call_loop(seed, 2, 3, candidate=m.candidate)
+    assert seen[0] is None and seen[1].endswith("# 1\n") and seen[2] is None
+
+
 def test_a_poc_that_never_handles_benign_admits_nothing(model):
     m = model([], pocs=["print(1)\n"] * 3)
     out = run.two_call_loop(SEED, 1, 3, candidate=m.candidate)
