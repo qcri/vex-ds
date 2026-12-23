@@ -197,6 +197,7 @@ def _s(x):
 # returned the object is the sink, the package frame that handed it out the entry.
 import types
 _IN_PKG, RET_CODES, RET_CIDS, VIA, PRODUCER = {}, {}, {}, [], {}
+ENTRIES = set()          # (path, qualname) of each package function called from outside the package
 MAX_RET = 5000
 
 def _code_in_pkg(code):
@@ -254,6 +255,9 @@ def prof(frame, event, arg):
             if handed_out:
                 PRODUCER.clear()
         elif event == "call":
+            if _code_in_pkg(frame.f_code) and (frame.f_back is None or not _code_in_pkg(frame.f_back.f_code)) \
+                    and len(ENTRIES) < MAX_RET:
+                ENTRIES.add(_frame_info(frame)[:2])
             if RET_CODES:
                 rec = RET_CODES.get(frame.f_code)
                 if rec is not None:
@@ -408,7 +412,8 @@ busy[0] = True
 sys.setprofile(None)
 threading.setprofile(None)
 with open(out_path, "w") as f:
-    json.dump({"status": status, "events": events, "canary_port": canary_port}, f)
+    json.dump({"status": status, "events": events, "canary_port": canary_port,
+               "entries": sorted(map(list, ENTRIES))}, f)
 '''
 
 
@@ -418,6 +423,7 @@ class Run:
     status: str
     events: list[dict] = field(default_factory=list)
     output: str = ""                     # the driver's stdout and stderr, cut
+    entries: list = field(default_factory=list)   # [path, qualname] of each package function called from outside
 
 
 @dataclass
@@ -432,6 +438,10 @@ class Effect:
     # object the package handed out; weaker evidence: the driver did the effect), "canary" (a
     # request the canary received while the package ran).
     via: str = "frame"
+    # The driver turned on the fix's new setting on the fixed release only (VEXDS_RELEASE): the
+    # fix is opt-in and the default behaviour did not change (curl_cffi 0.15.0's
+    # allow_redirects="safe"). Kept only when the fixed run went through the same entry point.
+    opt_in: bool = False
 
 
 @dataclass
@@ -443,6 +453,8 @@ class Result:
     both: int = 0
     only_fixed: int = 0
     error: str | None = None
+    opt_in: bool = False                 # the driver reads VEXDS_RELEASE (opt-in fix mode)
+    opt_in_dropped: int = 0              # affected-only effects whose entry the fixed run never went through
 
     def to_dict(self):
         return asdict(self)
@@ -498,7 +510,21 @@ def _venv(dist: str, version: str, python: str, extra: list[str]) -> Path:
     return d
 
 
-def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bool = True, dist: str = "") -> Run:
+#: The environment variable that tells the driver which release it runs on, "affected" or "fixed",
+#: for a fix the caller has to opt into.
+RELEASE_ENV = "VEXDS_RELEASE"
+
+
+def opt_in_driver(driver: Path) -> bool:
+    """The driver behaves per release: it reads RELEASE_ENV."""
+    try:
+        return RELEASE_ENV in Path(driver).read_text(errors="replace")
+    except OSError:
+        return False
+
+
+def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bool = True, dist: str = "",
+            role: str = "") -> Run:
     with tempfile.TemporaryDirectory(prefix="sinkrun-", dir=os.environ.get("VEXDS_SINKRUN_TMP")) as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
@@ -513,7 +539,8 @@ def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bo
         try:
             proc = subprocess.run(cmd,
                            cwd=work, capture_output=True, text=True, timeout=TIMEOUT_S,
-                           env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)})
+                           env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work),
+                                **({RELEASE_ENV: role} if role else {})})
         except subprocess.TimeoutExpired:
             return Run(version, f"timeout after {TIMEOUT_S}s")
         if not out.exists():
@@ -527,7 +554,8 @@ def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bo
             if port and port != 80:          # outside the sandbox the canary's port is any free one
                 e["args"] = [a.replace(f":{port}", ":$PORT").replace(f"%3A{port}", "%3A$PORT") for a in e["args"]]
             evs.append(e)
-        return Run(version, d["status"], evs, ((proc.stdout or "") + (proc.stderr or ""))[-2000:])
+        return Run(version, d["status"], evs, ((proc.stdout or "") + (proc.stderr or ""))[-2000:],
+                   d.get("entries", []))
 
 
 def _sig(e: dict) -> tuple:
@@ -541,24 +569,32 @@ def _sig(e: dict) -> tuple:
 INCONCLUSIVE = ("timeout after", "tracer wrote nothing")
 
 
-def compare(package: str, affected: Run, fixed: Run) -> Result:
+def compare(package: str, affected: Run, fixed: Run, opt_in: bool = False) -> Result:
+    """The effects only the affected run has. With `opt_in` (the driver turned the fix's new
+    setting on for the fixed run only), an effect counts only when the fixed run went through
+    the same entry point: a driver that skipped the call on the fixed release proves nothing."""
     if fixed.status.startswith(INCONCLUSIVE):
         # An empty fixed trace would make every affected effect look affected-only (#191 review).
         return Result(package, affected, fixed, error=f"fixed run inconclusive: {fixed.status}")
     fixed_sigs = {_sig(e) for e in fixed.events}
     aff_sigs = {_sig(e) for e in affected.events}
-    only, seen = [], set()
+    fixed_entries = {tuple(e["entry"][:2]) for e in fixed.events} | {tuple(x[:2]) for x in fixed.entries}
+    only, seen, dropped = [], set(), 0
     for e in affected.events:
         s = _sig(e)
         if s in fixed_sigs or s in seen:
             continue
         seen.add(s)
+        if opt_in and tuple(e["entry"][:2]) not in fixed_entries:
+            dropped += 1
+            continue
         only.append(Effect(e["event"], e["args"], e["sink"], e["entry"],
                            any(MARKER in a for a in e["args"]), witness_of(e["event"], e["args"], "$W"),
-                           e.get("via", "frame")))
+                           e.get("via", "frame"), opt_in))
     only.sort(key=lambda x: (not x.marked, x.witness == "other"))
     return Result(package, affected, fixed, only,
-                  both=len(aff_sigs & fixed_sigs), only_fixed=len(fixed_sigs - aff_sigs))
+                  both=len(aff_sigs & fixed_sigs), only_fixed=len(fixed_sigs - aff_sigs),
+                  opt_in=opt_in, opt_in_dropped=dropped)
 
 
 def sinkrun(dist: str, tops: list[str], affected: str, fixed: str, driver: Path,
@@ -568,8 +604,8 @@ def sinkrun(dist: str, tops: list[str], affected: str, fixed: str, driver: Path,
         vf = _venv(dist, fixed, python, extra or [])
     except (RuntimeError, subprocess.SubprocessError) as e:
         return Result(dist, None, None, error=str(e))
-    return compare(dist, run_one(va, tops, driver, affected, sandbox, dist),
-                   run_one(vf, tops, driver, fixed, sandbox, dist))
+    return compare(dist, run_one(va, tops, driver, affected, sandbox, dist, "affected"),
+                   run_one(vf, tops, driver, fixed, sandbox, dist, "fixed"), opt_in_driver(driver))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -601,13 +637,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{a.dist}: affected {r.affected.version} [{r.affected.status}], fixed {r.fixed.version} "
           f"[{r.fixed.status}]; effects on both {r.both}, only fixed {r.only_fixed}, only affected "
           f"{len(r.only_affected)}")
+    if r.opt_in:
+        print(f"  opt-in fix mode: the driver turns the fix's setting on for the fixed release only "
+              f"({RELEASE_ENV}); {r.opt_in_dropped} effect(s) dropped, their entry point not run on the fixed release")
     for run in (r.affected, r.fixed):
         if run.output.strip():
             print(f"  [{run.version} output] " + run.output.strip().replace("\n", "\n  ")[-800:])
     for e in r.only_affected:
         print(f"  {'*' if e.marked else ' '} {e.witness:15} {e.event} {e.args}  sink {e.sink[1]} "
               f"({e.sink[0]}:{e.sink[2]}: {e.sink[3] if len(e.sink) > 3 else ''})  entry {e.entry[1]}"
-              + ("" if e.via == "frame" else f"  [via {e.via}]"))
+              + ("" if e.via == "frame" else f"  [via {e.via}]") + ("  [opt-in fix]" if e.opt_in else ""))
     return 0
 
 

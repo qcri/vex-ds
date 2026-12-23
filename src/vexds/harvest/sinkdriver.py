@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import sinkrun as SR
 
-PROMPT_VERSION = 3         # 3: the loopback canary, sent bytes, effects made with what the library returned
+PROMPT_VERSION = 4         # 3: the loopback canary, sent bytes, effects made with what the library returned; 4: opt-in fixes
 ROUNDS = 3
 EFFORT = "medium"         # low wrote scripts that missed the flaw (termux-sync, 3 rounds)
 MAX_TOKENS = 64000        # medium thought past 16k, then 32k tokens (3 of 18 audit seeds) before writing the script
@@ -59,6 +59,11 @@ starts on a fixed port) instead of mocking its transport: the bytes the library 
 globals or builtins), do the effect with what the library returned, in your script (for example \
 write `<work>/VEXMARK` with the returned `os` module's `open`). An effect made with an object the \
 library handed out is credited to the library.
+- If the fix only adds a setting the caller has to turn on (a new flag, option value or safe \
+mode) and the default behaviour did not change, read `os.environ["VEXDS_RELEASE"]` ("affected" \
+or "fixed") and pass that new setting only when it is "fixed", as an application that adopted the \
+fix would. Change nothing else between the two runs: the same call with the same attack input. \
+Use this only for an opt-in fix; when the fix changes the default, do not read VEXDS_RELEASE.
 - Catch exceptions from the library call and print them; print a short line saying whether the \
 effect happened. No pip, no subprocess of your own. Do not do the effect yourself with your own \
 imports: the tracer only credits effects that the library made or that used what it returned.
@@ -84,6 +89,7 @@ class Found:
     effect: dict | None = None
     witness: str | None = None
     rounds: list[Round] = field(default_factory=list)
+    opt_in: bool = False                 # found with the fix's setting turned on for the fixed run only
     model: str | None = None
     error: str | None = None
 
@@ -166,7 +172,12 @@ def feedback(r: SR.Result) -> str:
                 "the fix closed (for example a path or option the old and the new code both allow):\n"
                 + "\n".join(f"  {e['event']} {e['args'][:2]} at {e['sink'][1]}" for e in both[:8])
                 + "\nUse the fix diff: the input must pass the affected release's check and be refused by the "
-                  "check the fix added.")
+                  "check the fix added. If the fix only adds a setting the caller must turn on (the default "
+                  "did not change), use VEXDS_RELEASE to turn it on for the fixed release only.")
+    if r.opt_in and r.opt_in_dropped:
+        note += (f"\n\nYour script reads VEXDS_RELEASE, and {r.opt_in_dropped} affected-only effect(s) were dropped "
+                 "because on the fixed release the script never went through the same library entry point. Make "
+                 "the same call with the same input on both releases; only the fix's new setting may differ.")
     return (f"The script did not show the vulnerability: no effect carrying VEXMARK happened on the affected "
             f"release only.\n\nAffected {r.affected.version}:\n{show(r.affected)}\n\nFixed {r.fixed.version}:\n"
             f"{show(r.fixed)}\n\nEffects only on the affected release:\n{only}{note}\n\n"
@@ -238,6 +249,7 @@ def find(seed_dir: Path, out_dir: Path, rounds: int = ROUNDS, report: bool = Tru
             e = marked[0]
             res.found, res.sink, res.entry, res.witness = True, e.sink, e.entry, e.witness
             res.effect = {"event": e.event, "args": e.args, "via": e.via}
+            res.opt_in = e.opt_in
             break
         msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": feedback(r)}]
     (out_dir / "found.json").write_text(json.dumps(res.to_dict(), indent=1))
@@ -262,7 +274,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{d.name}: {'FOUND' if r.found else 'not found'} after {len(r.rounds)} round(s)"
               + (f": {r.witness} via {r.effect['event']} {r.effect['args'][:1]} sink {r.sink[1]} "
                  f"[{r.sink[3] if len(r.sink) > 3 else ''}] entry {r.entry[1]}"
-                 + ("" if r.effect.get("via", "frame") == "frame" else f" [via {r.effect['via']}]") if r.found else "")
+                 + ("" if r.effect.get("via", "frame") == "frame" else f" [via {r.effect['via']}]")
+                 + (" [opt-in fix]" if r.opt_in else "") if r.found else "")
               + (f"  ({r.error})" if r.error else ""), flush=True)
     (a.out / "summary.json").write_text(json.dumps(rows, indent=1))
     return 0

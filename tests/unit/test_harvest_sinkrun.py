@@ -311,3 +311,83 @@ for host in ("127.0.0.1", "169.254.169.254", "10.0.0.1", "1.1.1.1"):
                          env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "TMPDIR": str(tmp_path)})
     assert out.stdout.split("\n")[:4] == ["127.0.0.1 up", "169.254.169.254 up", "10.0.0.1 up", "1.1.1.1 blocked"], \
         out.stdout + out.stderr
+
+
+# ---- an opt-in fix: the fixed release only refuses when the caller turns the new setting on ----
+
+LIB_OPT_V1 = '''
+import os
+def save(root, name, data, safe=None):
+    if safe is not None:
+        raise TypeError("save() got an unexpected keyword argument 'safe'")
+    with open(os.path.join(root, name), "w") as f:
+        f.write(data)
+'''
+LIB_OPT_V2 = '''
+import os
+def save(root, name, data, safe=False):            # the fix: a new setting, off by default
+    path = os.path.realpath(os.path.join(root, name))
+    if safe and not path.startswith(os.path.realpath(root) + os.sep):
+        raise ValueError("outside")
+    with open(path, "w") as f:
+        f.write(data)
+'''
+DRIVER_OPT = '''
+import os, sys
+import demo
+w = sys.argv[1]
+os.makedirs(os.path.join(w, "root"))
+kw = {"safe": True} if os.environ.get("VEXDS_RELEASE") == "fixed" else {}
+try:
+    demo.save(os.path.join(w, "root"), "../VEXMARK", "VEXMARK", **kw)
+except ValueError as e:
+    print("refused", e)
+'''
+
+
+def _trace_as(tmp_path, lib, tag, role, driver):
+    import os
+    old = os.environ.get(SR.RELEASE_ENV)
+    os.environ[SR.RELEASE_ENV] = role                 # _trace passes no env of its own for this
+    try:
+        site = tmp_path / f"site-{tag}"
+        (site / "demo").mkdir(parents=True)
+        (site / "demo" / "__init__.py").write_text(lib)
+        work = tmp_path / f"work-{tag}"
+        work.mkdir()
+        (tmp_path / f"t-{tag}.py").write_text(SR.TRACER)
+        (tmp_path / f"d-{tag}.py").write_text(driver)
+        out = tmp_path / f"out-{tag}.json"
+        subprocess.run([sys.executable, str(tmp_path / f"t-{tag}.py"), str(out), "demo", str(tmp_path / f"d-{tag}.py"),
+                        str(work), ""], check=True, cwd=work,
+                       env={"PYTHONPATH": str(site), "VEXDS_TRACER_SITE": str(site), "PATH": "/usr/bin:/bin",
+                            SR.RELEASE_ENV: role})
+    finally:
+        if old is None:
+            os.environ.pop(SR.RELEASE_ENV, None)
+        else:
+            os.environ[SR.RELEASE_ENV] = old
+    d = json.loads(out.read_text())
+    for e in d["events"]:
+        e["args"] = [a.replace(str(work.resolve()), "$W") for a in e["args"]]
+    return SR.Run(tag, d["status"], d["events"], entries=d["entries"])
+
+
+def test_an_opt_in_fix_shows_when_the_driver_turns_it_on_for_the_fixed_run_only(tmp_path):
+    drv = tmp_path / "drv.py"
+    drv.write_text(DRIVER_OPT)
+    assert SR.opt_in_driver(drv) and not SR.opt_in_driver(tmp_path / "missing.py")
+    aff = _trace_as(tmp_path, LIB_OPT_V1, "v1", "affected", DRIVER_OPT)
+    fix = _trace_as(tmp_path, LIB_OPT_V2, "v2", "fixed", DRIVER_OPT)
+    res = SR.compare("demo", aff, fix, opt_in=True)
+    (e,) = [e for e in res.only_affected if e.marked]
+    assert e.opt_in and e.args == ["$W/VEXMARK", "write"] and res.opt_in and res.opt_in_dropped == 0
+
+
+def test_an_opt_in_driver_that_skips_the_call_on_the_fixed_release_proves_nothing(tmp_path):
+    skip = DRIVER_OPT.replace("try:\n", "try:\n    if kw: raise SystemExit(0)\n")
+    aff = _trace_as(tmp_path, LIB_OPT_V1, "v1", "affected", skip)
+    fix = _trace_as(tmp_path, LIB_OPT_V2, "v2", "fixed", skip)
+    res = SR.compare("demo", aff, fix, opt_in=True)
+    assert res.only_affected == [] and res.opt_in_dropped == 1
+    assert [e.marked for e in SR.compare("demo", aff, fix).only_affected] == [True]   # without the check
