@@ -121,6 +121,95 @@ def test_the_app_failing_a_harmless_input_shows_its_benign_output():
 
 
 # --------------------------------------------------------------------------
+# Every key of the blame table: blame(), the feedback and the table agree
+# --------------------------------------------------------------------------
+
+
+#: The feedback's sentences by the target they address (a paragraph's first line is one).
+APP_SENTENCES = (fb.SINK_NOT_CALLED, fb.FLOW_NOT_SEEN, fb.APP_DID_NOT_RUN, fb.APP_FAILED_HARMLESS,
+                 fb.APP_SKIPPED_CALL_HARMLESS, fb.EFFECT_NOT_FROM_LIBRARY, fb.LIBRARY_PART_NOT_REACHED)
+POC_SENTENCES = (fb.POC_CAUSED_EFFECT, fb.POC_BENIGN_HAD_EFFECT, fb.POC_NOT_DELIVERED,
+                 fb.POC_BENIGN_NOT_DELIVERED, fb.POC_BENIGN_OFF_PATH, fb.EFFECT_DID_NOT_APPEAR,
+                 fb.POC_CALL_NOT_REACHED, fb.POC_ROOT_CAUSE_NOT_REACHED, fb.POC_SINK_NOT_REACHED,
+                 fb.POC_NO_BENIGN)
+#: Keys a SYNTH verdict cannot carry: set where the attempt is rejected outside V (a PoC
+#: without --benign, two_call_loop; the comment strip, build/run.py), or read only (a
+#: pre-#186 fixed run).
+_NOT_FROM_A_VERDICT = {"unverified", "comment_strip", "fixed_run"}
+
+
+def _table_keys():
+    from vexds.store import rejection
+    return sorted(k for k in rejection.BLAMED_BY_CAUSE if k not in _NOT_FROM_A_VERDICT)
+
+
+def _verdict_of(key: str):
+    """A minimal rejected verdict whose deciding cause is `key`'s (`<cause>[+effect]`):
+    the attack run has the effect when the key says so, when the cause is an effect
+    (`Pass_eps_order`), and when the attack passed (an x_h cause)."""
+    from vexds.store import rejection
+    cause, _, plus = key.partition("+")
+    effect = bool(plus) or cause == "x_a:Pass_eps_order" or cause.startswith("x_h:")
+    ns = SimpleNamespace
+    spec, stat, refused, failed = True, True, None, []
+    x_a = dict(eff=["fs_region"] if effect else [])
+    if cause == "v_spec":
+        spec, failed = False, [("x_a", "Pass_c_P")]
+    elif cause == "v_stat":
+        stat = False
+    elif cause in (rejection.CHAIN_INCOMPLETE, rejection.NO_ROW):
+        refused = cause
+    else:
+        run_name, _, name = cause.partition(":")
+        failed = [(run_name, name)]
+        if cause == "x_a:Client":       # the PoC acted itself
+            x_a.update(client=False, poc_actions=[{"event": "open", "target": "/w/x"}])
+        if cause == "x_a:Pass_recv":
+            x_a.update(delivered=False)
+    return ns(v_spec=ns(ok=spec), v_stat=ns(ok=stat), v_stat_required=True, admitted=False,
+              v_dyn=fake_v_dyn(ok=False, failed=failed, refused=refused, x_a=run_obs("x_a", **x_a),
+                               app_output={"stderr": "Traceback: boom"})), effect
+
+
+def test_every_cause_a_verdict_can_carry_is_a_key_here():
+    from vexds.store import rejection
+    base = {k.partition("+")[0] for k in _table_keys()}
+    assert set(rejection.SYNTH_CHECKS) | {rejection.NO_ROW} == base
+    assert _NOT_FROM_A_VERDICT < set(rejection.BLAMED_BY_CAUSE)
+
+
+@pytest.mark.parametrize("key", _table_keys())
+def test_blame_and_feedback_follow_the_table(key):
+    """For each key of BLAMED_BY_CAUSE: blame() picks the target the table names; the
+    feedback for that target speaks to it (an app sentence for the app, a PoC sentence for
+    the PoC); and only a missing effect (x_a:Pass_eps) gets the bare "The effect did not
+    appear." A refusal stops the seed: no feedback is written (two_call_loop)."""
+    from vexds.store import rejection
+    v, effect = _verdict_of(key)
+    cause = key.partition("+")[0]
+    target = run.blame(v)
+    assert rejection.blamed(target) == rejection.blamed_by(cause, effect) == rejection.BLAMED_BY_CAUSE[key]
+    if target == run.TARGET_SEED:
+        return
+    first = fb.retry_feedback(v, target, SEED).split("\n")[0]
+    sentences = APP_SENTENCES if target == "app" else POC_SENTENCES
+    assert first in {s.format(fq_call="yaml.full_load") for s in sentences}, (key, target, first)
+    assert (first == fb.EFFECT_DID_NOT_APPEAR) == (key == "x_a:Pass_eps"), (key, first)
+
+
+def test_client_not_measured_with_an_effect_is_the_scripts():
+    """The PoC tracer left no record (poc_actions None, Client not measured) and the effect
+    appeared: nothing shows the library made it, so the PoC is retried and told to only
+    deliver input; not "the effect did not appear", not the app's "did not cause it"."""
+    v = _v(effect=True, failed=[("x_a", "Client")])
+    v.v_dyn.runs[0].update(client=None, poc_actions=None)
+    assert run.blame(v) == "poc"
+    text = fb.retry_feedback(v, "poc", SEED)
+    assert text.startswith(fb.POC_CAUSED_EFFECT)
+    assert fb.EFFECT_DID_NOT_APPEAR not in text and "did not cause it" not in text
+
+
+# --------------------------------------------------------------------------
 # Decision 8: nothing about the checks
 # --------------------------------------------------------------------------
 
