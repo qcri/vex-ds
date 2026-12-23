@@ -437,3 +437,43 @@ def test_a_poc_context_value_is_passed_as_is(script, monkeypatch):
     ctx = SimpleNamespace(library_source="src")
     run.two_call_loop(SEED, 5, 3, candidate=s.candidate, poc_context=ctx)
     assert seen[1] is ctx
+
+
+# --------------------------------------------------------------------------
+# a verdict V_dyn refused before any run
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("refusal", ["chain_incomplete", "no_row"])
+def test_a_refused_verdict_blames_the_seed(refusal):
+    """Nothing ran (runs=[], so `runnable` is False): not "the app did not start", and
+    not V_spec either; the table's blame for the refusal, the seed."""
+    from vexds.store import rejection
+    v = SimpleNamespace(v_spec=SimpleNamespace(ok=False), v_stat=SimpleNamespace(ok=False),
+                        v_stat_required=True, admitted=False, v_dyn=fake_v_dyn(refused=refusal))
+    assert not v.v_dyn.runnable
+    assert run.blame(v) == run.TARGET_SEED
+    assert rejection.blamed(run.blame(v)) == rejection.BLAMED_BY_CAUSE[refusal] == "seed"
+
+
+@pytest.mark.parametrize("refusal", ["chain_incomplete", "no_row"])
+def test_a_refused_verdict_stops_the_seed_and_is_recorded_with_its_cause(script, tmp_path,
+                                                                         monkeypatch, refusal):
+    """A refusal before any run cannot be fixed by a new app or PoC: the first one stops
+    the seed's SYNTH (no further model call), and the attempt goes to D_rej with the
+    refusal as its cause, blamed on the seed."""
+    import json
+    from vexds.store import rejection
+    monkeypatch.setattr(run.dbmod, "verdict_summary", lambda v: {
+        "v_spec_ok": v.v_spec.ok, "v_stat_ok": v.v_stat.ok, "v_dyn_ok": v.v_dyn.ok,
+        "admitted": v.admitted, "evidence": {"v_dyn": v.v_dyn.to_dict()}})
+    refused = SimpleNamespace(v_spec=SimpleNamespace(ok=True), v_stat=SimpleNamespace(ok=True),
+                              v_stat_required=True, admitted=False,
+                              v_dyn=fake_v_dyn(refused=refusal))
+    s = script([refused, _breakdown(admitted=True)])
+    out = run.two_call_loop(SEED, 3, 3, candidate=s.candidate, seed_dir=tmp_path)
+    assert s.calls == ["app", "poc"] and s.staged == ["app1+poc1"]
+    assert out["synth"] is None and len(out["attempts"]) == 1
+    assert out["attempts"][0]["blame"] == "seed"
+    rec = json.loads((tmp_path / "D_rej" / "synth.attempt-0" / rejection.FILE).read_text())
+    assert (rec["rej_cause"], rec["rej_blamed"]) == (refusal, "seed")

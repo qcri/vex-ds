@@ -58,6 +58,9 @@ from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supporte
 from vexds.build.strip_comments import CommentStripRefused, strip_comments  # noqa: E402
 from vexds.sandbox import open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
+#: blame() of a verdict V_dyn refused before any run (the seed's chain incomplete, its class
+#: with no row): neither target can fix it, so the seed's SYNTH stops (rej_blamed `seed`).
+TARGET_SEED = "seed"
 from vexds.build import feedback as fb  # noqa: E402
 from vexds.build.synth import (SynthResult, TargetProvenance, choose_wrapper_name,  # noqa: E402
                                safe_relpath, synthesize)
@@ -300,7 +303,12 @@ def blame(v) -> str:
     missing effect, an acting PoC, the chain stopping inside a sound P with no effect, or a
     harmless input that misses the chain blame the PoC; an effect before the sink, the
     chain stopping inside P with an effect, or P failing the harmless input, the app. No
-    deciding cause: the PoC."""
+    deciding cause: the PoC. A verdict V_dyn refused before any run (`chain_incomplete`,
+    `no_row`: nothing ran) blames the seed, `TARGET_SEED`, before anything else: its cause
+    is the refusal (`rejection.synth_cause`), not V_spec, and not an app that never
+    started."""
+    if getattr(v.v_dyn, "refused", None):
+        return TARGET_SEED
     if not v.v_spec.ok:
         return TARGET_APP
     if v.v_stat_required and not v.v_stat.ok:
@@ -857,6 +865,13 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                         seed_dir, rec["attempt"], files=app.app_files,
                         poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v),
                         blamed=rejmod.blamed(rec["blame"]))
+                if rec["blame"] == TARGET_SEED:
+                    # V_dyn refused the seed before any run: no app or PoC can change
+                    # that, so no retry is paid for (recorded above with its cause).
+                    log.warning("  attempt %d.%d: V_dyn refused the seed (%s); the seed stops",
+                                a, b, v.v_dyn.refused)
+                    return {"attempts": attempts, "synth": None, "aff_verdict": None,
+                            "state": None}
                 why = fb.retry_feedback(v, rec["blame"], seed)
                 if rec["blame"] == TARGET_APP:
                     if given_app is not None:

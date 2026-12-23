@@ -14,7 +14,8 @@ run`) or, for a dataset built before them, by `vexds migrate-stores`.
                mut, obf_rejected: the failed roles, e.g. `v_dyn` or `v_stat+v_dyn`, or
                       V_dyn's refusal before any run (`chain_incomplete`, `no_row`)
                obf_refused: reversal_failed | not_runnable
-    rej_blamed synth only: consumer | poc | seed (the attempt's blame), NULL when unknown;
+    rej_blamed synth only: consumer | poc | seed (the attempt's blame; seed: V_dyn refused
+               it before any run), NULL when unknown;
                the comment strip blames the consumer, a pre-#186 fixed run the seed
                (`BLAMED_BY_CAUSE`, `blamed_by`)
     rej_reused 1 for a candidate taken from an earlier build (`vexds build --reuse-app`)
@@ -72,6 +73,8 @@ NOT_RUNNABLE = "not_runnable"
 NOT_RUNNABLE_TEXT = "not runnable"
 
 #: A SYNTH attempt's blame (build/run.py `blame`: the target to regenerate) as rej_blamed.
+#: `seed`: V_dyn refused the seed before any run (`chain_incomplete`, `no_row`); nothing is
+#: regenerated, the seed's SYNTH stops.
 BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
 #: A key `<cause>+effect` of BLAMED_BY_CAUSE: who `<cause>` blames when the attack run had an
 #: effect (`blamed_by`); without such a key the effect does not change the cause's blame.
@@ -125,13 +128,16 @@ def blamed_by(cause: str | None, effect: bool = False) -> str | None:
 
 
 def deciding_cause(causes, effect: bool = False) -> str | None:
-    """V_dyn's deciding cause among the failed `causes`, the attempt's rej_cause: the first of
-    `V_DYN_CHECKS`, except when P was not Ok on the harmless input (`HARMLESS_NOT_OK`) and
+    """V_dyn's deciding cause among the failed `causes`, the attempt's rej_cause: a refusal
+    before any run (`chain_incomplete`, `no_row`), else the first of `V_DYN_CHECKS`, except when P was not Ok on the harmless input (`HARMLESS_NOT_OK`) and
     the first cause blames the PoC (or is that one): then the PoC's own fault decides when
     there is one (`_BEFORE_NOT_OK`: it acted itself, its harmless input made the effect),
     else `HARMLESS_NOT_OK`; 3eda3dbc's blame order. `effect`: the attack run had one. None
     when no cause failed."""
     causes = list(causes)
+    refused = next((c for c in causes if c in (CHAIN_INCOMPLETE, NO_ROW)), None)
+    if refused is not None:
+        return refused
     first = first_v_dyn_cause(causes)
     if HARMLESS_NOT_OK in causes and (first == HARMLESS_NOT_OK
                                       or blamed_by(first, effect) == BLAMED["poc"]):
@@ -152,7 +158,7 @@ def record(kind: str, cause: str, blamed: str | None = None, reused: bool = Fals
 
 
 def blamed(target: str | None) -> str | None:
-    """rej_blamed of an attempt whose blame was `target` (app | poc), None when unknown."""
+    """rej_blamed of an attempt whose blame was `target` (app | poc | seed), None when unknown."""
     return BLAMED.get(target) if target else None
 
 
@@ -174,9 +180,11 @@ def synth_cause(verdict: dict | None, error: str | None = None) -> str:
     stored before V_dyn's chain trace (probe readings) is not read: `dyn.OldVerdict`."""
     if verdict is None:
         return UNVERIFIED if is_unverified(error) else OTHER
-    if verdict.get("v_spec_ok") is False and not _v_dyn(verdict).get("refused"):
-        return "v_spec"
     v_dyn = _v_dyn(verdict)
+    if v_dyn.get("refused"):
+        return v_dyn["refused"]
+    if verdict.get("v_spec_ok") is False:
+        return "v_spec"
     cause = deciding_cause(v_dyn.get("causes") or (), attack_effect(v_dyn.get("runs")))
     if cause is not None:
         return cause
