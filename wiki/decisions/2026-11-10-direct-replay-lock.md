@@ -3,8 +3,8 @@ title: Direct samples keep a frozen lock for replay; requirements.txt unchanged
 type: decision
 status: draft
 sources: [../../src/vexds/build/run.py, ../../src/vexds/store/progstore.py, ../../src/vexds/sandbox/docker.py, ../../tests/unit/test_direct_replay_lock.py, ../../tests/integration/test_frozen_lock_docker.py, ../../handoff/2026-11-10-direct-replay-lock.md]
-updated: 2026-11-10
-updated_by: claude (session vex-ds-v4-8f, for Jawed)
+updated: 2026-12-23
+updated_by: claude (session fec4c9dd, for Jawed)
 ---
 
 A direct sample's replay now installs the dependency versions the sample was admitted with. The
@@ -47,9 +47,10 @@ seeds' manifest would change the `requirements.txt` that VEX tools read
    same version, so the hash check of the replaced file holds.
 4. **Samples built before this change** have no lock and get the old Dockerfile line, unchanged.
 5. **Not changed.** `requirements.txt`, `program_requirements`, `build_manifest`, `nat inputs`,
-   the DB's `pinned_deps`, and the build-time images (the build still verifies in
-   `ensure_cve_image`'s image; the lock is a record of it). `vexds run` (the one-seed command in
-   `cli/__init__.py`) does not freeze.
+   the DB's `pinned_deps`, and ~~the build-time images (the build still verifies in
+   `ensure_cve_image`'s image; the lock is a record of it)~~ (superseded by
+   [[2026-12-23-seed-lock]]: a seed keeps its lock beside seed.yaml and the per-CVE image
+   installs it). `vexds run` (the one-seed command in `cli/__init__.py`) does not freeze.
 
 Choices taken with the recommended option are listed for Jawed in `.claude/FREEZE-DECISIONS.md`
 (main checkout, entries "vex-ds-v4-8f · direct replay lock").
@@ -76,5 +77,6 @@ Choices taken with the recommended option are listed for Jawed in `.claude/FREEZ
   byte-identical ([[2026-11-10-direct-replay-lock-run]]). That run's lock was frozen before `--all`.
 
 ## See also
+- [[2026-12-23-seed-lock]] - the build-time image installs the seed's own lock (supersedes point 5's build-time images)
 - [[2026-11-09-transitive-seeds-no-app-block]] - the freeze for synthetic transitive seeds, reused here
 - [[2026-09-28-dataset-layout]] - `shared/` and the replay context

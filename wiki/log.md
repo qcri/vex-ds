@@ -984,3 +984,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-20] decision | #186 open questions decided | claude (vex-ds-v4-hs)
 - decisions/2026-12-17-fixed-run-audit, section "Decided" (Jawed): dropped calls give `delivery_not_recorded` even with an api_c call; only api_c's own calls count (the Head class's constructor only when api_c is the class); a container with no reading is `no_reading` with `no_reading_image`; `harmless_not_measured`, `no_reading` and the old-build report rows stay; RQ4 checks every `attack_not_delivered` row by hand.
+
+## [2026-12-23] decision | a seed keeps its lock (reproducible per-CVE image) | claude (session fec4c9dd)
+- decisions/2026-12-23-seed-lock (new, draft; option A, Jawed 2026-12-23): `<seed folder>/requirements.lock` pins the per-CVE image (`--no-deps`, tag `_l<hash>`), synthetic transitive freezes reproduce it, the fixed run installs the fix over it; without one the build resolves as before and writes the admitted parent's frozen lock into the seed folder. decisions/2026-11-10-direct-replay-lock: "build-time images" under Not changed marked superseded; 2026-11-09-transitive-seeds-no-app-block notes that today's dependencies now apply to a seed's first build only. No seed lock backfilled yet.
