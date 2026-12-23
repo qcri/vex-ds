@@ -115,6 +115,7 @@ CAUSES = [
     ("x_h:notEff", "PoC", "the harmless input causes the effect"),
     ("v_stat", "consumer", r"$V_{\text{stat}}$ finds no path to the sink"),
     (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
+    (rej.BASELINE_CHECK, "PoC", "baseline: refused by the post-session check (not verified)"),
     (rej.COMMENT_STRIP, "-", "comment strip changes the app"),
     (rej.OTHER, "-", "other"),
 ]

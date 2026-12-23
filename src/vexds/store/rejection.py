@@ -64,6 +64,9 @@ SYNTH_CHECKS = ("v_spec",) + V_DYN_CHECKS + ("v_stat",)
 FIXED_RUN = "fixed_run"
 COMMENT_STRIP = "comment_strip"
 UNVERIFIED = "unverified"
+#: The coding-agent baseline's post-session check refused the try before V (build/baseline.py:
+#: an import outside the lock, the given app or the pin changed, no poc.py).
+BASELINE_CHECK = "baseline_check"
 OTHER = "other"
 #: An OBF rewrite refused as faulty (P11): the rename-back check fails, or its app
 #: does not start.
@@ -107,7 +110,7 @@ BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed
                    "x_h:Pass_recv": "poc", "x_h:Ok": "consumer", "x_h:notEff": "poc",
                    **{f"x_h:Pass_{s}{o}": "consumer" for s in ("c_P", "api_c") for o in ("", "_order")},
                    **{f"x_h:Pass_{s}{o}": "poc" for s in ("F_c", "H_c") for o in ("", "_order")},
-                   "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
+                   "v_stat": "consumer", UNVERIFIED: "poc", BASELINE_CHECK: "poc", FIXED_RUN: "seed",
                    COMMENT_STRIP: "consumer"}
 #: P not Ok on the harmless input. It decides before a cause that only says the PoC's input
 #: fell short (Jawed, 2026-12-23: checked before any PoC fallback, as 3eda3dbc's blame did),
@@ -162,9 +165,15 @@ def blamed(target: str | None) -> str | None:
     return BLAMED.get(target) if target else None
 
 
+#: The error prefix of an attempt the coding-agent baseline's post-session check refused
+#: (build/baseline.py: an import outside the lock, the given app or the pin changed).
+CHECK_ERROR = "check: "
+
+
 def is_unverified(error: str | None) -> bool:
-    """The error of an attempt whose PoC does not take --benign (rejected before V)."""
-    return bool(error) and "--benign" in error
+    """The error of an attempt rejected before V: its PoC does not take --benign, or the
+    baseline's post-session check refused it."""
+    return bool(error) and ("--benign" in error or error.startswith(CHECK_ERROR))
 
 
 def is_infra_error(stored: dict) -> bool:
@@ -179,6 +188,8 @@ def synth_cause(verdict: dict | None, error: str | None = None) -> str:
     with no verdict. A verdict
     stored before V_dyn's chain trace (probe readings) is not read: `dyn.OldVerdict`."""
     if verdict is None:
+        if error and error.startswith(CHECK_ERROR):
+            return BASELINE_CHECK
         return UNVERIFIED if is_unverified(error) else OTHER
     v_dyn = _v_dyn(verdict)
     if v_dyn.get("refused"):

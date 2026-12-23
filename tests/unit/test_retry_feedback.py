@@ -133,9 +133,9 @@ POC_SENTENCES = (fb.POC_CAUSED_EFFECT, fb.POC_BENIGN_HAD_EFFECT, fb.POC_NOT_DELI
                  fb.POC_CALL_NOT_REACHED, fb.POC_ROOT_CAUSE_NOT_REACHED, fb.POC_SINK_NOT_REACHED,
                  fb.POC_NO_BENIGN)
 #: Keys a SYNTH verdict cannot carry: set where the attempt is rejected outside V (a PoC
-#: without --benign, two_call_loop; the comment strip, build/run.py), or read only (a
-#: pre-#186 fixed run).
-_NOT_FROM_A_VERDICT = {"unverified", "comment_strip", "fixed_run"}
+#: without --benign or refused by the baseline's check, two_call_loop; the comment strip,
+#: build/run.py), or read only (a pre-#186 fixed run).
+_NOT_FROM_A_VERDICT = {"unverified", "baseline_check", "comment_strip", "fixed_run"}
 
 
 def _table_keys():
