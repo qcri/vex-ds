@@ -3,7 +3,7 @@ topic: a coding-agent baseline to compare SYNTH against (same model, DeepSeek to
 status: in-progress
 owner: claude (vex-ds-v4-5a); code by a background agent
 created: 2026-12-17
-branch: vex-ds-v4-5a/opencode-baseline (on PR #189's branch vex-ds-v4-hs/vdyn-chain @ 216254c4)
+branch: vex-ds-v4-5a/opencode-baseline (on PR #189's branch vex-ds-v4-hs/vdyn-chain, merged up to e367ab8a)
 ---
 
 ## Goal
@@ -21,7 +21,7 @@ baseline is OpenCode with DeepSeek** (may change later).
   a baseline.
 - Session transcript `a9a09b05` (12-15/16) restarted the topic and drew a whiteboard for a redesign; the board is
   in another claude.ai organization, and one question on it is unanswered. Ask Jawed for the link.
-- Nothing implemented.
+- Implemented so far: only the SYNTH DeepSeek fix (step 2 below).
 - **2026-12-23 (Jawed): design agreed, issue #193** (https://github.com/qcri/vex-ds/issues/193, tags Cathrine and
   Mohannad). Board: https://claude.ai/artifact/RaEkdqLoEntxvM7xGh6KNu. Decisions: RQ1 seeds (32 synthetic, 17 CVEs);
   feedback after each rejection with files kept between tries (new session each try); open sandbox (web, installs,
@@ -40,24 +40,45 @@ baseline is OpenCode with DeepSeek** (may change later).
   every RQ1 seed** (app = the 11-25 rebuild's stored app, staged as `--reuse-app` does); full app+PoC flow may run
   later. A session that fails the post-session check (import outside the lock, pin changed) uses one of the K
   tries without going to V; the next session is told which import/file broke the rule.
-- #189's fixes are pushed (head 216254c4: blame/feedback table, refusals stop the seed, last rejected poc.py on a
+- #189's fixes are pushed (head e367ab8a, merged here: blame/feedback table, refusals stop the seed, last rejected poc.py on a
   PoC retry). Also on this branch: SYNTH's OpenAI path sends `max_tokens` and strips `<think>` (code part of
   `handoff/2026-12-17-synth-deepseek-rerun.md`; the rerun itself stays separate).
 - OpenCode gotcha: run on the host, it loads `~/.claude/skills`; run only in a clean container, `skill` tool off.
 
-## Next steps
+## Next steps (the plan Jawed approved, 2026-12-23)
 
-1. Agree with Jawed on the baseline's rules. Points to settle:
-   - **Harness:** OpenCode (open-source terminal coding agent) pointed at the DeepSeek deployment on Azure; check
-     how OpenCode is configured for an Azure/OpenAI-compatible endpoint and pin its version.
-   - **Inputs:** the same seed facts SYNTH gets (the SYNTH prompt's content), nothing more.
-   - **Tools and sandbox:** a container with the affected library installed; may it run its app and PoC? (A real
-     coding agent would.) V and its probes stay outside and unseen.
-   - **Budget:** fixed per seed copy (tries, tokens or wall time) so cost compares with SYNTH's 15 tries.
-2. Write a `vexds` subcommand (no loose scripts) that runs the agent on a seed and writes the app + PoC where V
-   expects them, then V as usual.
-3. Pilot on a few seeds from the harvest-scale run (some SYNTH admitted, some not), then the full comparison:
-   admissions, attempts, rejection causes, cost, time; per model.
+0. **Record the state** (handoff, board): done. The update comment on #193 is drafted, not posted (needs Jawed's OK).
+1. **Branch** `vex-ds-v4-5a/opencode-baseline`, worktree `/home/user/Documents/Vex-DS/.wt-opencode-baseline`: done,
+   local only, #189 merged up to e367ab8a. The PR targets `vex-ds-v4-hs/vdyn-chain`, not main.
+2. **SYNTH on DeepSeek, small fix:** done (729b5e94): `max_tokens` on the OpenAI path, a leading `<think>` dropped.
+3. **The baseline itself:** not written yet.
+   - **Container image:** built on V's per-CVE image for the seed, which holds the seed's lock (#192) and the pinned
+     library. On top: OpenCode 1.14.46 (pinned) and a non-root user with an empty HOME. V is never inside.
+   - **OpenCode config:** the proxy and the DeepSeek model, from the key file. On: bash, read, edit, write, glob,
+     grep, webfetch, task (subagents), todowrite. Off: `skill`, `question`. No permission prompts.
+   - **Task prompt and AGENTS.md:** the prompt is built from the same facts as SYNTH's prompts, reusing `prompt.py`,
+     with no V checks in it. One template for the full flow, one for PoC-only. AGENTS.md carries the rules: install
+     what you want, use the web, import only the standard library and what the lock lists, don't touch the pin.
+   - **`vexds baseline` subcommand**, PoC-only first. The agent gets the stored app, never the stored poc.py; a seed
+     copy with no stored app is skipped and listed. Per seed copy, until V admits or the tries run out (K = 3
+     PoC-only, 15 full):
+     1. run one session, 30 min cap, plus a token cap flag (off until the pilot sets it);
+     2. check the result: the pin and the given app are unchanged, every import is stdlib or in the lock. A failed
+        check uses up the try without going to V, and the next session is told which import or file broke the rule;
+     3. run V unchanged;
+     4. if rejected, `blame` and `retry_feedback` as they are in #189, then a new session with the files kept.
+     Output goes to the usual store, marked `baseline-opencode`, with tokens, time and cost per session.
+   - **Stop rule (proposed by the agent, Jawed has not confirmed it):** in PoC-only, the seed stops if V blames the
+     app or refuses the seed, since the given app cannot change.
+   - **Tests:** unit tests for the prompt (no V check names), the import check, and the loop with a fake agent; one
+     slow test of the container; then `make test-slow` with fresh images. At most one real-model session, on a
+     `tests/fixtures/` seed.
+4. **Pilot:** 4 RQ1 seeds, 2 that SYNTH admitted and 2 it did not. Read the session logs for host skills or config
+   leaking in and anything leaving the sandbox. It sets the token cap. Not before Jawed says so.
+5. **RQ1 runs:** PoC-only on every seed first; the full app + PoC flow may follow; the SYNTH DeepSeek rerun is a
+   separate run.
+6. **Compare with `vexds report`**, per seed and per model: samples admitted, V judgments used, rejection causes,
+   tokens, cost, time.
 
 ## Gotchas / do not repeat
 
