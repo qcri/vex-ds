@@ -102,7 +102,7 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
 
 | Class | Attack run x_a | Harmless run x_h |
 |---|---|---|
-| affected | Exploit | Pass(H_c); Ok; ¬Eff (tentative, see below) |
+| affected | Exploit | Pass(H_c); Ok; ¬Eff |
 | VCCA | Pass(H_c); ¬Eff | Pass(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
 | VCNP | Blocked(P,x,VCNP); ¬Eff | ¬Eff; Blocked(P,x,VCNP), or Exec ∩ Sites_t = ∅ and Ok and H_c ∉ Exec |
 | VCNIEP | Blocked(P,x,VCNIEP); ¬Eff | Blocked(P,x,VCNIEP); ¬Eff |
@@ -114,9 +114,9 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
   the root cause or the sink; `harmful_calls: entry`).
 - **Pass includes Recv:** Pass(·) starts with recv, so Recv is part of every Pass.
 - **Implied:** api_c ∉ Exec for CNP (Lib is absent).
-- **The affected harmless run is tentative.** Pass(H_c) (Jawed, 12-22) is stricter than the paper's Ok; ¬Eff.
-  The floor is Pass(api_c), the paper's "same entry point" (l.169–171). Jawed chooses between them once the
-  rerun shows how far each harmless run gets along σ_c.
+- **The affected harmless run requires Pass(H_c)** (Jawed, 12-22; kept 12-23 after the RQ1 rerun). It is stricter
+  than the paper's Ok; ¬Eff. The weaker choice, Pass(api_c) (the paper's "same entry point", l.169–171), was dropped:
+  in the rerun the two differ only on PyYAML CVE-2020-14343, whose 2 parents (direct and transitive) are rejected.
 - **Stricter than the 12-21 form:**
   - VCCA's harmless run reaches the root cause before the sink.
   - Blocked_t requires the site after recv and the chain halted there.
@@ -131,7 +131,7 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
   28 + 35 admitted samples, 37 + 59 OBF.
 - **VCNP keeps the no-site branch.** Its harmless input may never enter F_c: 7 admitted samples (+10 OBF)
   took it, namely PyYAML CVE-2020-14343 direct and transitive, and 5 real-world apps on GHSA-wf5f-4jwr-ppcp.
-  These parents would fail the tentative Pass(H_c) on the affected harmless run.
+  These PyYAML parents fail Pass(H_c) on the affected harmless run (rejected in the 12-23 rerun).
 
 **Rejection causes:** a cause names the run, the predicate and the step that failed, e.g. `x_a:Pass_F_c` or
 `x_a:Blocked_halt_H_c`. Blame keeps the 12-22 split:
