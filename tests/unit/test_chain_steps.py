@@ -57,6 +57,30 @@ def test_reach_eps_names_a_missing_or_early_effect(effects, step, order):
     assert got.name("Pass") == "Pass_eps" + ("_order" if order else "")
 
 
+def test_eps_is_the_first_effect_event():
+    """12-23 (Catherine's #189 point 7): ε_c's time is the first effect event. An effect from
+    the app at t=500, the sink at t=1000, another effect at t=2000: rejected, out of order."""
+    early = rec(call(100, "entry", "lib.api", 1), call(200, "root_cause", "rc", 2), line(1000),
+                effects=[EffectEvent("fs_region", 500), EffectEvent("fs_region", 2000)])
+    got = S.passes(early, CHAIN, "eps")
+    assert (got.holds, got.name("Pass")) == (False, "Pass_eps_order")
+    assert "first effect event (t=500)" in got.reason
+    assert S.exploit(early, CHAIN)[0] is False
+    # The first effect after the sink: holds, whatever follows.
+    late = replace(early, effects=[EffectEvent("fs_region", 1500), EffectEvent("fs_region", 2000)])
+    assert S.passes(late, CHAIN, "eps").holds and S.exploit(late, CHAIN) == (True, None)
+
+
+def test_an_unknown_time_beside_an_early_known_effect_still_fails_the_order():
+    """A known effect at or before the sink already fails the order: the unknown one cannot
+    be earlier than the first. With only later known effects, the first is not known."""
+    r = rec(*CHAINED, effects=[EffectEvent("fs_region", 25), EffectEvent("file_delete", None)])
+    assert S.passes(r, CHAIN, "eps").name("Pass") == "Pass_eps_order"
+    with pytest.raises(S.StepNotMeasured, match="unknown time"):
+        S.passes(rec(*CHAINED, effects=[EffectEvent("fs_region", 40), EffectEvent("file_delete", None)]),
+                 CHAIN, "eps")
+
+
 def test_reach_chooses_any_execution_greedily():
     # A sink line at start-up (before recv) and again later: the later one is taken.
     r = rec(line(1), *CHAINED, effects=[EffectEvent("fs_region", 35)])

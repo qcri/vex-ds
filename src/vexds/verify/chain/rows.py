@@ -28,7 +28,7 @@ Predicate names (ASCII, stable):
 
 A failed predicate is a rejection cause `<run>:<name>` (`causes_of`) that names the step or
 part that failed. Pass: `Pass_<step>` (`x_a:Pass_F_c`), with `_order` when the step
-executed but never in order (`x_a:Pass_eps_order`: an effect, none after the sink).
+executed but never in order (`x_a:Pass_eps_order`: the first effect event not after the sink).
 Exploit: its Pass failure, or `Client` (named right after `Pass_recv`: an effect beside a
 PoC that acted itself says nothing about P). Blocked: `Blocked_<step>[_order]` along σ_t
 (`Blocked_site`: no site after recv), `Blocked_halt_<step>` (the step after the site ran),

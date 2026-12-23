@@ -101,7 +101,7 @@ CAUSES = [
     ("x_a:Pass_H_c", "PoC", r"no sink line of $H_c$ runs"),
     ("x_a:Pass_H_c_order", "PoC", r"a sink line runs, but not after the root cause $F_c$"),
     ("x_a:Pass_eps", "PoC", "the attack causes no effect"),
-    ("x_a:Pass_eps_order", "consumer", "the effect comes without the sink running before it"),
+    ("x_a:Pass_eps_order", "consumer", "the first effect comes before the sink runs"),
     ("x_h:Pass_recv", "PoC", "the harmless input does not reach the consumer"),
     ("x_h:Pass_c_P", "consumer", r"the harmless input does not reach $c_P$"),
     ("x_h:Pass_c_P_order", "consumer", r"$c_P$ runs, but not after the harmless input arrives"),

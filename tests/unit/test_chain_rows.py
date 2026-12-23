@@ -387,7 +387,7 @@ def test_effect_before_the_sink_is_out_of_order():
     sink_t = next(e["t"] for e in xa.chain if e["ev"] == "line")
     v = R.check("affected", replace(xa, effects=[effect_at(sink_t - 1)]), xh, CHAIN)
     assert v.causes == ["x_a:Pass_eps_order"]
-    assert "never after H_c" in v.detail
+    assert "first effect event (t=99) is not after H_c" in v.detail
 
 
 def test_effect_at_the_sinks_own_time_is_out_of_order():

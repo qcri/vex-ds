@@ -90,7 +90,7 @@ _CHAIN_STEPS = tuple(f"Pass_{s}{o}" for s in ("c_P", "api_c", "F_c", "H_c") for 
 BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed",
                    # the attack: not delivered, no effect at all (Pass_eps, also when its
                    # time is not measured), or the PoC acted itself (Client): the PoC's (retry
-                   # it). An effect with no sink hit before it (Pass_eps_order: P made it
+                   # it). A first effect with no sink hit before it (Pass_eps_order: P made it
                    # without Lib's sink): the consumer's (regenerate the app)
                    "x_a:Pass_recv": "poc", "x_a:Client": "poc", "x_a:Pass_eps": "poc",
                    "x_a:Pass_eps_order": "consumer",
