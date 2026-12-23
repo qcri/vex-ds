@@ -26,6 +26,25 @@ file). One PR on `vex-ds-v4-hs/vdyn-chain`, stacked on #188. Replaces `handoff/2
   names its own functions apart from F_c, and the `file_delete` witness (Jawed 12-21, later). `make test` green;
   slow suite run under the Docker lock (see the WP3 report).
 - Next: WP4 review. Jawed is preparing correct chain seeds (6 repo seeds are `chain_incomplete` today).
+- 2026-12-23 (PR #189, after Jawed's blame decision and Copilot's review; not pushed):
+  - **Blame table corrected** (decision page, 12-23 row). `x_a:Pass_c_P/api_c/F_c/H_c[_order]` with no effect
+    → PoC (feedback names the missed step: `POC_CALL_NOT_REACHED`, `POC_ROOT_CAUSE_NOT_REACHED`,
+    `POC_SINK_NOT_REACHED`); with an effect → app (as 456aeb5a). One table: `BLAMED_BY_CAUSE` with
+    `<cause>+effect` keys, read through `rejection.blamed_by(cause, effect)` and `rejection.deciding_cause`
+    (x_h:Ok before a PoC fallback, after Client / x_h:notEff) by blame(), retry_feedback() and synth_cause.
+    `x_h:Pass_c_P/api_c` → app with `APP_SKIPPED_CALL_HARMLESS`; Client not measured + effect → PoC,
+    `POC_CAUSED_EFFECT`. `report paper`: Blamed on = PoC for those rows, the caption says an effect makes it
+    the consumer's.
+  - **Refusals** (`chain_incomplete`, `no_row`): blame() → `TARGET_SEED`; two_call_loop records the attempt
+    (rej_cause the refusal, rej_blamed seed) and stops the seed, no retry. synth_cause names no_row too.
+  - **PoC retry prompt** shows the last rejected poc.py under its feedback (PROMPT_VERSIONS poc 9).
+  - Copilot: fs_region keeps an unreadable file as an event (empty preview); Args vectors carry the c_P
+    function (swapped values across two wrappers differ); the tracer's whole repr fails at the depth limit
+    (`_TooDeep` → hash None → Args not measured).
+  - Tests: one parametrized over every BLAMED_BY_CAUSE key (test_retry_feedback.py
+    `test_blame_and_feedback_follow_the_table`).
+  - Unit suite green (3408 passed, 4 skipped). Slow suite not run: cancelled on purpose, #189 gets one slow
+    run after it merges main (the seed-lock branch goes into main first).
 
 ## Work packages (each on its own branch off vex-ds-v4-hs/vdyn-chain, merged back by the reviewer)
 
@@ -218,7 +237,10 @@ poc_actions: list[dict] | None)`; `None` = that collector gave nothing.
 
 - Same files as #188 (`verify/probes/registry.py`, `resources/probes.yaml`, `store/rejection.py`,
   `verify/audit.py`, `tests/unit/test_benign_run.py`): #188 is still open; stack, do not edit them on #188's branch.
-- A new rejection cause also goes into `store/rejection.py` (`V_DYN_CHECKS`, `BLAMED_BY_CAUSE`) or reports show `other`.
+- A new rejection cause also goes into `store/rejection.py` (`V_DYN_CHECKS`, `BLAMED_BY_CAUSE`) or reports show `other`;
+  `test_blame_and_feedback_follow_the_table` then needs its verdict (blame and feedback must agree with the table).
+- Do not branch on causes in blame() or retry_feedback(): a cause whose blame depends on the effect gets a
+  `<cause>+effect` key in `BLAMED_BY_CAUSE`.
 - The tracer runs in the app's interpreter: Python 3.8 syntax only (no `match`, no `X | Y` at runtime, no
   `list[str]` at runtime), nothing outside the standard library, never imports the app or Lib itself.
 - Docker only through `flock /run/user/1000/vexds-docker.lock` and `docker-fresh.sh`; unit runs `-m "not slow"`.
