@@ -56,7 +56,7 @@ from vexds.spec.models import (VexJustification, VexStatus, is_provided_app, is_
 from vexds.build.mutate import apply_mutation, apply_mutation_files, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.build.strip_comments import CommentStripRefused, strip_comments  # noqa: E402
-from vexds.sandbox import open_sandbox  # noqa: E402
+from vexds.sandbox import SEED_LOCK_FILE, open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
 from vexds.build import feedback as fb  # noqa: E402
 from vexds.build.synth import (SynthResult, TargetProvenance, choose_wrapper_name,  # noqa: E402
@@ -1258,8 +1258,27 @@ def _freeze_dependencies(seed, stage: Path) -> Path:
     lock = stage / progstore.LOCK_FILE
     lock.write_text(dockersandbox.freeze_cve_image(
         seed.library.purl, seed.library.version, extra_reqs=seed.library.extra_reqs,
-        python_version=seed.library.python_version))
+        python_version=seed.library.python_version, lockfile=seed.library.lockfile))
     return lock
+
+
+def _keep_seed_lock(seed_folder: Path | None, frozen: Path) -> Path | None:
+    """A synthesized v2 seed with no lock of its own keeps the frozen lock of its admitted
+    parent (`frozen`, the build's shared/requirements.lock) beside its seed.yaml, to be
+    committed with it: the next build installs it instead of resolving today
+    (wiki/decisions/2026-12-23-seed-lock.md). An existing lock is never overwritten.
+    Returns the path written, else None."""
+    if seed_folder is None:
+        return None
+    dst = seed_folder / SEED_LOCK_FILE
+    text = frozen.read_text()
+    try:
+        with open(dst, "x") as fh:
+            fh.write(text)
+    except FileExistsError:
+        return None
+    log.info("  seed lock written: %s (commit it with the seed)", dst)
+    return dst
 
 
 def _promote_closure(seed, out_dir: Path, code: Path, lock: Path, deps: Path | None = None):
@@ -1517,8 +1536,13 @@ def _reused_sample_id(reuse_from: Path | None, seed_id: str, lineage: str) -> st
 def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_in, cost_out,
              recorder=None, synthesize: bool = False,
              reuse_from: Path | None = None, fixed_run_on: bool = False) -> dict:
-    seed = load_seed(_seed_path(seed_id))
+    seed_src = _seed_path(seed_id)
+    seed = load_seed(seed_src)
     out_dir = out_root / seed.seed_id
+    # Where the admitted parent's frozen lock is kept for the next build: the folder of
+    # a synthesized v2 seed without a lock (a provided app brings its own lockfile).
+    lock_home = (seed_src if seed_src.is_dir() and seed.app is None
+                 and seed.library.lockfile is None else None)
     if is_transitive(seed) and seed.app is None and not synthesize and reuse_from is None:
         raise ValueError(f"{seed.seed_id}: a synthetic transitive seed has no app to stage; "
                          "build it with --synthesize or --reuse-app")
@@ -1608,7 +1632,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             return m
 
     sandbox_kwargs = dict(python_version=seed.library.python_version,
-                          extra_reqs=seed.library.extra_reqs)
+                          extra_reqs=seed.library.extra_reqs, lockfile=seed.library.lockfile)
     if has_app:
         # app: mode — stage the pinned closure; no synth (the affected sample IS
         # the staged/synthesized app.py, a faithful transitive fixture).
@@ -1702,6 +1726,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
         if seed.app is None:
             _freeze_dependencies(seed, out_dir / progstore.SHARED_DIR)
+        _keep_seed_lock(lock_home, out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE)
         if seed.app is not None and seed.app.deps:
             _write_closure_manifests(seed, out_dir)
         if recorder is not None:
