@@ -839,3 +839,28 @@ def test_args_with_no_whole_repr_are_not_measured():
     v = R.check("VCCA", xa, xh, CHAIN)
     assert v.causes == ["x_h:Args_eq_x_a"] and "not measured: Args" in v.detail
 
+
+
+def test_args_compare_the_receivers_constructor_arguments():
+    """Catherine's #189 review, point 1: for `Prompt(body).text()`, text()'s arguments are
+    empty, so comparing only them checked nothing. The receiver's constructor (role
+    `consumer_ctor`, named `<Head>.__init__`) is compared too: a different body fails
+    Args_eq_x_a, the same holds."""
+    prompt = replace(CHAIN, entry="banks.Prompt.text")
+    assert prompt.c_p_heads == ("banks.Prompt",)
+
+    def calls(body):
+        t = Trace().call("consumer_ctor", "banks.Prompt", {"text": body})
+        t.call("entry", "banks.Prompt.text")
+        return t.call("root_cause", "C.construct").line("sink", SINK)
+
+    xa = run("x_a", calls("'{{ cycler.__init__ }}'"))
+    v = R.check("VCCA", xa, run("x_h", calls("'hello'")), prompt)
+    assert v.causes == ["x_h:Args_eq_x_a"] and "a call of banks.Prompt.__init__" in v.detail
+    assert R.check("VCCA", xa, run("x_h", calls("'{{ cycler.__init__ }}'")), prompt).holds
+    # The constructor alone is no call of c_P: x_a that never called text() fails the
+    # comparison as "not called", not as equal or different arguments.
+    only_ctor = Trace().call("consumer_ctor", "banks.Prompt", {"text": "'hello'"})
+    v = R.check("VCCA", run("x_a", only_ctor), run("x_h", calls("'hello'")), prompt)
+    assert "x_h:Args_eq_x_a" in v.causes
+    assert "c_P (banks.Prompt.text) was not called while P handled x_a" in v.detail

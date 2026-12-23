@@ -24,7 +24,8 @@ Predicate names (ASCII, stable):
     Ok                   Ok(P,x)
     notEff               not Eff(P,x): no effect event at all
     Lib_absent           Lib ∉ E(P)
-    Args_eq_x_a          Args(P,x_h,c_P) = Args(P,x_a,c_P), c_P the consumer call
+    Args_eq_x_a          Args(P,x_h,c_P) = Args(P,x_a,c_P), c_P the consumer call, with the
+                         arguments of its receiver's constructor (`consumer_ctor`)
 
 A failed predicate is a rejection cause `<run>:<name>` (`causes_of`) that names the step or
 part that failed. Pass: `Pass_<step>` (`x_a:Pass_F_c`), with `_order` when the step
@@ -49,7 +50,7 @@ from vexds.verify.chain import observe as O
 from vexds.verify.chain import predicates as P
 from vexds.verify.chain import steps as S
 from vexds.verify.chain.record import RUN_ATTACK, RUN_HARMLESS, RunRecord
-from vexds.verify.chain.seedchain import Chain
+from vexds.verify.chain.seedchain import CONSUMER_CTOR, Chain
 
 AFFECTED = "affected"
 CNP = "CNP"
@@ -253,44 +254,52 @@ def _lib_absent(r, _o, _c, _k):
     return "Lib's top module was found when P started" if O.env(r) else None
 
 
-def _c_p_args(r: RunRecord, chain: Chain) -> tuple[set, bool]:
+def _c_p_args(r: RunRecord, chain: Chain) -> tuple[set, bool, bool]:
     """The argument vectors the consumer call c_P (`Chain.c_p`: api_c, or the wrapper M.f
     when transitive) was called with while P handled x, each as (the function called, the
-    sorted (name, sha256 of the whole repr) pairs), and whether capped. The function is part
-    of the vector: two reach_via wrappers with the same parameter names, called with their
-    values swapped, are different calls (Copilot review, #189). The capped reprs cannot tell apart two values
-    that differ past the cap (a long string's middle, item 11 of a list), so the hashes
-    decide. A repr that could not be made, a call recorded with no hashes, or a c_P the
-    tracer could not locate and saw no call of, is not measured."""
+    sorted (name, sha256 of the whole repr) pairs), whether capped, and whether c_P itself
+    was called. The function is part of the vector: two reach_via wrappers with the same
+    parameter names, called with their values swapped, are different calls (Copilot review,
+    #189). The calls of the constructor of the class c_P is a method of (role
+    `consumer_ctor`, `Chain.c_p_heads`) are vectors too, named `<Head>.__init__`: for
+    `Prompt(body).text()`, text()'s arguments are empty and the receiver's constructor took
+    the input (Catherine's #189 review, point 1). The capped reprs cannot tell apart two
+    values that differ past the cap (a long string's middle, item 11 of a list), so the
+    hashes decide. A repr that could not be made, a call recorded with no hashes, or a c_P
+    the tracer could not locate and saw no call of, is not measured."""
     vectors, capped = set(), False
-    slots = [(fn, slot) for fn, slot in O.args(r).items()
+    recorded = O.args(r)
+    slots = [(fn, slot) for fn, slot in recorded.items()
              if slot["role"] == chain.consumer_role and fn in chain.c_p]
-    if not any(slot["calls"] for _fn, slot in slots):
+    called = any(slot["calls"] for _fn, slot in slots)
+    if not called:
         gaps = [str(u) for u in O.exec_(r, chain).unresolved
                 if u.role == chain.consumer_role and u.fn in chain.c_p]
         if gaps:
             raise O.NotMeasured("Args", f"c_P not located: {'; '.join(gaps)}")
-    for fn, slot in slots:
+    ctors = [(f"{fn}.__init__", slot) for fn, slot in recorded.items()
+             if slot["role"] == CONSUMER_CTOR and fn in chain.c_p_heads]
+    for fn, slot in slots + ctors:
         capped = capped or slot["capped"]
         for call in slot["calls"]:
             sha = call.get("sha")
             if sha is None or set(sha) != set(call["args"]) or None in sha.values():
                 missing = sorted(n for n in call["args"] if not (sha or {}).get(n))
-                raise O.NotMeasured("Args", f"the whole repr of c_P's argument(s) {missing} on "
+                raise O.NotMeasured("Args", f"the whole repr of {fn}'s argument(s) {missing} on "
                                             f"{r.run} was not recorded")
             vectors.add((fn, tuple(sorted(sha.items()))))
-    return vectors, capped
+    return vectors, capped, called
 
 
 def _args_eq(r, o, c, _k):
-    mine, mine_capped = _c_p_args(r, c)
-    theirs, theirs_capped = _c_p_args(o, c)
+    mine, mine_capped, _ = _c_p_args(r, c)
+    theirs, theirs_capped, theirs_called = _c_p_args(o, c)
     c_p = "/".join(c.c_p)
     if mine_capped or theirs_capped:
         which = " and ".join(n for n, cap in ((r.run, mine_capped), (o.run, theirs_capped)) if cap)
         raise O.NotMeasured("Args", f"the tracer's per-function cap was reached on {which}: "
-                                    f"calls of c_P ({c_p}) may be missing")
-    if not theirs:
+                                    f"calls of c_P ({c_p}) or its receiver's constructor may be missing")
+    if not theirs_called:
         return f"c_P ({c_p}) was not called while P handled {o.run}"
     if mine != theirs:
         fn, pairs = (sorted(theirs - mine, key=repr) or sorted(mine - theirs, key=repr))[0]
