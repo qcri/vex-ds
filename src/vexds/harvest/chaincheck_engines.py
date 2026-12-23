@@ -17,11 +17,13 @@ Tools: `VEXDS_CODEQL_BIN` (else `codeql` on PATH) and `VEXDS_PYRE_BIN` (else `py
 versions the harness image pins (CodeQL bundle 2.25.6, pyre-check 0.9.25). `VEXDS_PYRE_WRAP`
 names a wrapper that runs its arguments with the work folder at /work, for a host whose glibc is
 older than pyre.bin needs (2.34): the wrapper gets the folder in `WORK`. `VEXDS_CHAINCHECK_CACHE`
-keeps CodeQL databases per release between runs; unset, they are built in a temporary folder.
+keeps CodeQL's call rows per release between runs (the database itself is built per seed in a
+temporary folder under `VEXDS_CHAINCHECK_TMP`, and goes with it).
 """
 from __future__ import annotations
 
 import csv
+import fcntl
 import hashlib
 import io
 import json
@@ -37,6 +39,8 @@ PYSA_TIMEOUT = int(os.environ.get("VEXDS_CHAINCHECK_PYSA_TIMEOUT", "1200"))
 RULE_ENTRY, RULE_SINK = 6001, 6002
 QUERY_PREFIX = "vexds_chain"
 THREADS = int(os.environ.get("VEXDS_CHAINCHECK_THREADS", "0"))      # CodeQL: 0 = one per core
+RAM_MB = int(os.environ.get("VEXDS_CHAINCHECK_RAM_MB", "16000"))
+DISK_CACHE_MB = int(os.environ.get("VEXDS_CHAINCHECK_DISK_CACHE_MB", "4000"))
 
 
 @dataclass
@@ -78,26 +82,50 @@ def codeql_bin() -> str | None:
 
 def codeql_edges(files: dict[str, str], work: Path) -> tuple[list[tuple[str, str, str, str, str]] | None, str]:
     """The call rows (caller path, caller qualname, kind, target path, target qualname), or None
-    and why when CodeQL gave none."""
+    and why when CodeQL gave none. The database is built in `work` (gone with the seed's
+    scratch folder); only the rows are kept in `VEXDS_CHAINCHECK_CACHE`, one file per release,
+    under a lock so two seeds of the same release build it once."""
     cq = codeql_bin()
     if cq is None:
         return None, "codeql is not on PATH (VEXDS_CODEQL_BIN)"
     cache = os.environ.get("VEXDS_CHAINCHECK_CACHE")
-    base = Path(cache) / f"codeql-{files_key(files)}" if cache else work / "codeql"
-    db, out = base / "db", base / "edges.csv"
-    if out.is_file():
-        return _read_edges(out.read_text()), f"codeql: cached {base}"
+    if not cache:
+        return _codeql_build(cq, files, work)
+    out = Path(cache) / f"codeql-{files_key(files)}.edges.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(str(out) + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if out.is_file():
+            return _read_edges(out.read_text()), f"codeql: cached {out.name}"
+        rows, why = _codeql_build(cq, files, work)
+        if rows is not None:
+            out.write_text(_CSV_HEAD + "".join(_csv_row(r) for r in rows))
+        return rows, why
+
+
+_CSV_HEAD = "caller_path,caller_qual,kind,target_path,target_qual\n"
+
+
+def _csv_row(r) -> str:
+    b = io.StringIO()
+    csv.writer(b, lineterminator="\n").writerow(r)
+    return b.getvalue()
+
+
+def _codeql_build(cq: str, files: dict[str, str], work: Path):
+    base = work / "codeql"
     base.mkdir(parents=True, exist_ok=True)
-    src = stage(files, base)
+    src, db, bqrs = stage(files, base), base / "db", base / "edges.bqrs"
+    limits = [f"--threads={THREADS}", f"--ram={RAM_MB}"]
     try:
         r = subprocess.run([cq, "database", "create", str(db), "--language=python",
-                            f"--source-root={src}", "--overwrite", "-q", f"--threads={THREADS}"],
+                            f"--source-root={src}", "--overwrite", "-q", *limits],
                            capture_output=True, text=True, timeout=CODEQL_TIMEOUT)
         if r.returncode != 0:
             return None, f"codeql database create failed: {r.stderr.strip()[-200:]!r}"
-        bqrs = base / "edges.bqrs"
         r = subprocess.run([cq, "query", "run", str(_rules() / "CallEdges.ql"), "-d", str(db),
-                            "-o", str(bqrs), "-q", f"--threads={THREADS}"], capture_output=True, text=True, timeout=CODEQL_TIMEOUT)
+                            "-o", str(bqrs), "-q", *limits, f"--max-disk-cache={DISK_CACHE_MB}"],
+                           capture_output=True, text=True, timeout=CODEQL_TIMEOUT)
         if r.returncode != 0:
             return None, f"codeql query failed: {r.stderr.strip()[-200:]!r}"
         r = subprocess.run([cq, "bqrs", "decode", "--format=csv", str(bqrs)],
@@ -105,10 +133,9 @@ def codeql_edges(files: dict[str, str], work: Path) -> tuple[list[tuple[str, str
         if r.returncode != 0:
             return None, f"codeql bqrs decode failed: {r.stderr.strip()[-200:]!r}"
     except subprocess.TimeoutExpired:
-        return None, "codeql timed out"
+        return None, f"codeql timed out ({CODEQL_TIMEOUT} s)"
     except OSError as e:
         return None, f"codeql could not start ({cq}): {e}"
-    out.write_text(r.stdout)
     return _read_edges(r.stdout), "codeql: ran"
 
 
