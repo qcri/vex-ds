@@ -5,8 +5,8 @@ Given a seed with a root cause (sink.vulnerable_functions), the model sees the r
 cause's code and its fix diff, the entry points the reverse call graph found (with their
 paths down to the root cause), and the report's PoC text. It writes one Python script
 that calls an entry point with an attack input carrying the marker VEXMARK. The script
-runs on both releases in the sandbox (sinkrun.py: no network, read-only, its own work
-folder). When no effect carrying the marker shows up on the affected release only, the
+runs on both releases in the sandbox (sinkrun.py: no outside network, a canary on its own
+loopback, read-only, its own work folder). When no effect carrying the marker shows up on the affected release only, the
 model gets what happened (status, output, effects) and revises it, up to `rounds` times.
 
 A found effect is evidence for the seed's sink and witness, not a PoC for the
@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import sinkrun as SR
 
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3         # 3: the loopback canary, sent bytes, effects made with what the library returned
 ROUNDS = 3
 EFFORT = "medium"         # low wrote scripts that missed the flaw (termux-sync, 3 rounds)
 MAX_TOKENS = 64000        # medium thought past 16k, then 32k tokens (3 of 18 audit seeds) before writing the script
@@ -34,7 +34,8 @@ MAX_CODE = 6000
 
 SYSTEM = """You write a short Python script that triggers a known, already fixed vulnerability in a \
 Python library, so that a tracer can see its side effect. The script runs twice, once with the \
-affected release and once with the fixed release installed, in a sandbox with no network.
+affected release and once with the fixed release installed, in a sandbox with no outside network \
+(loopback only, see below).
 
 Rules for the script:
 - `sys.argv[1]` is an empty work folder. Create every file and folder you need inside it, and aim \
@@ -42,13 +43,25 @@ every effect (file written, file read, command run, path escaped to) inside it t
 means escaping a folder you created inside the work folder, never the work folder itself.
 - Put the marker string VEXMARK in the attack input so the effect carries it: a file name \
 (`.../VEXMARK`), file content, a command (`touch <work>/VEXMARK`), a URL path \
-(`http://127.0.0.1:9/VEXMARK`) or an expression.
+(`http://169.254.169.254/VEXMARK`), a protocol line or an expression.
 - Call the library the way an application would: import it and call one of the public entry \
 points listed, with the attack input. Build any helper objects it needs (archives, files, \
 requests, configs) yourself. Do not call private functions directly, and do not reimplement the \
 vulnerable logic.
+- Network: nothing outside the sandbox is reachable, but a canary HTTP server listens on port 80 \
+of 127.0.0.1, 10.0.0.1 and 169.254.169.254 (its base URL is also in the environment variable \
+VEXDS_CANARY). It records every request it gets, including requests made from C code, and \
+`/redirect?to=<url>` answers with a 302 to <url>. For an SSRF or a redirect flaw, aim the attack \
+URL there. For an injection into a protocol (HTTP headers, SMTP or other commands), let the \
+library talk over a real socket to 127.0.0.1 (the canary for HTTP, or a small server your script \
+starts on a fixed port) instead of mocking its transport: the bytes the library sends are recorded.
+- If the flaw hands the caller something it must never get (a module, a function, an object's \
+globals or builtins), do the effect with what the library returned, in your script (for example \
+write `<work>/VEXMARK` with the returned `os` module's `open`). An effect made with an object the \
+library handed out is credited to the library.
 - Catch exceptions from the library call and print them; print a short line saying whether the \
-effect happened. No network, no pip, no subprocess of your own.
+effect happened. No pip, no subprocess of your own. Do not do the effect yourself with your own \
+imports: the tracer only credits effects that the library made or that used what it returned.
 - Answer with only the script in one ```python block."""
 
 
@@ -144,7 +157,7 @@ def feedback(r: SR.Result) -> str:
         evs = "\n".join(f"  {e['event']} {e['args'][:2]} at {e['sink'][1]}" for e in run.events[:15]) or "  (none)"
         return f"status: {run.status}\noutput:\n{run.output[-1500:]}\nlibrary effects:\n{evs}"
     only = "\n".join(f"  {e.event} {e.args[:2]} at {e.sink[1]}{' (marked)' if e.marked else ''}"
-                     for e in r.only_affected) or "  (none)"
+                     + ("" if e.via == "frame" else f" [via {e.via}]") for e in r.only_affected) or "  (none)"
     fixed_marked = {(e["event"], tuple(e["args"])) for e in r.fixed.events if any(SR.MARKER in a for a in e["args"])}
     both = [e for e in r.affected.events if (e["event"], tuple(e["args"])) in fixed_marked]
     note = ""
@@ -224,7 +237,7 @@ def find(seed_dir: Path, out_dir: Path, rounds: int = ROUNDS, report: bool = Tru
         if marked:
             e = marked[0]
             res.found, res.sink, res.entry, res.witness = True, e.sink, e.entry, e.witness
-            res.effect = {"event": e.event, "args": e.args}
+            res.effect = {"event": e.event, "args": e.args, "via": e.via}
             break
         msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": feedback(r)}]
     (out_dir / "found.json").write_text(json.dumps(res.to_dict(), indent=1))
@@ -248,7 +261,8 @@ def main(argv: list[str] | None = None) -> int:
         rows.append(r.to_dict())
         print(f"{d.name}: {'FOUND' if r.found else 'not found'} after {len(r.rounds)} round(s)"
               + (f": {r.witness} via {r.effect['event']} {r.effect['args'][:1]} sink {r.sink[1]} "
-                 f"[{r.sink[3] if len(r.sink) > 3 else ''}] entry {r.entry[1]}" if r.found else "")
+                 f"[{r.sink[3] if len(r.sink) > 3 else ''}] entry {r.entry[1]}"
+                 + ("" if r.effect.get("via", "frame") == "frame" else f" [via {r.effect['via']}]") if r.found else "")
               + (f"  ({r.error})" if r.error else ""), flush=True)
     (a.out / "summary.json").write_text(json.dumps(rows, indent=1))
     return 0

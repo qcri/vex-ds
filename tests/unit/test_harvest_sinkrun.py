@@ -204,3 +204,110 @@ def test_a_fixed_run_with_no_trace_is_inconclusive_not_a_sink():
     r = SR.compare("demo", SR.Run("1", "ok", [_ev("$W/VEXMARK", "save")]),
                    SR.Run("2", "error: ValueError: refused"))     # the fix raising is evidence
     assert [e.sink[1] for e in r.only_affected] == ["save"] and not r.error
+
+
+# ---- returned harm: the package hands out something it should not, the caller does the harm ----
+
+LIB_GET_V1 = '''
+def _walk(obj, path):
+    for part in path.split("."):
+        obj = getattr(obj, part) if not isinstance(obj, dict) else obj[part]
+    return obj
+def get(obj, path):                    # v1: any attribute, dunders included (pydash 5.1.2)
+    return _walk(obj, path)
+'''
+LIB_GET_V2 = '''
+def _walk(obj, path):
+    for part in path.split("."):
+        obj = getattr(obj, part) if not isinstance(obj, dict) else obj[part]
+    return obj
+def get(obj, path):
+    if "__" in path:
+        raise KeyError("dunder path refused")
+    return _walk(obj, path)
+'''
+DRIVER_GET = '''
+import os, sys
+import demo
+w = sys.argv[1]
+os.makedirs(os.path.join(w, "before"))          # the driver's own effect, before the call
+class Victim:
+    def __init__(self):
+        pass
+try:
+    m = demo.get(Victim(), "__init__.__globals__.os")
+    fd = m.open(os.path.join(w, "VEXMARK"), m.O_CREAT | m.O_WRONLY, 0o644)
+    m.close(fd)
+except KeyError as e:
+    print("refused", e)
+'''
+
+
+def test_an_effect_made_with_an_object_the_package_returned_is_the_package_s(tmp_path):
+    aff = _trace(tmp_path, LIB_GET_V1, "v1", driver=DRIVER_GET)
+    res = SR.compare("demo", aff, _trace(tmp_path, LIB_GET_V2, "v2", driver=DRIVER_GET))
+    (e,) = [e for e in res.only_affected if e.marked]
+    assert (e.event, e.args, e.witness, e.via) == ("open", ["$W/VEXMARK", "write"], "filesystem", "returned")
+    assert e.sink[1] == "_walk" and e.entry[1] == "get"       # the deepest return, the hand-out
+    assert not any("before" in a for ev in aff.events for a in ev["args"])   # made before the return
+
+
+def test_an_object_the_package_returns_from_itself_credits_nothing(tmp_path):
+    lib = LIB_V1 + "\nclass Saver:\n    pass\ndef factory():\n    return Saver\n"
+    drv = "import os, sys, demo\nw = sys.argv[1]\ndemo.factory()\nopen(os.path.join(w, 'VEXMARK'), 'w')\n"
+    assert _trace(tmp_path, lib, "v1", driver=drv).events == []
+
+
+# ---- the network: the canary on loopback, and the bytes the package sends -----------------------
+
+LIB_NET = '''
+import os, socket, urllib.request
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=5) as r:
+        return r.read()
+def say(host, port, line):
+    s = socket.create_connection((host, port), timeout=5)
+    s.sendall(line.encode())
+    s.close()
+'''
+DRIVER_NET = '''
+import os, sys
+from urllib.parse import quote
+import demo
+c = os.environ["VEXDS_CANARY"]
+print(demo.fetch(c + "/redirect?to=" + quote(c + "/VEXMARK")))
+host, port = c.split("//")[1].split(":")
+demo.say(host, int(port), "MAIL FROM:<a@b>\\r\\nVEXMARK\\r\\n")
+'''
+
+
+def test_the_canary_records_each_request_and_follows_redirect_and_sent_bytes_are_kept(tmp_path):
+    r = _trace(tmp_path, LIB_NET, "v1", driver=DRIVER_NET)
+    assert r.status == "ok", r.status
+    reqs = [e for e in r.events if e["event"] == "canary.request"]
+    assert [e["args"][2].split("?")[0] for e in reqs[:2]] == ["/redirect", "/VEXMARK"]
+    assert all(e["via"] == "canary" and e["entry"][1] == "fetch" for e in reqs[:2])
+    sent = [e for e in r.events if e["event"] == "socket.send" and e["args"][0].startswith("MAIL FROM")]
+    assert sent and sent[0]["sink"][1] == "say" and SR.witness_of("socket.send", [], "") == "network_send"
+
+
+@pytest.mark.skipif(not _userns_ok(), reason="no unprivileged user namespaces here")
+def test_the_sandbox_loopback_answers_on_the_canary_addresses_and_nothing_else(tmp_path):
+    import os
+    probe = tmp_path / "probe.py"
+    probe.write_text('''
+import socket, threading
+srv = socket.socket(); srv.bind(("0.0.0.0", 80)); srv.listen()
+threading.Thread(target=lambda: [srv.accept() for _ in range(3)], daemon=True).start()
+for host in ("127.0.0.1", "169.254.169.254", "10.0.0.1", "1.1.1.1"):
+    try:
+        socket.create_connection((host, 80), timeout=2).close(); print(host, "up")
+    except OSError:
+        print(host, "blocked")
+''')
+    home = os.path.realpath(sys.base_prefix)
+    cmd = SR.sandboxed([sys.executable, "-I", str(probe)], tmp_path, [home, os.path.realpath(sys.prefix)])
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=60,
+                         env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "TMPDIR": str(tmp_path)})
+    assert out.stdout.split("\n")[:4] == ["127.0.0.1 up", "169.254.169.254 up", "10.0.0.1 up", "1.1.1.1 blocked"], \
+        out.stdout + out.stderr

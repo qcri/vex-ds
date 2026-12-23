@@ -12,6 +12,14 @@ CVE's (feast's `Aggregation.from_proto` fired on the fixed 0.67.0 too).
 Each release is installed into its own venv from wheels only (no setup.py runs), and the
 driver runs in a fresh temporary folder with a timeout. Drivers take that folder as
 argv[1] and should keep every effect inside it.
+
+Two kinds of harm leave no audit event under a package frame, so the tracer also has:
+- returned harm: an effect done with an object the package handed out from outside itself
+  (pydash's invoke() returning `os`) is credited to the deepest package frame that returned it;
+- the network: the sandbox's own loopback answers on 127.0.0.1, 10.0.0.1 and 169.254.169.254,
+  where a canary HTTP server records every request (also those made from C code, curl_cffi's
+  libcurl) and redirects `/redirect?to=<url>`; bytes the package sends on a socket are recorded
+  (aiosmtplib's injected SMTP lines).
 """
 from __future__ import annotations
 
@@ -32,14 +40,27 @@ TIMEOUT_S = 120
 MARKER = "VEXMARK"
 SYSTEM_RO = ("/usr", "/bin", "/lib", "/lib64", "/sbin", "/etc")
 NET_RO = "/run/systemd/resolve"             # bound only when the sandbox keeps the network
+#: The addresses the sandbox's loopback answers on besides 127.0.0.1: cloud metadata and a
+#: private address, what an SSRF aims at. The tracer's canary listens on port 80 of all of them.
+CANARY_ADDRS = ("169.254.169.254", "10.0.0.1")
 
 # The sandbox: a new user, mount, network and pid namespace (no root needed), a tmpfs as
 # the new root with only the system folders, the Python install and the venv bound
 # read-only and the run's own folder writable, then chroot. The driver sees no other disk
-# and has no network. $1 = writable dir, $2.. = read-only dirs, after "--" the command.
+# and no network but its own loopback. $1 = 1 to set loopback up, $2 = writable dir, $3.. =
+# read-only dirs, after "--" the command.
 SANDBOX = r"""
 set -e
+LOOP="$1"; shift
 RW="$1"; shift
+if [ "$LOOP" = 1 ]; then
+  # The driver's own network namespace has only loopback, down. Bring it up, give it the
+  # addresses an SSRF aims at, and let a program without capabilities listen on port 80, so the
+  # tracer's canary answers http://169.254.169.254/... Nothing leaves the namespace.
+  { ip link set lo up && for a in $CANARY_ADDRS; do ip addr add "$a/32" dev lo; done \
+    && echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start; } 2>/dev/null \
+    || echo "sandbox: loopback not set up; the canary will not be reachable" >&2
+fi
 RO=""; while [ "$1" != "--" ]; do RO="$RO $1"; shift; done; shift
 R="$RW/.root"; mkdir -p "$R"; mount -t tmpfs -o size=256m tmpfs "$R"
 for d in $RO; do
@@ -72,8 +93,10 @@ def sandboxed(cmd: list[str], rw: Path, ro: list[str], net: bool = False) -> lis
     `net=True` keeps the host network (for a pip install that must download); the disk is
     sandboxed the same way."""
     dns = [NET_RO] if net else []               # /etc/resolv.conf links into /run on systemd hosts
+    loop = [f"CANARY_ADDRS={' '.join(CANARY_ADDRS)}"] if not net else []
     return ["unshare", "--user", "--map-root-user", "--mount", *([] if net else ["--net"]), "--pid", "--fork",
-            "sh", "-c", SANDBOX, "sandbox", str(rw), *SYSTEM_RO, *dns, *ro, "--", *cmd]
+            "env", *loop, "sh", "-c", SANDBOX, "sandbox", "0" if net else "1", str(rw), *SYSTEM_RO, *dns, *ro,
+            "--", *cmd]
 
 
 def _python_home(venv: Path) -> str:
@@ -109,7 +132,7 @@ def import_names(paths) -> list[str]:
 # The package's frames are those under the folders the distribution installed (its RECORD), plus any
 # top names given; a guess from the distribution name misses packages like llama_index/cli.
 TRACER = r'''
-import json, linecache, os, sys, runpy, traceback
+import json, linecache, os, sys, runpy, threading, time, traceback
 out_path, tops, driver, work, dist = sys.argv[1], [t for t in sys.argv[2].split(",") if t], sys.argv[3], sys.argv[4], sys.argv[5]
 import sysconfig
 PURE = os.path.realpath(os.environ.get("VEXDS_TRACER_SITE") or sysconfig.get_paths()["purelib"])
@@ -139,33 +162,131 @@ WATCH = {"open", "os.rename", "os.remove", "os.rmdir", "os.mkdir", "os.symlink",
          "socket.connect", "socket.getaddrinfo", "exec", "compile", "pickle.find_class", "marshal.loads",
          "urllib.Request", "ctypes.dlopen", "tarfile.extractall"}
 events, busy = [], [False]
+CANARY_TID = [None]
+
+def _pkg_file(fn):
+    fn = os.path.realpath(fn)
+    return any(fn == d or fn.startswith(d + os.sep) for d in PKG_DIRS)
+
+def _frame_info(f):
+    fn = os.path.realpath(f.f_code.co_filename)
+    return (os.path.relpath(fn, PURE), getattr(f.f_code, "co_qualname", f.f_code.co_name), f.f_lineno,
+            linecache.getline(fn, f.f_lineno).strip()[:200])
 
 def _pkg_frames(f):
     out = []
     while f is not None:
-        fn = os.path.realpath(f.f_code.co_filename)
-        if any(fn == d or fn.startswith(d + os.sep) for d in PKG_DIRS):
-            out.append((os.path.relpath(fn, PURE), getattr(f.f_code, "co_qualname", f.f_code.co_name), f.f_lineno,
-                        linecache.getline(fn, f.f_lineno).strip()[:200]))
+        if _pkg_file(f.f_code.co_filename):
+            out.append(_frame_info(f))
         f = f.f_back
     return out
 
 def _s(x):
     try:
-        if isinstance(x, (bytes, bytearray)):
-            x = x[:300].decode("utf-8", "replace")
+        if isinstance(x, (bytes, bytearray, memoryview)):
+            x = bytes(x[:300]).decode("utf-8", "replace")
         s = str(x)
     except Exception:
         s = "<?>"
     return s[:300]
 
+# ---- returned harm: an effect made with something the package handed out -----------------------
+# The package returns an object from outside itself (pydash 5.1.2: invoke() gives the caller the
+# `os` module), and the caller then does the harm with it. No package frame is on the stack when
+# the effect happens, so the effect is credited to the return: the deepest package frame that
+# returned the object is the sink, the package frame that handed it out the entry.
+import types
+_IN_PKG, RET_CODES, RET_CIDS, VIA, PRODUCER = {}, {}, {}, [], {}
+MAX_RET = 5000
+
+def _code_in_pkg(code):
+    r = _IN_PKG.get(code)
+    if r is None:
+        r = _IN_PKG[code] = _pkg_file(code.co_filename)
+    return r
+
+def _outside(obj):
+    """An object from outside the package that can do something: a module, a function, a class."""
+    if isinstance(obj, (types.ModuleType, type)):
+        mod = obj if isinstance(obj, types.ModuleType) else sys.modules.get(getattr(obj, "__module__", ""))
+        f = getattr(mod, "__file__", None)
+        return not (f and _pkg_file(f))
+    code = getattr(getattr(obj, "__func__", obj), "__code__", None)
+    if code is not None:
+        return not _code_in_pkg(code)
+    return callable(obj)
+
+def _keep(obj, rec):
+    """Remember `obj` and what it can run: the functions of a returned module, a class's
+    constructor, a function's code. A call of one of them runs `with` the return's record."""
+    if len(RET_CIDS) + len(RET_CODES) > MAX_RET:
+        return
+    if isinstance(obj, types.ModuleType):
+        items = [v for v in list(vars(obj).values()) if callable(v)]
+    elif isinstance(obj, type):
+        items = [getattr(obj, n, None) for n in ("__init__", "__new__", "__call__")]
+    else:
+        items = [obj]
+    for v in items:
+        code = getattr(getattr(v, "__func__", v), "__code__", None)
+        if code is not None:
+            RET_CODES.setdefault(code, rec)
+        elif v is not None and callable(v):
+            RET_CIDS.setdefault(id(v), (v, rec))
+
+def prof(frame, event, arg):
+    try:
+        if threading.get_ident() == CANARY_TID[0] or busy[0]:
+            return
+        if event == "return":
+            if VIA and VIA[-1][0] is frame:
+                VIA.pop()
+            if not _code_in_pkg(frame.f_code):
+                return
+            back = frame.f_back
+            handed_out = back is None or not _code_in_pkg(back.f_code)
+            if arg is not None and _outside(arg):
+                k = id(arg)
+                if k not in PRODUCER:                       # inner returns come first: the deepest frame
+                    PRODUCER[k] = (arg, _frame_info(frame))
+                if handed_out:
+                    _keep(arg, (PRODUCER[k][1], _frame_info(frame)))
+            if handed_out:
+                PRODUCER.clear()
+        elif event == "call":
+            if RET_CODES:
+                rec = RET_CODES.get(frame.f_code)
+                if rec is not None:
+                    VIA.append((frame, rec))
+        elif event == "c_call":
+            if RET_CIDS:
+                hit = RET_CIDS.get(id(arg))
+                if hit is not None and hit[0] is arg:
+                    VIA.append((arg, hit[1]))
+        elif event in ("c_return", "c_exception"):
+            if VIA and VIA[-1][0] is arg:
+                VIA.pop()
+    except Exception:
+        pass
+
+def record(event, a, f, via=None):
+    frames = _pkg_frames(f)
+    if frames:
+        sink, entry, how = list(frames[0]), list(frames[-1]), "frame"
+    elif via is not None:
+        sink, entry, how = list(via[0]), list(via[1]), "returned"
+    else:
+        return False
+    events.append({"event": event, "args": a, "sink": sink, "entry": entry, "via": how})
+    return True
+
 def hook(event, args):
-    if busy[0] or event not in WATCH:
+    if busy[0] or event not in WATCH or threading.get_ident() == CANARY_TID[0]:
         return
     busy[0] = True
     try:
-        frames = _pkg_frames(sys._getframe(1))
-        if not frames:
+        f = sys._getframe(1)
+        if not _pkg_frames(f) and not VIA:
             return
         a = [_s(x) for x in args]
         if event == "open":
@@ -178,19 +299,103 @@ def hook(event, args):
             a = [path, "write" if write else "read"]
         if event == "compile" and not any("VEXMARK" in x for x in a):
             return
-        if event == "marshal.loads" and frames[0][1] == "<module>":
+        frames = _pkg_frames(f)
+        top = frames[0][1] if frames else ""
+        if event == "marshal.loads" and top in ("<module>", ""):
             return                          # importlib loading a .pyc
         if event == "exec":
             code = args[0] if args else None
             fn = getattr(code, "co_filename", "")
-            if fn and not fn.startswith("<") or frames[0][1] == "<module>":
+            if fn and not fn.startswith("<") or top == "<module>":
                 return                      # an import running a module's code, not the package's exec
             a = [f"code from {fn or '?'}"]
-        events.append({"event": event, "args": a, "sink": list(frames[0]), "entry": list(frames[-1])})
+        record(event, a, f, VIA[-1][1] if VIA else None)
     finally:
         busy[0] = False
 
+# ---- bytes the package sends on a socket (protocol injection: SMTP, HTTP headers) ---------------
+import socket as _socket
+def _send_wrapper(name):
+    orig = getattr(_socket.socket, name)
+    def send(self, *a, **k):
+        if not busy[0] and threading.get_ident() != CANARY_TID[0] and a:
+            busy[0] = True
+            try:
+                data = b"".join(bytes(x) for x in a[0]) if name == "sendmsg" else a[0]
+                record("socket.send", [_s(data)], sys._getframe(1), VIA[-1][1] if VIA else None)
+            except Exception:
+                pass
+            finally:
+                busy[0] = False
+        return orig(self, *a, **k)
+    return send
+for _n in ("send", "sendall", "sendto", "sendmsg"):
+    setattr(_socket.socket, _n, _send_wrapper(_n))
+
+# ---- the canary: an HTTP server on the sandbox's loopback that records every request ------------
+# It sees requests made from C code too (curl_cffi's libcurl), which no audit event shows. The
+# request is credited to the package frames of the thread that is in the package at the time.
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+class _Canary(BaseHTTPRequestHandler):
+    def _any(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(min(n, 300)) if n else b""
+        except Exception:
+            body = b""
+        caller = None
+        for tid, f in sys._current_frames().items():
+            if tid != CANARY_TID[0]:
+                fr = _pkg_frames(f)
+                if fr:
+                    caller = fr
+                    break
+        a = [self.command, _s(self.headers.get("Host", "")), _s(self.path), _s(body)]
+        if caller:
+            ev = {"sink": list(caller[0]), "entry": list(caller[-1]), "via": "canary"}
+        else:
+            ev = {"sink": ["", "<not a Python frame of the package>", 0, ""],
+                  "entry": ["", "", 0, ""], "via": "canary"}
+        events.append({"event": "canary.request", "args": a, **ev})
+        to = parse_qs(urlsplit(self.path).query).get("to")
+        if urlsplit(self.path).path == "/redirect" and to:
+            self.send_response(302)
+            self.send_header("Location", to[0])
+        else:
+            self.send_response(200)
+        self.send_header("Content-Length", "3")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(b"ok\n")
+    do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = do_PATCH = do_OPTIONS = _any
+    def log_message(self, *a):
+        pass
+
+def _start_canary():
+    for addr in (("0.0.0.0", 80), ("127.0.0.1", 0)):   # port 80 in the sandbox; any port outside it
+        try:
+            srv = HTTPServer(addr, _Canary)
+        except OSError:
+            continue
+        def serve():
+            CANARY_TID[0] = threading.get_ident()
+            srv.serve_forever(poll_interval=0.2)
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        while CANARY_TID[0] is None:
+            time.sleep(0.001)
+        port = srv.server_address[1]
+        os.environ["VEXDS_CANARY"] = "http://127.0.0.1" + ("" if port == 80 else f":{port}")
+        return port
+    return None
+
+canary_port = _start_canary()
 sys.addaudithook(hook)
+sys.setprofile(prof)
+threading.setprofile(prof)
 status = "ok"
 try:
     sys.argv = [driver, work]
@@ -200,8 +405,10 @@ except SystemExit as e:
 except BaseException as e:
     status = "error: " + "".join(traceback.format_exception_only(type(e), e)).strip()[:500]
 busy[0] = True
+sys.setprofile(None)
+threading.setprofile(None)
 with open(out_path, "w") as f:
-    json.dump({"status": status, "events": events}, f)
+    json.dump({"status": status, "events": events, "canary_port": canary_port}, f)
 '''
 
 
@@ -221,6 +428,10 @@ class Effect:
     entry: list           # outermost package frame
     marked: bool          # the args carry the driver's marker
     witness: str
+    # How the sink was found: "frame" (a package frame was on the stack), "returned" (done with an
+    # object the package handed out; weaker evidence: the driver did the effect), "canary" (a
+    # request the canary received while the package ran).
+    via: str = "frame"
 
 
 @dataclass
@@ -245,8 +456,10 @@ def witness_of(event: str, args: list[str], work: str) -> str:
         return "filesystem"
     if event in ("subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.startfile"):
         return "exec"
-    if event in ("socket.connect", "socket.getaddrinfo", "urllib.Request"):
+    if event in ("socket.connect", "socket.getaddrinfo", "urllib.Request", "canary.request"):
         return "ssrf_canary"
+    if event == "socket.send":
+        return "network_send"
     if event in ("exec", "compile"):
         return "code_exec"
     if event in ("pickle.find_class", "marshal.loads"):
@@ -307,9 +520,12 @@ def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bo
             return Run(version, "tracer wrote nothing", output=((proc.stdout or "") + (proc.stderr or ""))[-2000:])
         d = json.loads(out.read_text())
         root = os.path.realpath(str(work))
+        port = d.get("canary_port")
         evs = []
         for e in d["events"]:
             e["args"] = [re.sub(r"0x[0-9a-f]+", "0x?", a.replace(root, "$W").replace(tmp, "$T")) for a in e["args"]]
+            if port and port != 80:          # outside the sandbox the canary's port is any free one
+                e["args"] = [a.replace(f":{port}", ":$PORT").replace(f"%3A{port}", "%3A$PORT") for a in e["args"]]
             evs.append(e)
         return Run(version, d["status"], evs, ((proc.stdout or "") + (proc.stderr or ""))[-2000:])
 
@@ -338,7 +554,8 @@ def compare(package: str, affected: Run, fixed: Run) -> Result:
             continue
         seen.add(s)
         only.append(Effect(e["event"], e["args"], e["sink"], e["entry"],
-                           any(MARKER in a for a in e["args"]), witness_of(e["event"], e["args"], "$W")))
+                           any(MARKER in a for a in e["args"]), witness_of(e["event"], e["args"], "$W"),
+                           e.get("via", "frame")))
     only.sort(key=lambda x: (not x.marked, x.witness == "other"))
     return Result(package, affected, fixed, only,
                   both=len(aff_sigs & fixed_sigs), only_fixed=len(fixed_sigs - aff_sigs))
@@ -389,7 +606,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  [{run.version} output] " + run.output.strip().replace("\n", "\n  ")[-800:])
     for e in r.only_affected:
         print(f"  {'*' if e.marked else ' '} {e.witness:15} {e.event} {e.args}  sink {e.sink[1]} "
-              f"({e.sink[0]}:{e.sink[2]}: {e.sink[3] if len(e.sink) > 3 else ''})  entry {e.entry[1]}")
+              f"({e.sink[0]}:{e.sink[2]}: {e.sink[3] if len(e.sink) > 3 else ''})  entry {e.entry[1]}"
+              + ("" if e.via == "frame" else f"  [via {e.via}]"))
     return 0
 
 
