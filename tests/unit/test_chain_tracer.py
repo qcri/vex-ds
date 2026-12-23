@@ -280,6 +280,15 @@ def test_thread(py, tmp_path):
     assert r.first("line", role="sink")
 
 
+def test_a_thread_started_with_thread_start_new_thread(py, tmp_path):
+    """Catherine's #189 review: up to 3.11 settrace missed a thread started with
+    `_thread.start_new_thread` (threading.settrace covers `threading` only)."""
+    r = run_app(py, tmp_path, "app_chain.py", "rawthread", "data.txt")
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.one("call", role="entry")
+    assert r.first("line", role="sink")
+
+
 @pytest.mark.parametrize("when", ["nocall", "call"])
 def test_sink_in_a_lambda_counts_when_the_lambda_runs(py, tmp_path, when):
     r = run_app(py, tmp_path, "app_chain.py", "lambda", when, fq="chainlib.make_runner",

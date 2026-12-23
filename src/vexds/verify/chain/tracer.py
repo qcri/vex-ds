@@ -37,7 +37,8 @@ bootstrap (`bootstrap.py`, copied beside this file) also writes the http statuse
 
 How it traces
 -------------
-- Python 3.8 to 3.11: `sys.settrace` (and `threading.settrace`). Its global function sees every
+- Python 3.8 to 3.11: `sys.settrace` (and `threading.settrace`, and a wrapped
+  `_thread.start_new_thread` for a thread started without `threading`). Its global function sees every
   Python call; it returns a local tracer only for the code objects of the chain functions and of
   the code holding a sink line or a site, and None (no further events) everywhere else. Line
   events are switched on (`f_trace_lines`) only in code holding a sink line or a site.
@@ -45,7 +46,9 @@ How it traces
   callback per call, where setprofile adds one per return and per C call), and only a local
   trace function gets the `exception` event that names the error a chain function is left by.
   A generator's activation is one call (first start to end): resumes and yields are no events.
-- Python 3.12+: `sys.monitoring` with its own tool id: PY_START (DISABLE returned for every code
+  A native thread (started by C code, not through `_thread`) has no trace function: its
+  calls are not seen up to 3.11.
+- Python 3.12+: `sys.monitoring` with its own tool id (every thread, native ones too): PY_START (DISABLE returned for every code
   object that is not a chain function), PY_UNWIND (global by nature), and, set locally on the
   code objects that need them, PY_RETURN and LINE (DISABLE once a watched line is past its cap). If no
   tool id is free, the settrace path is used.
@@ -1394,6 +1397,27 @@ def _leave(frame, act, value):
     _raised(act, act.exc if act.exc is not None else value)
 
 
+def _trace_raw_threads():
+    """settrace (up to 3.11) is per thread: `threading.settrace` covers `threading`'s
+    threads, and this wrapper the threads started with `_thread.start_new_thread` itself
+    (Catherine's #189 review). `threading` keeps its own reference to the original."""
+    orig = getattr(_thread, "start_new_thread", None)
+    if orig is None:
+        return
+
+    def start_new_thread(function, args, kwargs=None):
+        def traced(*a, **k):
+            sys.settrace(_gtrace)
+            return function(*a, **k)
+        if kwargs is None:
+            return orig(traced, args)
+        return orig(traced, args, kwargs)
+
+    _thread.start_new_thread = start_new_thread
+    if getattr(_thread, "start_new", None) is orig:
+        _thread.start_new = start_new_thread
+
+
 # ---- Python 3.12+: sys.monitoring ------------------------------------------------------------
 
 def _mon_prepare(code, c):
@@ -2081,6 +2105,7 @@ def install(config_path=None):
             _RET_OPS, _YIELD_OPS, _YIELD_FROM = _opcodes()
             sys.settrace(_gtrace)
             threading.settrace(_gtrace)
+            _trace_raw_threads()
         _BACKEND[0] = backend
         sys.addaudithook(_audit)
         _INSTALLED[0] = True

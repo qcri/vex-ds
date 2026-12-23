@@ -40,6 +40,18 @@ def main(scenario, path):
         t = threading.Thread(target=chainlib.entry, args=(path,))
         t.start()
         t.join()
+    elif scenario == "rawthread":
+        import _thread
+        done = _thread.allocate_lock()
+        done.acquire()
+
+        def run(p):
+            try:
+                chainlib.entry(p)
+            finally:
+                done.release()
+        _thread.start_new_thread(run, (path,))
+        done.acquire()
     elif scenario == "lambda":
         run = chainlib.make_runner("id")
         print("made")
