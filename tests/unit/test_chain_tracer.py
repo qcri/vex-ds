@@ -380,6 +380,10 @@ for box in (list, tuple, dict, frozenset):
     assert None not in (a, b) and a != b, box
     assert a == repr(deep(80, "a", box)), box
 assert tracer._full_repr([[]] * 3) == "[[], [], []]"
+# A set's items by their repr: the same text under any hash seed (mixed types, frozensets).
+assert tracer._full_repr({"b", 1, None, ("x",)}) == "{'b', ('x',), 1, None}"
+assert tracer._full_repr(frozenset([frozenset("a"), frozenset("b")])) == \
+    "frozenset({frozenset({'a'}), frozenset({'b'})})"
 assert "..." in tracer._new_repr(300).repr(deep(70, "a"))     # the capped repr still elides
 # A list that contains itself (Catherine's #189 point 3): printed as the builtin repr does,
 # at once.
@@ -432,6 +436,30 @@ def test_an_arguments_repr_runs_once_per_call(py, tmp_path):
     (name, text), = call["args"].items()
     assert text == "[Counted(), Counted(), (Counted(),)]" and call["args_short"] == []
     assert call["arg_sha"][name] == hashlib.sha256(text.encode()).hexdigest()
+
+
+_SET_HASH = """
+import sys, hashlib
+sys.path.insert(0, sys.argv[1])
+import tracer
+v = {"alpha", "beta", "gamma", 1, 2.5, None, ("t",), frozenset(["x", "y"])}
+print(hashlib.sha256(tracer._full_repr(v).encode()).hexdigest())
+"""
+
+
+def test_a_mixed_type_set_hashes_the_same_under_every_hash_seed(py, tmp_path):
+    """Catherine's #189 review: a mixed-type set's items were in hash-seed order, so its
+    hash changed between x_a and x_h and could fail Args_eq without reason."""
+    shutil.copy(TRACER, tmp_path / "tracer.py")
+    seen = set()
+    for seed in ("0", "1", "2", "12345"):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+        env["PYTHONHASHSEED"] = seed
+        proc = subprocess.run([py, "-c", _SET_HASH, str(tmp_path)], capture_output=True,
+                              text=True, timeout=60, env=env)
+        assert proc.returncode == 0, proc.stderr
+        seen.add(proc.stdout.strip())
+    assert len(seen) == 1
 
 
 def test_a_cyclic_argument_is_recorded_at_once(py, tmp_path):

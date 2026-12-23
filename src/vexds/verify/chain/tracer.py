@@ -712,8 +712,7 @@ class _Unmade(Exception):
 
 
 def _ordered(items):
-    """reprlib's order of a set's items or a dict's keys: sorted when they compare, else as
-    iterated."""
+    """reprlib's order of a dict's keys: sorted when they compare, else as inserted."""
     try:
         return sorted(items)
     except Exception:
@@ -752,8 +751,9 @@ class _Walk(object):
 
 def _whole(x, w, depth=0):
     """The whole repr of x: the builtin types walked here (exact types only: a user class
-    named `list` is its own repr), at any depth, each set's items and dict's keys in
-    reprlib's order; a container met again inside itself is `[...]` / `(...)` / `{...}`, as
+    named `list` is its own repr), at any depth, a set's items sorted by their repr, a
+    dict's keys in reprlib's order (sorted when they compare, else as inserted: never the
+    hash seed's); a container met again inside itself is `[...]` / `(...)` / `{...}`, as
     the builtin repr prints it (Catherine's #189 review, point 3). Raises when a repr raises,
     on RecursionError (nesting deeper than the stack), or `_Unmade`. `w.fits` turns False
     where reprlib's caps (`_new_repr`) would elide: a string, int or other repr longer than
@@ -782,8 +782,13 @@ def _whole(x, w, depth=0):
             body = ", ".join("%s: %s" % (_whole(k, w, depth), _whole(x[k], w, depth))
                              for k in _ordered(x))
             return "{" + body + "}"
-        items = _ordered(x) if t in (set, frozenset) else x
-        body = ", ".join(_whole(v, w, depth) for v in items)
+        if t is set or t is frozenset:
+            # By each item's repr: a mixed-type set (no order) or a set of frozensets (a
+            # partial order) would follow the hash seed, and its hash change from run to run
+            # (Catherine's #189 review).
+            body = ", ".join(sorted(_whole(v, w, depth) for v in x))
+        else:
+            body = ", ".join(_whole(v, w, depth) for v in x)
         if t is list:
             return "[" + body + "]"
         if t is tuple:
