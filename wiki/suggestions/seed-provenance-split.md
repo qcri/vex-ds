@@ -1,7 +1,7 @@
 ---
 title: Seed clean-up step 1 - keep every field, move what only the harvester needs to provenance.yaml
 type: suggestion
-status: draft
+status: draft   # decisions from Jawed recorded 2026-12-24 (section "Decided")
 sources: [../raw/2026-12-24-seed-field-audit.md, ../../src/vexds/spec/v2.py, ../../src/vexds/spec/adapt.py, ../../src/vexds/spec/models.py, ../../src/vexds/build/prompt.py, ../../src/vexds/harvest/emit_v2.py, ../../src/vexds/harvest/transitive.py]
 updated: 2026-12-24
 updated_by: claude (for Catherine)
@@ -140,18 +140,45 @@ from the seed folder's provenance.yaml for outputs only.
 
 ## Order and clashes
 
-- On top of #189 (the build reads the chain through `verify/chain/seedchain.py`) and on top of
-  `vex-ds-v4-hs/seed-chain-edits` (Q2: corrected chains for utcp-cli, banks, numexpr, pyyaml-2017),
-  which edits the same seed files. Not started before both are in.
+- Branched from `vex-ds-v4-hs/seed-chain-edits` (Q2: corrected chains for utcp-cli, banks, numexpr,
+  pyyaml-2017), which is on top of #189 (the build reads the chain through
+  `verify/chain/seedchain.py`) and edits the same seed files.
 - `v_dyn.witness` is not touched here, so J1 is not affected.
 - The 50 new seeds (C2) are written in this layout from the start.
 
-## Open for Jawed
+## Decided (Jawed on #190, 2026-12-24)
 
-1. One `unverified` gate instead of the `verified` flags in step with it: OK?
-2. `sink_recipe` with `by: seed` in the adapter, or should the adapter read provenance.yaml for that one value?
-3. Is losing `upstream_fix` from `sample.json` fine, or keep it in outputs?
-4. Do this as its own PR before #190's one-file format, or together?
+1. **One `unverified` list: yes, with a safety rule.** `unverified` is a **required** key in
+   `seed.yaml` and `verification.yaml`, written even when empty, and a model-written field that is
+   unset and not listed is still refused. So a seed that would not load today (a missing `verified`
+   flag) still does not load.
+2. **`sink_recipe`: `by: seed` in the adapter**, so the build never reads provenance.yaml.
+3. **Losing `upstream_fix` from `sample.json` is fine.**
+4. **Its own PR first**, then #190's one-file format.
+5. The base is `vex-ds-v4-hs/seed-chain-edits` (the Q2 branch, on top of #189), not main.
+
+## New field: database engines for SQL-injection seeds
+
+From Jawed's answer to point 1 on #190: V_dyn's SQL-injection effect starts with SQLite, so a CWE-89
+seed records which engines its library uses or supports. Values: `sqlite`, `postgresql`, `mysql`
+(MariaDB included), `mssql`, `oracle`, `other`.
+
+| Field | What | Found by |
+|---|---|---|
+| `library.db_engines` | the engines the library can run on | `harvest/dbengine.py`: the release's `requires_dist` (required, or pulled in by an extra), its driver imports, its database URLs (`sqlite:///`, `mysql+pymysql://`) |
+| `chain.db_engine` (#190 format) | the engine the verified chain used | the sink-find trace: an SQLite database the run opened (`sqlite3.connect` audit event), else the one driver it imported |
+
+- How each engine was found goes to `provenance.yaml` (today: the seed's `provenance:` block).
+- An engine-neutral layer (SQLAlchemy, peewee, ...) is evidence, not an engine: the library then
+  runs on whatever its caller configures. A release with no wheel and no `requires_dist` on PyPI
+  is reported as not read, not as "no engine".
+- The sandbox has no network, so in sink-find only SQLite can actually be opened.
+- Built on `claude/db-engines` (d4f5bc49, Catherine's side): optional `library.db_engines` in schema
+  v2, written by the harvester for CWE-89 seeds, and `vexds seed db-engines <seeds>` for existing
+  ones. On the 9 CWE-89 CVEs of the 12-20 harvest: dbgpt sqlite/mysql/other; langchain
+  sqlite/postgresql/mysql/other; langroid postgresql/mysql; pgadmin4 sqlite/postgresql; praisonai
+  sqlite/postgresql/mysql/other; rucio postgresql/mysql/oracle; airflow common-sql only SQLAlchemy;
+  mocodo none (it writes SQL text); superset 2.1.2 not read (source archive only).
 
 ## See also
 - [[harvester-chain-redesign]] - where the chain fields come from
