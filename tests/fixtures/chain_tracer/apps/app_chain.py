@@ -90,6 +90,15 @@ def main(scenario, path):
             chainlib.starred(i)
     elif scenario == "comp":
         print(chainlib.core.run_all([] if path == "none" else ["a", "b"]))
+    elif scenario == "shape":
+        import pickle
+        from chainlib import shapes
+        name, _, runs = path.partition(":")
+        arg = pickle.dumps("x") if name.startswith("c_") else "a"
+        try:
+            getattr(shapes, name)(arg if runs == "1" else "")
+        except (OSError, IndexError, ValueError, pickle.UnpicklingError) as e:
+            print(type(e).__name__)
     elif scenario == "repeat":
         for _ in range(8):
             chainlib.entry(path)

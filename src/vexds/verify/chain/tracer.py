@@ -40,8 +40,9 @@ How it traces
 - Python 3.8 to 3.11: `sys.settrace` (and `threading.settrace`, and a wrapped
   `_thread.start_new_thread` for a thread started without `threading`). Its global function sees every
   Python call; it returns a local tracer only for the code objects of the chain functions and of
-  the code holding a sink line or a site, and None (no further events) everywhere else. Line
-  events are switched on (`f_trace_lines`) only in code holding a sink line or a site.
+  the code holding a sink call or a site, and None (no further events) everywhere else. Opcode
+  events are switched on (`f_trace_opcodes`) only in code holding a sink call, line events
+  (`f_trace_lines`) only in code holding a site.
   settrace, not setprofile, for the calls: its global function already sees every call (one
   callback per call, where setprofile adds one per return and per C call), and only a local
   trace function gets the `exception` event that names the error a chain function is left by.
@@ -50,8 +51,19 @@ How it traces
   calls are not seen up to 3.11.
 - Python 3.12+: `sys.monitoring` with its own tool id (every thread, native ones too): PY_START (DISABLE returned for every code
   object that is not a chain function), PY_UNWIND (global by nature), and, set locally on the
-  code objects that need them, PY_RETURN and LINE (DISABLE once a watched line is past its cap). If no
-  tool id is free, the settrace path is used.
+  code objects that need them, PY_RETURN, CALL (a sink; DISABLE returned at every other call
+  instruction) and LINE (a site); DISABLE once a watched point is past its cap. If no tool id is
+  free, the settrace path is used.
+- A sink is hit when its call happens, not when its line starts (Mohannad's #189 review, 2):
+  at the call instruction itself, once the callee and the arguments are evaluated, whatever the
+  callee is (Python or C) and whether or not it raises. `f(a) if a else None`, a call after
+  `and`/`or`, a one-line `if` or a comprehension over nothing is no hit. The instruction is
+  found by compiling the source again with each sink call moved to a line of its own
+  (`_call_forms`). Limits: from 3.11 on, a sink that is itself a decorator (`@f(x)`), and from
+  3.12 on one that is a `with` item, is hit a second time when the decorator is applied or the
+  block exits (one instruction more at the same place; never without the first). A code object
+  that does not match its source compiled again falls back to the call's lines, as does the
+  settrace path on 3.12+.
 - Functions are matched by file (realpath) and first line (the first decorator's line, which
   is co_firstlineno for a decorated def, or the def line) and co_name, resolved from the
   source with `ast` at start. The entry point (`fq_call`) is followed through re-exports
@@ -250,6 +262,77 @@ def sink_calls(root, names):
     for st in root.body:
         visit(st, None, ())
     return sorted(out, key=lambda x: (x[0].lineno, x[0].col_offset))
+
+
+def _all_codes(code):
+    """A code object and every one nested in it."""
+    yield code
+    for k in code.co_consts:
+        if hasattr(k, "co_code"):
+            for c in _all_codes(k):
+                yield c
+
+
+def _call_ops():
+    """The opcodes that make a call. 3.11 has two per call, PRECALL then CALL: the first."""
+    import opcode
+    names = ("CALL_FUNCTION", "CALL_FUNCTION_KW", "CALL_FUNCTION_EX", "CALL_METHOD", "CALL_KW",
+             "PRECALL" if "PRECALL" in opcode.opmap else "CALL")
+    return frozenset(opcode.opmap[n] for n in names if n in opcode.opmap)
+
+
+def _call_offsets(code, ops):
+    """The offsets of a code object's call instructions, in order."""
+    co = code.co_code
+    return [i for i in range(0, len(co), 2) if co[i] in ops]
+
+
+def _form(code, offsets):
+    """What tells one code object from another of the same line and name (two lambdas on one
+    line), and is the same when its source is compiled again with other line numbers."""
+    co = code.co_code
+    return (tuple(co[i] for i in offsets), code.co_names, code.co_varnames, code.co_freevars)
+
+
+def _call_forms(tree, path, calls):
+    """Which call instructions are the sink calls: `calls` = [(ast.Call, mark)] in the module
+    `tree`. Compiles the tree with each sink call on a line of its own, past the file's end,
+    so that the call instructions on that line are that call's: exact on every version (3.8 to
+    3.10 keep no column positions, and `and`/`or`/`if` share a line). Returns
+    {(co_firstlineno, co_name): [(form, {n: [mark]})]}, n counting the code object's call
+    instructions; every code object of the module is there. {} when it does not compile."""
+    import dis
+    last = max([getattr(n, "end_lineno", None) or 0 for n in ast.walk(tree)] or [0])
+    ops, marks, lines, moved, out = _call_ops(), {}, {}, [], {}
+    try:
+        for call, mark in calls:
+            seen = id(call) in lines                  # a call in two of the sink's functions
+            own = lines.setdefault(id(call), last + 1 + len(lines))
+            marks.setdefault(own, []).append(mark)
+            if seen:
+                continue
+            # The callee too: a method call's instruction takes the attribute's last line.
+            for n in (call, call.func):
+                moved.append((n, n.lineno, n.col_offset, n.end_lineno, n.end_col_offset))
+                n.lineno = n.end_lineno = own
+                n.col_offset, n.end_col_offset = 0, 1
+        for code in _all_codes(compile(tree, path, "exec", dont_inherit=True)):
+            starts = list(dis.findlinestarts(code))
+            offsets, at, k, line = _call_offsets(code, ops), {}, 0, None
+            for n, offset in enumerate(offsets):
+                while k < len(starts) and starts[k][0] <= offset:
+                    line = starts[k][1]
+                    k += 1
+                if line in marks:
+                    at[n] = marks[line]
+            out.setdefault((code.co_firstlineno, code.co_name), []).append(
+                (_form(code, offsets), at))
+    except Exception:
+        return {}
+    finally:
+        for n, line, col, end, end_col in reversed(moved):
+            n.lineno, n.col_offset, n.end_lineno, n.end_col_offset = line, col, end, end_col
+    return out
 
 
 def _guard_test(test):
@@ -525,15 +608,25 @@ class Resolver(object):
 # --------------------------------------------------------------------------------------------
 
 class _Code(object):
-    """What the tracer does with one code object: its chain roles and its watched lines."""
-    __slots__ = ("roles", "lines", "exact", "tracer", "comp")
+    """What the tracer does with one code object: its chain roles, its watched lines (sites)
+    and the sink calls in it."""
+    __slots__ = ("roles", "lines", "exact", "sinks", "forms")
 
     def __init__(self):
         self.roles = []          # [_Role]
         self.lines = {}          # line -> [mark], mark = (role, fn, file, report_line, callee)
         self.exact = None        # the code object itself, for one resolved at run time
-        self.tracer = None       # settrace: the line-only local tracer
-        self.comp = False        # a list/set/dict comprehension's own code (up to 3.11)
+        self.sinks = []          # [(first line, last line, mark)]
+        self.forms = {}          # its file's `_call_forms`
+
+
+class _Watch(object):
+    """What is watched in one code object: `points` {offset of a call instruction: [mark]}
+    and `lines` {line: [mark]}; `tracer`: settrace's local tracer for them."""
+    __slots__ = ("code", "points", "lines", "tracer")
+
+    def __init__(self, code, points, lines):
+        self.code, self.points, self.lines, self.tracer = code, points, lines, None
 
 
 class _Role(object):
@@ -582,7 +675,7 @@ _INSTALLED = [False]
 _BACKEND = [None]
 _TOOL = [None]
 _MON_CODES = {}          # id(code) -> code, keeps them alive (monitoring)
-_LINE_CODES = {}         # id(code) -> _Code (monitoring LINE)
+_WATCHES = {}            # id(code) -> _Watch (which keeps the code alive)
 _ROLE_CODES = {}         # id(code) -> code (monitoring PY_RETURN / PY_UNWIND)
 _TLS = None
 _CANARY = {"paths": {}, "ids": set()}
@@ -1046,9 +1139,9 @@ def _enter(frame, code, c):
 
 
 def _hit(marks):
-    """A watched line ran: one `line` event per mark, for every hit up to calls_per_function
+    """A watched sink call or site line ran: one `line` event per mark, for every hit up to calls_per_function
     (a sink hit during the request must be seen after startup's), then one `cap` event per
-    point. True when every mark of the line is past its cap (monitoring: DISABLE it there, so
+    point. True when every mark of the point is past its cap (monitoring: DISABLE it there, so
     the `end` event's count of dropped hits is a lower bound on 3.12+)."""
     cap = _CAPS["calls_per_function"]
     done = True
@@ -1117,6 +1210,31 @@ def _lookup(code):
     if _PENDING and (code.co_name in _PENDING_NAMES or _pending_appeared()):
         return _CANDIDATE
     return None
+
+
+def _watch(c, code):
+    """The `_Watch` of a code object, made once."""
+    w = _WATCHES.get(id(code))
+    if w is not None:
+        return w
+    points, lines = {}, c.lines
+    if c.sinks:
+        offsets = _call_offsets(code, _call_ops())
+        form = _form(code, offsets)
+        same = [at for f, at in c.forms.get((code.co_firstlineno, code.co_name), ()) if f == form]
+        if _TOOL[0] is None and sys.version_info >= (3, 12):
+            same = []            # settrace there gives no reliable opcode events
+        for at in same:
+            for n, marks in at.items():
+                points.setdefault(offsets[n], []).extend(marks)
+        if not same:
+            # No call instruction to watch: the call's lines, so that it is not missed.
+            lines = {ln: list(marks) for ln, marks in c.lines.items()}
+            for first, last, mark in c.sinks:
+                for ln in range(first, last + 1):
+                    lines.setdefault(ln, []).append(mark)
+    w = _WATCHES[id(code)] = _Watch(code, points, lines)
+    return w
 
 
 def _code_for(realfile, keys, exact=None):
@@ -1305,60 +1423,41 @@ def _frame_tracer(frame, code, c):
         act.exc = None
         return act.local
     act = _enter(frame, code, c) if c.roles else None
+    w = _watch(c, code)
+    if act is None and not (w.points or w.lines):
+        return None
+    frame.f_trace_opcodes = bool(w.points)
+    frame.f_trace_lines = bool(w.lines)
     if act is None:
-        if not c.lines:
-            return None
-        if c.tracer is None:
-            c.tracer = _comp_tracer(c.lines) if c.comp else _line_tracer(c.lines)
-        frame.f_trace_lines = True
-        return c.tracer
-    act.local = _act_tracer(act, c.lines)
-    frame.f_trace_lines = bool(c.lines)
+        if w.tracer is None:
+            w.tracer = _watch_tracer(w.points, w.lines)
+        return w.tracer
+    act.local = _act_tracer(act, w.points, w.lines)
     _ACTIVE[fid] = act
     return act.local
 
 
-def _line_tracer(lines):
-    def local(frame, event, arg):
-        if event == "line":
-            try:
-                m = lines.get(frame.f_lineno)
-                if m is not None:
-                    _hit(m)
-            except Exception:
-                pass
-        return local
-    return local
-
-
-def _comp_tracer(lines):
-    """A comprehension's code (up to 3.11): its first line event is the code's entry, which
-    fires over an empty iterable too; the hits are the line events after it (one at the
-    loop's head before each item)."""
-    entered = set()
-
+def _watch_tracer(points, lines):
     def local(frame, event, arg):
         try:
-            if event == "line":
-                fid = id(frame)
-                if fid not in entered:
-                    entered.add(fid)
-                    return local
-                m = lines.get(frame.f_lineno)
-                if m is not None:
-                    _hit(m)
-            elif event == "return":
-                entered.discard(id(frame))
+            m = (points.get(frame.f_lasti) if event == "opcode" else
+                 lines.get(frame.f_lineno) if event == "line" else None)
+            if m is not None:
+                _hit(m)
         except Exception:
             pass
         return local
     return local
 
 
-def _act_tracer(act, lines):
+def _act_tracer(act, points, lines):
     def local(frame, event, arg):
         try:
-            if event == "line":
+            if event == "opcode":
+                m = points.get(frame.f_lasti)
+                if m is not None:
+                    _hit(m)
+            elif event == "line":
                 m = lines.get(frame.f_lineno)
                 if m is not None:
                     _hit(m)
@@ -1429,9 +1528,8 @@ def _mon_prepare(code, c):
     if c.roles:
         ev |= mon.events.PY_RETURN
         _ROLE_CODES[id(code)] = code
-    if c.lines:
-        ev |= mon.events.LINE
-        _LINE_CODES[id(code)] = c
+    w = _watch(c, code)
+    ev |= (mon.events.CALL if w.points else 0) | (mon.events.LINE if w.lines else 0)
     if ev:
         mon.set_local_events(_TOOL[0], code, ev)
 
@@ -1481,11 +1579,23 @@ def _mon_unwind(code, offset, exc):
         pass
 
 
+def _mon_call(code, offset, callable_, arg0):
+    try:
+        w = _WATCHES.get(id(code))
+        if w is not None:
+            m = w.points.get(offset)
+            if m is not None and not _hit(m):
+                return None
+    except Exception:
+        pass
+    return sys.monitoring.DISABLE
+
+
 def _mon_line(code, line):
     try:
-        c = _LINE_CODES.get(id(code))
-        if c is not None:
-            m = c.lines.get(line)
+        w = _WATCHES.get(id(code))
+        if w is not None:
+            m = w.lines.get(line)
             if m is not None and not _hit(m):
                 return None
     except Exception:
@@ -1509,6 +1619,7 @@ def _start_monitoring():
     mon.register_callback(tool, E.PY_START, _mon_start)
     mon.register_callback(tool, E.PY_RETURN, _mon_return)
     mon.register_callback(tool, E.PY_UNWIND, _mon_unwind)
+    mon.register_callback(tool, E.CALL, _mon_call)
     mon.register_callback(tool, E.LINE, _mon_line)
     mon.set_events(tool, E.PY_START | E.PY_UNWIND)
     return True
@@ -1813,6 +1924,7 @@ def _resolve_sinks(res, cfg, lib_found):
     """The sink's own functions and the calls in them (they need not be root causes)."""
     sink = cfg["sink"]
     names = set(sink.get("calls") or ())
+    held = {}                     # realpath -> (path, [(call, mark)], [_Code])
     for sf in sink.get("functions") or []:
         qual = sf.get("function", "")
         real, node, why = _find_def(res, sf.get("file", ""), qual, lib_found, cfg.get("lib_top"))
@@ -1832,19 +1944,20 @@ def _resolve_sinks(res, cfg, lib_found):
             mark = ("sink", qual, real, call.lineno, text)
             end = getattr(call, "end_lineno", None) or call.lineno
             # A call inside a list/set/dict comprehension runs in the comprehension's own
-            # code up to 3.11, and only there: the enclosing code's line event fires when
-            # the comprehension is built, over an empty iterable too (titiler's `gens=[]`).
-            # From 3.12 comprehensions are inlined (PEP 709): the enclosing code holds the
-            # call, and a comprehension on one line is reported when it starts, whether or
-            # not it iterates (a limit of line events).
+            # code up to 3.11; from 3.12 comprehensions are inlined (PEP 709).
             inner = comps and sys.version_info < (3, 12)
             c = _code_for(real, code_keys(comps[-1] if inner else
                                           (scope if scope is not None else node)))
-            c.comp = c.comp or bool(inner)
-            for ln in range(call.lineno, end + 1):
-                c.lines.setdefault(ln, []).append(mark)
+            c.sinks.append((call.lineno, end, mark))
+            path, marked, codes = held.setdefault(real, (res.find_file(sf["file"]), [], []))
+            marked.append((call, mark))
+            codes.append(c)
             _emit("resolve", {"role": "sink", "fn": qual, "found": True, "callee": text,
                               "file": real, "line": call.lineno})
+    for path, marked, codes in held.values():
+        forms = _call_forms(res.tree(path), path, marked)
+        for c in codes:
+            c.forms = forms
 
 
 def _resolve_calls(res, cfg, lib_found):

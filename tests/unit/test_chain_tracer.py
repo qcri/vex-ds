@@ -302,23 +302,94 @@ def test_sink_in_a_lambda_counts_when_the_lambda_runs(py, tmp_path, when):
 @pytest.mark.parametrize("items", ["none", "two"])
 def test_a_sink_in_a_comprehension_counts_only_when_it_iterates(py, tmp_path, items):
     """titiler: `_process_gen` entered with `gens=[]` builds its comprehension and never
-    runs the call in it. Up to 3.11 the call is registered on the comprehension's own code,
-    whose entry line event is not a hit; from 3.12 (inlined comprehensions) a one-line
-    comprehension is reported when it starts (a limit of line events)."""
+    runs the call in it, on every version (from 3.12 the comprehension is inlined)."""
     r = run_app(py, tmp_path, "app_chain.py", "comp", items, fq="chainlib.core.run_all",
                 root=(("chainlib/core.py", "run_all"),), sink=("_shell.run",))
     assert r.proc.returncode == 0, r.proc.stderr
-    hits = r.of("line", role="sink")
-    if py_version(py) >= (3, 12):
-        assert len(hits) == 1          # the limit: the line is hit once it starts, items or not
+    assert len(r.of("line", role="sink")) == {"none": 0, "two": 2}[items]
+
+
+#: chainlib/shapes.py: function -> the hits of its sink when its argument makes the call happen.
+SHAPES = {"ternary": 1, "bool_and": 1, "bool_or": 1, "one_line_if": 1, "comprehension": 1,
+          "genexp": 1, "two_line_or": 1, "c_ternary": 1, "c_and": 1, "multi_line": 1, "star": 1,
+          "keyword": 1, "argument_raises": 1, "nested": 2, "with_item": 1, "in_finally": 1,
+          "two_lambdas": 1, "decorated_inner": 1, "raising": 1, "python_raising": 1}
+
+
+@pytest.mark.parametrize("runs", ["1", "0"])
+@pytest.mark.parametrize("shape", sorted(SHAPES))
+def test_a_sink_is_hit_when_its_call_happens(py, tmp_path, shape, runs):
+    """Mohannad's #189 review, point 2: a sink was hit as soon as its line started, so a call
+    in a conditional expression, after `and`/`or` or in a one-line `if` counted though it never
+    ran. It is hit at the call itself, whether the callee is Python or C (settrace gives no call
+    event for a C one) and whether or not it raises."""
+    r = run_app(py, tmp_path, "app_chain.py", "shape", f"{shape}:{runs}",
+                fq=f"chainlib.shapes.{shape}", root=(("chainlib/shapes.py", shape),),
+                sink=("_shell.run", "_shell.ctx", "_shell.deco", "pickle.loads"))
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.one("call", role="root_cause")
+    hits = len(r.of("line", role="sink"))
+    if runs == "0":
+        assert hits == 0
+    elif shape in ("decorated_inner", "with_item"):
+        assert hits >= SHAPES[shape]      # the documented second instruction, from 3.11 / 3.12
     else:
-        assert len(hits) == {"none": 0, "two": 2}[items]
+        assert hits == SHAPES[shape]
 
 
-def py_version(py: str) -> tuple:
-    out = subprocess.run([py, "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"],
-                         capture_output=True, text=True).stdout.split()
-    return tuple(int(x) for x in out)
+@pytest.mark.parametrize("version", ["3.12", "3.13"])
+def test_a_sink_is_still_hit_when_no_monitoring_tool_id_is_free(tmp_path, version):
+    """3.12+ with every tool id taken: settrace, which gives no reliable opcode events there,
+    watches the sink call's lines."""
+    py = _python(version)
+    if py is None:
+        pytest.skip(f"no Python {version}")
+    boot = ("import runpy, sys, tracer\n"
+            "for t in (2, 3, 4, 5):\n    sys.monitoring.use_tool_id(t, 'other')\n"
+            "assert tracer.install()\n"
+            "sys.argv = sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+    (tmp_path / "work").mkdir(parents=True)
+    (tmp_path / "work" / "boot.py").write_text(boot)
+    r = run_app(py, tmp_path, "app_chain.py", cmd=["boot.py", "app_chain.py", "entry", "data.txt"])
+    assert r.of("start")[-1]["backend"] == "settrace"
+    assert r.first("line", role="sink")["line"] == 19
+
+
+def test_call_forms_leaves_the_tree_as_it_was():
+    """The sink calls are moved only while compiling, a call listed for two of the sink's
+    functions keeps both marks, and a tree that does not compile gives nothing."""
+    src = "def f(a):\n    return run(a) if a else (run\n        .x(a))\n"
+    tree = ast.parse(src)
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    before = ast.dump(tree, include_attributes=True)
+    forms = T._call_forms(tree, "f.py", [(calls[0], "m1"), (calls[0], "m2"), (calls[1], "m3")])
+    assert ast.dump(tree, include_attributes=True) == before
+    (_form, at), = forms[(1, "f")]
+    assert at == {0: ["m1", "m2"], 1: ["m3"]}
+    bad = ast.parse("def f():\n    return run()\n")
+    bad.body.append(ast.Return(value=None, lineno=3, col_offset=0, end_lineno=3, end_col_offset=1))
+    assert T._call_forms(bad, "f.py", []) == {}
+
+
+def test_code_that_does_not_match_its_source_keeps_the_calls_lines(py, tmp_path):
+    """A sink call is never missed: when the running code is not what its source compiles to
+    here (a stale .pyc, a rewritten module), the call's lines are watched, as before."""
+    script = (
+        "import sys; sys.path.insert(0, sys.argv[1])\n"
+        "import tracer as T\n"
+        "ns = {}; exec(compile('def f(a):\\n  g(); return run(a)', 'f.py', 'exec'), ns)\n"
+        "c = T._Code(); c.sinks = [(2, 2, 'm')]\n"
+        "import ast; tree = ast.parse('def f(a):\\n  return run(a)')\n"
+        "call = tree.body[0].body[0].value\n"
+        "c.forms = T._call_forms(tree, 'f.py', [(call, 'm')])\n"
+        "w = T._watch(c, ns['f'].__code__)\n"
+        "assert (w.points, w.lines) == ({}, {2: ['m']}), (w.points, w.lines)\n"
+        "print('ok')\n")
+    shutil.copy(TRACER, tmp_path / "tracer.py")
+    proc = subprocess.run([py, "-I", "-c", script, str(tmp_path)], capture_output=True, text=True,
+                          timeout=60)
+    assert proc.stdout.strip() == "ok", proc.stderr
 
 
 def test_mlflow_like_root_cause_runs_before_the_sink_in_another_call(py, tmp_path):
