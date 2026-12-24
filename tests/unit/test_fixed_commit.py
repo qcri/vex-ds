@@ -88,8 +88,8 @@ def test_the_requirement_is_unchanged_for_a_release_and_a_direct_reference_for_a
 def test_the_cve_image_tag_of_a_commit_carries_the_hash():
     release = dockersandbox.cve_image_tag("pkg:pypi/templated_dictionary", "1.2", "3.11")
     commit = dockersandbox.cve_image_tag("pkg:pypi/templated_dictionary", REF, "3.11")
-    assert release == "vexds-cve:templated_dictionary_1_2_py3_11_v0-2-0"   # as before
-    assert commit == f"vexds-cve:templated_dictionary_git_{SHA}_py3_11_v0-2-0"
+    assert release == "vexds-cve:templated_dictionary_1_2_py3_11_v0-2-1"   # as before
+    assert commit == f"vexds-cve:templated_dictionary_git_{SHA}_py3_11_v0-2-1"
     other = dockersandbox.cve_image_tag("pkg:pypi/templated_dictionary", REF.replace(SHA, "0" * 40), "3.11")
     assert other != commit and len(commit.split(":", 1)[1]) <= 128
 

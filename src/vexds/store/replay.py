@@ -27,7 +27,7 @@ independent confirmation of a sample's VEX status.
 
 The per-program image is `FROM vexds-harness:base-py<ver>-<IMAGE_VERSION>`, the
 same per-interpreter image the construction sandbox verified the program in,
-carrying the pipeline package + analyzers (libcst/bandit/coverage).
+carrying the pipeline package + analyzers (libcst/bandit).
 `ensure_base_image` builds it from the repo on first use. After changing
 pipeline code, refresh it with `docker rmi vexds-harness:base-py<ver>-<IMAGE_VERSION>`.
 """
