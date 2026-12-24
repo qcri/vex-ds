@@ -69,10 +69,11 @@ def nowhere(ex: O.Exec, role: str) -> str | None:
 
 @dataclass(frozen=True)
 class FixedAttack:
-    """What the audit's attack on Lib@fix reads: Eff, Recv and Pass(api_c), each None
-    when not measured (`not_measured` names why). The decision page's mapping:
+    """What the audit's attack on Lib@fix reads: Eff, Recv, Pass(api_c) and Client(PoC), each
+    None when not measured (`not_measured` names why). The decision page's mapping:
 
-        eff                                      effect_persists
+        eff and client                           effect_persists
+        eff, client false or not measured        no_reading (the effect may be the PoC's)
         not eff, recv and api_c_executed         blocked  (Pass(P,x,api_c))
         otherwise                                as #188 (no_reading when eff is None,
                                                  attack_not_delivered, delivery_not_recorded)
@@ -80,6 +81,7 @@ class FixedAttack:
     eff: bool | None
     recv: bool | None
     api_c_executed: bool | None
+    client: bool | None = None
     not_measured: dict[str, str] = field(default_factory=dict)
 
 
@@ -107,4 +109,4 @@ def fixed_attack(xa_fix: RunRecord, chain: Chain) -> FixedAttack:
         missing["Exec"] = reached.reason
         ran = None
     return FixedAttack(eff=None if effects is None else bool(effects), recv=got,
-                       api_c_executed=ran, not_measured=missing)
+                       api_c_executed=ran, client=read("Client", lambda: O.client(xa_fix)), not_measured=missing)

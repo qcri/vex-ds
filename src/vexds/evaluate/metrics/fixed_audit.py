@@ -5,7 +5,8 @@ evidence, and the counts.
 Reads the JSON that `vexds audit fixed` wrote for each part of a build (one outcome per
 seed: `blocked`, `effect_persists`, or no verdict with its cause, among them
 `affected_run_failed` (the app fails the harmless input on the affected image), `no_reading`
-(a container gave nothing; `no_reading_image` says which), `program_broken`
+(a container gave nothing, `no_reading_image` says which, or the PoC may have made the fixed
+image's effect itself), `program_broken`
 (it fails on the fixed image) and `effect_not_reproduced` (the attack showed no effect on
 the affected image in the same audit run)) and calls no LLM, analyzer
 or Docker. Replaces the fixed-run half of `paper-figs-tmp/count_vstat_fixed.py`, which
@@ -20,8 +21,8 @@ counted the build's own fixed-run state (`metrics.json` `fixed_run`) outside `ve
 Writes, into --out:
   fixed-audit.csv    one row per seed: kind, seed, fixed release, outcome or cause, where
                      the audit stopped, flags, and the evidence (both harmless readings,
-                     the answers compared, Exploit on the affected image, and Eff, Recv
-                     and Pass(api_c) of the attack on the fixed image)
+                     the answers compared, Exploit on the affected image, and Eff, Recv,
+                     Pass(api_c) and Client of the attack on the fixed image)
   fixed-audit.json   the rows and every count: overall and per kind, outcomes, causes of
                      no verdict, flags
 and prints the counts. A seed in two parts counts in each (the kinds differ).
@@ -40,7 +41,7 @@ from vexds.verify.audit import CAUSES, OUTCOMES
 COLUMNS = ["kind", "seed_id", "sample_id", "affected_version", "fixed_install", "outcome", "cause",
            "no_reading_image", "stopped_at", "flags", "affected_harmless", "fixed_harmless", "fixed_not_ok",
            "fixed_statuses", "same_answer", "admission_answer", "affected_answer", "fixed_answer",
-           "affected_exploit", "eff", "recv", "api_c_executed", "detail"]
+           "affected_exploit", "eff", "recv", "api_c_executed", "client", "detail"]
 
 
 def _harmless(h: dict) -> str:
@@ -72,7 +73,7 @@ def csv_row(kind: str, r: dict) -> dict:
         "affected_answer": (aff.get("answer") or "")[:200], "fixed_answer": (fx.get("answer") or "")[:200],
         "affected_exploit": "" if not aatt.get("ran") else aatt.get("exploit"),
         "eff": _blank(att, "eff"), "recv": _blank(att, "recv"),
-        "api_c_executed": _blank(att, "api_c_executed"),
+        "api_c_executed": _blank(att, "api_c_executed"), "client": _blank(att, "client"),
         "detail": (r.get("error") or ev.get("fixed_image_error") or ev.get("affected_container_error")
                    or ev.get("fixed_container_error")
                    or "; ".join(f"{k}: {v}" for k, v in (att.get("not_measured") or {}).items())

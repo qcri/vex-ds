@@ -32,12 +32,15 @@ observations"); Args at every chain level is recorded for every run (the evidenc
                                           effect, no effect after the sink, or the PoC
                                           acted itself)
      Then the fixed image:
-       effect_persists        Eff: the effect appears
+       effect_persists        Eff and Client: the effect appears, and the PoC only delivered
+                              its input
        blocked                not Eff, Recv, and Pass(api_c) (api_c ran after the attack
                               arrived); an error the attack causes does not prevent it
                               (a fix often rejects the input so)
        no verdict, no_reading             Eff not measured (the effect channel gave no
-                                          reading, or the attack did not run)
+                                          reading, or the attack did not run), or Eff
+                                          without Client (the PoC acted itself, or that was
+                                          not measured): the effect says nothing about P
        no verdict, delivery_not_recorded  not Eff, and Recv or Exec not measured (the chain
                                           trace missing, or api_c's calls past the tracer's
                                           cap before the request)
@@ -48,7 +51,7 @@ Other causes with no verdict, before or between the steps: `no_fixed_release` (n
 release and no fix commit; nothing runs), `fixed_image_not_built`, `harmless_not_measured`
 (neither image gave a harmless reading: no --benign in the PoC, ...), `no_reading` (a
 container gave no output, the row's `no_reading_image` says which, or the fixed attack
-gave no measured effect reading).
+gave no effect reading that is P's).
 
 Flags (evidence, never an outcome): `answer_differs`, `answer_unstable` (the affected
 image's answer is not the one recorded at admission), `answer_not_compared` (an answer
@@ -277,13 +280,13 @@ def _harmless_view(rec: RunRecord | None) -> dict:
 
 
 def _attack_view(rec: RunRecord | None, chain: Chain) -> dict:
-    """What an attack run showed: Eff, Recv and Pass(api_c) (each None when not measured,
+    """What an attack run showed: Eff, Recv, Pass(api_c) and Client (each None when not measured,
     `not_measured` names why), and on the affected image whether Exploit holds."""
     if rec is None:
         return {"ran": False}
     fa = P.fixed_attack(rec, chain)
     return {"ran": True, "eff": fa.eff, "recv": fa.recv, "api_c_executed": fa.api_c_executed,
-            "not_measured": fa.not_measured}
+            "client": fa.client, "not_measured": fa.not_measured}
 
 
 def _exploit(rec: RunRecord | None, chain: Chain) -> tuple[bool, str | None]:
@@ -370,6 +373,9 @@ def classify(fixed_install: str | None, fixed_image_error: str | None,
         return done(None, EFFECT_NOT_REPRODUCED, "step 2", flags)
     att = ev["attack"] = _attack_view(fx_a, chain)
     if not att["ran"] or att["eff"] is None:
+        return done(None, NO_READING, "step 2", flags, image="fixed")
+    if att["eff"] and not att["client"]:
+        # As in Exploit: an effect the PoC may have made itself is no reading of P's.
         return done(None, NO_READING, "step 2", flags, image="fixed")
     if att["eff"]:
         return done(EFFECT_PERSISTS, None, "step 2", flags)
