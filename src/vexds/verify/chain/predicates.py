@@ -48,11 +48,21 @@ def not_located(ex: O.Exec, cls: str, *roles: str) -> str | None:
     when every point of those roles was located or removed by the class's mutation. H_c is
     not located either when no sink line was found at all (and none was stubbed away)."""
     gaps = [str(u) for u in ex.unresolved if u.role in roles and not removed(u, ex, cls)]
-    if "sink" in roles and not ex.sink_located and not (cls == CNP and not ex.lib_found) \
+    if "sink" in roles and "sink" not in ex.located and not (cls == CNP and not ex.lib_found) \
             and not any(u.role == "sink" and removed(u, ex, cls) and not u.holds_none
                         for u in ex.unresolved):
         gaps.append("sink: no sink line of the seed's harmful_calls was found in F_c")
     return f"not located: {'; '.join(gaps)}" if gaps else None
+
+
+def nowhere(ex: O.Exec, role: str) -> str | None:
+    """Why a chain step whose points have the tracer role `role` cannot run at all: the seed
+    names points for it and the tracer located none of them (Lib lacks them, or they have no
+    Python code to trace). None when one was located, or when one is only `pending`."""
+    gaps = [u for u in ex.unresolved if u.role == role]
+    if role in ex.located or not gaps or any(u.pending for u in gaps):
+        return None
+    return f"not located: {'; '.join(map(str, gaps))}"
 
 
 # ---- the #188 audit --------------------------------------------------------------------

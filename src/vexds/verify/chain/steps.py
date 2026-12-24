@@ -34,7 +34,10 @@ past the tracer's cap is unrecorded (its `cap` event stands for the first of the
 whose recorded executions all come too early but that was capped is not measured. A point
 the tracer could not locate counts as never executed only where the class's mutation removes
 it (`predicates.removed`: CNP with Lib absent, VCNP's stubbed sink); elsewhere "never
-executes" on it is not measured.
+executes" on it is not measured. Pass is not measured either at a step none of whose points
+is in Lib (`predicates.nowhere`; `StepNotMeasured.unlocated`): no app and no PoC can run it,
+so the seed is at fault. An entry point still pending (never bound at run time) was just
+never executed.
 """
 
 from __future__ import annotations
@@ -53,6 +56,8 @@ STEPS = (RECV, C_P, API_C, F_C, H_C, EPS)
 SITE = "site"
 #: The suffix of a step's failure name when the step executed, but never in order.
 ORDER = "order"
+#: The suffix of Pass's failure name when none of the step's points is in Lib.
+UNLOCATED = "unlocated"
 #: cut(t): the step of σ_c each feature-off class disables (VCCA cuts nothing).
 CUT = {"CNP": C_P, "VCNIEP": C_P, "VCNP": F_C}
 
@@ -89,11 +94,13 @@ def c_p_step(chain: Chain) -> str:
 
 
 class StepNotMeasured(O.NotMeasured):
-    """A step's executions cannot be read: the step names the failure."""
+    """A step's executions cannot be read: the step names the failure. `unlocated`: because
+    none of its points is in Lib (`predicates.nowhere`)."""
 
-    def __init__(self, step: str, observation: str, reason: str):
+    def __init__(self, step: str, observation: str, reason: str, unlocated: bool = False):
         super().__init__(observation, reason)
         self.step = step
+        self.unlocated = unlocated
 
 
 @dataclass(frozen=True)
@@ -197,6 +204,12 @@ def _unresolved_note(r: RunRecord, chain: Chain, step: str) -> str:
     return P.unresolved_note(ex, *_roles(chain, step))
 
 
+def _nowhere(r: RunRecord, chain: Chain, step: str) -> str | None:
+    """`predicates.nowhere` of one of σ_c's steps in the code; None for recv, site and eps."""
+    roles = _roles(chain, step)
+    return P.nowhere(O.exec_(r, chain), roles[0]) if roles else None
+
+
 def passes(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Outcome:
     """Pass(P,x,step) on the run, along σ_c, or along σ_t for the feature-off class `cls`
     (where `step` may be `SITE`). eps is the run's first effect event: it must come strictly
@@ -233,6 +246,9 @@ def passes(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Out
             raise StepNotMeasured(s, "Exec", f"{s} after {prev_step} (t={prev}): the tracer's "
                                              "cap was reached: later executions were not recorded")
         if not ex.times:
+            gap = _nowhere(r, chain, s)
+            if gap:
+                raise StepNotMeasured(s, "Exec", gap, unlocated=True)
             what = {RECV: "P did not start or did not receive x"}.get(s, f"{s} never executed")
             return Outcome(False, s, False, what + _unresolved_note(r, chain, s))
         return Outcome(False, s, True,

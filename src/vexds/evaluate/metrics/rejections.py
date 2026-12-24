@@ -64,6 +64,7 @@ from vexds.evaluate.metrics.paper import (FORMS, KINDS, _in_d_rej, _kv, app_name
                                           undisclosed_alias)
 from vexds.paths import REPO_ROOT
 from vexds.store import progstore
+from vexds.store.rejection import seed_cause
 from vexds.verify.dyn import OldVerdict, is_old_v_dyn
 
 GROUPS = [("Synthetic", ("synthetic-direct", "synthetic-transitive")),
@@ -76,6 +77,8 @@ FORM_KEY = dict(FORMS + [IMAE])
 PATTERNS = [
     ("v_spec", "V_spec refused the app", r"$V_{\text{spec}}$ refused the app"),
     ("chain_incomplete", "the seed's chain cannot be checked", "the seed's chain cannot be checked"),
+    ("not_in_lib", "the library lacks a chain point the seed names",
+     "the library lacks a chain point the seed names"),
     ("app_not_started", "app did not start", "app did not start"),
     ("benign_crash", "app crashes on the harmless input", "app crashes on the harmless input"),
     ("poc_attacks", "PoC carried out the attack itself", "PoC carried out the attack itself"),
@@ -190,6 +193,8 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
     acted = attack.get("client") is False and any("event" in a for a in attack.get("poc_actions") or ())
     if dyn.get("refused"):
         pattern = "chain_incomplete"
+    elif seed_cause(causes):
+        pattern = "not_in_lib"
     elif vd.get("v_spec_ok") is False:
         pattern = "v_spec"
     elif (attack.get("driver") or {}).get("started") is False:

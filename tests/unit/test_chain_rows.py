@@ -486,8 +486,9 @@ def test_a_cli_run_is_received_when_p_starts():
 
 
 def test_causes_of_names_each_step_and_its_order():
-    assert R.causes_of("Pass_F_c") == ("Pass_recv", "Pass_c_P", "Pass_c_P_order", "Pass_api_c",
-                                        "Pass_api_c_order", "Pass_F_c", "Pass_F_c_order")
+    assert R.causes_of("Pass_F_c") == ("Pass_recv", "Pass_c_P", "Pass_c_P_order", "Pass_c_P_unlocated",
+                                        "Pass_api_c", "Pass_api_c_order", "Pass_api_c_unlocated",
+                                        "Pass_F_c", "Pass_F_c_order", "Pass_F_c_unlocated")
     assert R.causes_of("Exploit")[:3] == ("Pass_recv", "Client", "Pass_c_P")
     assert R.causes_of("Blocked") == ("Blocked_recv", "Blocked_c_P", "Blocked_c_P_order", "Blocked_api_c",
                                         "Blocked_api_c_order", "Blocked_site", "Blocked_site_order",
@@ -563,7 +564,7 @@ def test_no_sink_line_found_anywhere_is_not_measured():
 @pytest.mark.parametrize("entry", [
     {"found": False, "reason": "no module yaml.lod"},
     {"found": False, "pending": True, "reason": "lazy; resolved at run time when first called"},
-    {"found": False, "reason": "lazy; not seen at run time"},
+    {"found": False, "pending": True, "reason": "lazy; not seen at run time"},
 ])
 def test_vcniep_with_an_unresolvable_fq_call_is_rejected(entry):
     # A wrong fq_call can no longer make "api_c never runs" hold (decision page, 12-21 review).
@@ -601,8 +602,46 @@ def test_affected_names_the_unlocated_sink_when_it_fails():
     xa = _with_events(_without(xa, "sink"), {"ev": "resolve", "role": "sink", "fn": "C.construct",
                                              "found": False, "reason": "no call of eval"})
     v = R.check("affected", xa, xh, CHAIN)
-    assert v.causes == ["x_a:Pass_H_c"]
+    assert v.causes == ["x_a:Pass_H_c_unlocated"]
     assert "not located: sink C.construct: no call of eval" in v.detail
+
+
+def _never_ran(r: RunRecord, role: str) -> RunRecord:
+    """Without the executions of a role; its `resolve` events stay."""
+    return replace(r, chain=[e for e in r.chain if e.get("role") != role or e["ev"] == "resolve"])
+
+
+@pytest.mark.parametrize("run_name", ["x_a", "x_h"])
+@pytest.mark.parametrize("role,step", [("entry", "api_c"), ("root_cause", "F_c"), ("sink", "H_c")])
+def test_a_point_lib_lacks_is_not_measured_and_named_apart(role, step, run_name):
+    """Mohannad's #189 review (update, 3): a point the seed names and Lib lacks can never run,
+    so "never executed" failed every attempt the same way and blamed the PoC or the app. It is
+    not measured, under a cause of its own (`_unlocated`), which blames the seed."""
+    xa, xh = affected_pair()
+    hit = _never_ran(_resolve_instead(xa if run_name == "x_a" else xh, role, found=False,
+                                      reason="not in Lib"), role)
+    pair = (hit, xh) if run_name == "x_a" else (xa, hit)
+    v = R.check("affected", *pair, CHAIN)
+    assert v.causes == [f"{run_name}:Pass_{step}_unlocated"]
+    assert v.failed[0][2].startswith("not measured") and "not in Lib" in v.failed[0][2]
+
+
+def test_a_pending_entry_point_that_never_appeared_never_executed():
+    """The app usually just never called it: unlike a point Lib lacks."""
+    xa, xh = affected_pair()
+    xa = _never_ran(_resolve_instead(xa, "entry", found=False, pending=True,
+                                     reason="lazy; not seen at run time"), "entry")
+    v = R.check("affected", xa, xh, CHAIN)
+    assert v.causes == ["x_a:Pass_api_c"]
+    assert "never executed" in v.detail and "not located: entry yaml.load: lazy" in v.detail
+
+
+def test_one_root_cause_of_two_in_lib_is_enough_to_measure_f_c():
+    """The PoC can still reach the root cause that is there."""
+    xa, xh = affected_pair()
+    xa = _with_events(_without_rc(xa), {"ev": "resolve", "role": "root_cause", "fn": "C.construct", "found": True},
+                      {"ev": "resolve", "role": "root_cause", "fn": "D.gone", "found": False, "reason": "no def"})
+    assert R.check("affected", xa, xh, CHAIN).causes == ["x_a:Pass_F_c"]
 
 
 def test_sink_entry_entering_f_c_is_the_sink():

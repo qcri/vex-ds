@@ -184,7 +184,7 @@ def test_report_on_tiny_dataset(dataset):
     rj.main(args + ["--out", str(out)])
     numbers = json.loads((out / "rejections.json").read_text())
     assert numbers["synth_patterns"]["totals"] == {
-        "v_spec": 0, "chain_incomplete": 0, "app_not_started": 0, "benign_crash": 1, "poc_attacks": 1,
+        "v_spec": 0, "chain_incomplete": 0, "not_in_lib": 0, "app_not_started": 0, "benign_crash": 1, "poc_attacks": 1,
         "poc_not_delivered": 0, "benign_effect": 1, "poc_client_other": 0, "not_reached": 0, "no_effect": 1,
         "benign_not_delivered": 0, "benign_not_reached": 0, "benign_off_path": 0, "not_measured": 0,
         "no_path": 0, "other": 0}

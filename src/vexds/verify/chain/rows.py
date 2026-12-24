@@ -29,7 +29,9 @@ Predicate names (ASCII, stable):
 
 A failed predicate is a rejection cause `<run>:<name>` (`causes_of`) that names the step or
 part that failed. Pass: `Pass_<step>` (`x_a:Pass_F_c`), with `_order` when the step
-executed but never in order (`x_a:Pass_eps_order`: the first effect event not after the sink).
+executed but never in order (`x_a:Pass_eps_order`: the first effect event not after the sink),
+and with `_unlocated` when none of the step's points is in Lib (`x_a:Pass_F_c_unlocated`: not
+measured, the seed's fault).
 Exploit: its Pass failure, or `Client` (named right after `Pass_recv`: an effect beside a
 PoC that acted itself says nothing about P). Blocked: `Blocked_<step>[_order]` along σ_t
 (`Blocked_site`: no site after recv), `Blocked_halt_<step>` (a step of σ_c after the site
@@ -126,14 +128,25 @@ _BLOCKED_CAUSES = (tuple(_step_causes(BLOCKED_CAUSE, (S.RECV, S.C_P, S.API_C, S.
 _CLEAN_CAUSES = (f"{NO_SITE}_{OK}", f"{NO_SITE}_{S.H_C}", NO_SITE)
 
 
+def _pass_causes(steps: tuple[str, ...]) -> tuple[str, ...]:
+    """Pass's failures at each of `steps`: `_step_causes`, and `_unlocated` for a step in the
+    code."""
+    out = []
+    for s in steps:
+        out += _step_causes(PASS, (s,))
+        if s not in (S.RECV, S.EPS):
+            out.append(f"{pass_(s)}_{S.UNLOCATED}")
+    return tuple(out)
+
+
 def causes_of(name: str) -> tuple[str, ...]:
     """The names a failed predicate `name` is recorded under, in the chain's order. Pass_s:
-    each step up to s (`Pass_<t>`, `Pass_<t>_order`). Exploit: Pass_eps's, Client right
+    each step up to s (`Pass_<t>`, `Pass_<t>_order`, `Pass_<t>_unlocated`). Exploit: Pass_eps's, Client right
     after Pass_recv. Blocked: `_BLOCKED_CAUSES`; its clean branch adds `_CLEAN_CAUSES`.
     Any other predicate: its own name."""
     pred, _, step = name.partition("_")
     if pred == PASS and step in S.STEPS:
-        return tuple(_step_causes(PASS, S.STEPS[:S.STEPS.index(step) + 1]))
+        return _pass_causes(S.STEPS[:S.STEPS.index(step) + 1])
     if name == EXPLOIT:
         passed = causes_of(pass_(S.EPS))
         return passed[:1] + (CLIENT,) + passed[1:]
@@ -222,6 +235,11 @@ def _blocked_or_clean(r, o, c, k):
     return None
 
 
+def _pass_not_measured(nm: S.StepNotMeasured) -> tuple[str, str]:
+    """Pass's failure at a step that cannot be read: (name, reason)."""
+    return pass_(nm.step) + (f"_{S.UNLOCATED}" if nm.unlocated else ""), f"not measured: {nm}"
+
+
 def _exploit(r, _o, c, _k):
     """Exploit = Pass(eps) ∧ Client: an undelivered attack names recv, then an acting PoC
     names Client before the chain's later steps."""
@@ -229,7 +247,7 @@ def _exploit(r, _o, c, _k):
         got = S.passes(r, c, S.EPS)
         failure = None if got.holds else (got.name(PASS), got.reason)
     except S.StepNotMeasured as nm:
-        failure = (pass_(nm.step), f"not measured: {nm}")
+        failure = _pass_not_measured(nm)
     if failure is not None and failure[0] == pass_(S.RECV):
         return failure
     try:
@@ -245,7 +263,7 @@ def _pass(step: str) -> Pred:
         try:
             got = S.passes(r, c, step)
         except S.StepNotMeasured as nm:
-            return pass_(nm.step), f"not measured: {nm}"
+            return _pass_not_measured(nm)
         return None if got.holds else (got.name(PASS), got.reason)
     return pred
 

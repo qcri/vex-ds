@@ -456,6 +456,33 @@ def test_a_refused_verdict_blames_the_seed(refusal):
     assert rejection.blamed(run.blame(v)) == rejection.BLAMED_BY_CAUSE[refusal] == "seed"
 
 
+@pytest.mark.parametrize("failed", [
+    [("x_a", "Pass_F_c_unlocated")],
+    [("x_a", "Client"), ("x_h", "Pass_H_c_unlocated")],       # the PoC's own fault too
+    [("x_a", "Pass_api_c"), ("x_h", "Ok"), ("x_h", "Pass_F_c_unlocated")],
+])
+@pytest.mark.parametrize("spec", [True, False])
+def test_a_chain_point_lib_lacks_stops_the_seed(script, tmp_path, monkeypatch, failed, spec):
+    """No app and no PoC can reach a point the seed names and Lib does not have, whatever
+    else failed: the first attempt stops the seed's SYNTH, blamed on it (Mohannad's #189
+    review)."""
+    import json
+    from vexds.store import rejection
+    monkeypatch.setattr(run.dbmod, "verdict_summary", lambda v: {
+        "v_spec_ok": v.v_spec.ok, "v_stat_ok": v.v_stat.ok, "v_dyn_ok": v.v_dyn.ok,
+        "admitted": v.admitted, "evidence": {"v_dyn": v.v_dyn.to_dict()}})
+    verdict = SimpleNamespace(v_spec=SimpleNamespace(ok=spec), v_stat=SimpleNamespace(ok=True),
+                              v_stat_required=True, admitted=False,
+                              v_dyn=fake_v_dyn(ok=False, failed=failed))
+    s = script([verdict, _breakdown(admitted=True)])
+    out = run.two_call_loop(SEED, 3, 3, candidate=s.candidate, seed_dir=tmp_path)
+    assert s.staged == ["app1+poc1"] and out["synth"] is None
+    assert [a["blame"] for a in out["attempts"]] == ["seed"]
+    rec = json.loads((tmp_path / "D_rej" / "synth.attempt-0" / rejection.FILE).read_text())
+    want = next(f"{r}:{n}" for r, n in failed if n.endswith("_unlocated"))
+    assert (rec["rej_cause"], rec["rej_blamed"]) == (want, "seed")
+
+
 @pytest.mark.parametrize("refusal", ["chain_incomplete", "no_row"])
 def test_a_refused_verdict_stops_the_seed_and_is_recorded_with_its_cause(script, tmp_path,
                                                                          monkeypatch, refusal):
