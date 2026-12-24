@@ -612,7 +612,8 @@ class OpenCodeRunner:
         self.name_prefix = f"vexds-baseline-{os.getpid()}-{int(time.time())}"
         self.exports: dict[int, dict] = {}         # each session's record, by try
 
-    def _docker(self, name: str, *cmd: str, env: bool = True, probe_to: str | None = None) -> list[str]:
+    def _docker(self, name: str, *cmd: str, env: bool = True, probe_to: str | None = None,
+                entrypoint: str = "opencode") -> list[str]:
         envs = []
         if env:
             for k in (ENV_BASE_URL, ENV_API_KEY):
@@ -624,7 +625,7 @@ class OpenCodeRunner:
                 "-v", f"{self.work}:{WORK}", "-v", f"{self.home}/share:{AGENT_HOME}/.local/share/opencode",
                 "-w", WORK, *envs, "--memory", "4g", "--pids-limit", "512"]
         if probe_to is None or self.pin is None:
-            return [*head, "--entrypoint", "opencode", self.image, *cmd]
+            return [*head, "--entrypoint", entrypoint, self.image, *cmd]
         out = f"{AGENT_HOME}/.local/share/opencode/{probe_to}"
         script = ('opencode "$@"; rc=$?; python -c "$VEXDS_PIN_PROBE" '
                   f'{self.pin.dist} {self.pin.module.split(".")[0]} {out}; exit $rc')
@@ -646,11 +647,21 @@ class OpenCodeRunner:
             return None
 
     def export(self, sid: str) -> dict:
-        r = subprocess.run(self._docker(f"{self.name_prefix}-export-{sid[-6:]}", "export", sid, env=False),
-                           capture_output=True, text=True, timeout=300)
-        if r.returncode != 0:
-            raise RuntimeError(f"opencode export {sid} failed: {r.stderr[-300:]}")
-        return json.loads(r.stdout[r.stdout.index("{"):])
+        """The session's record. OpenCode exits before a pipe has taken all of its output, which
+        cuts a record at 64 KB, so it writes to a file in HOME's mounted share."""
+        rec = f".vexds-export-{sid}.json"
+        cmd = self._docker(f"{self.name_prefix}-export-{sid[-6:]}", "-c",
+                           f'opencode export "$1" > {AGENT_HOME}/.local/share/opencode/{rec}',
+                           "sh", sid, env=False, entrypoint="sh")
+        host = self.home / "share" / rec
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            if r.returncode != 0:
+                raise RuntimeError(f"opencode export {sid} failed: {r.stderr[-300:]}")
+            text = host.read_text()
+        finally:
+            host.unlink(missing_ok=True)            # no later session reads it
+        return json.loads(text[text.index("{"):])
 
     def run(self, try_no: int, prompt: str) -> Session:
         s = Session(try_no)

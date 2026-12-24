@@ -81,7 +81,7 @@ def test_the_session_image_and_one_session(tmp_path, monkeypatch):
         pin = B.Pin("pyyaml", lib.version, "yaml")
         runner = B.OpenCodeRunner(image, work, home, model="warmup", timeout_s=300, log_dir=tmp_path,
                                   pin=pin)
-        s = runner.run(0, "say ok")
+        s = runner.run(0, "say ok" + " x" * 40000)   # its record is over 64 KB, what a pipe would cut
     finally:
         proc.terminate()
     assert s.status == "ok", s.detail
@@ -89,6 +89,7 @@ def test_the_session_image_and_one_session(tmp_path, monkeypatch):
     assert "export failed" not in s.detail
     assert (tmp_path / "session-0.jsonl").read_text().strip()
     assert B.session_problem(tmp_path / "session-0.jsonl") is None   # the model's answer is in the log
+    assert len(json.dumps(runner.exports[0])) > 65536
     assert runner.exports[0]["messages"] and s.error is None and runner.log_problem(0) is None
     rec = runner.pin_record(0)                        # read back in the session's own container
     assert rec and rec["version"] == lib.version and B.pin_problem(rec, pin) is None

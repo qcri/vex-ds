@@ -568,6 +568,28 @@ def test_the_session_reads_the_pin_back_in_its_own_container(tmp_path, monkeypat
     assert B.ENV_API_KEY not in plain                 # export needs no key
 
 
+def test_the_export_is_read_from_a_file_and_removed(tmp_path, monkeypatch):
+    """A pipe cuts the record at 64 KB (seen on 8 of 30 sessions, 2026-12-24)."""
+    share = tmp_path / "h" / "share"
+    share.mkdir(parents=True)
+    record = {"messages": [{"info": {"role": "user"}, "parts": [{"type": "text", "text": "x" * 70000}]}]}
+    seen = {}
+
+    def fake(cmd, **kw):
+        seen["cmd"] = cmd
+        (share / ".vexds-export-ses_1.json").write_text("Exporting\n" + json.dumps(record))
+        return SimpleNamespace(returncode=seen.get("rc", 0), stderr="boom")
+    monkeypatch.setattr(B.subprocess, "run", fake)
+    r = B.OpenCodeRunner("img", tmp_path / "w", tmp_path / "h", model="m1")
+    assert r.export("ses_1") == record and not list(share.iterdir())
+    assert seen["cmd"][-1] == "ses_1" and ".vexds-export-ses_1.json" in seen["cmd"][-3]
+    assert B.ENV_API_KEY not in seen["cmd"]
+    seen["rc"] = 1
+    with pytest.raises(RuntimeError, match="boom"):
+        r.export("ses_1")
+    assert not list(share.iterdir())
+
+
 def test_a_changed_pin_uses_a_try_without_v(harness, monkeypatch):
     records = iter([{"version": "6.0.1", "origin": "/x/yaml/__init__.py"},
                     {"version": "5.3.1", "origin": "/x/yaml/__init__.py"}])
