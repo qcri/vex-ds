@@ -122,6 +122,32 @@ def test_each_effect_says_which_root_cause_function_caused_it(tmp_path):
     assert by["VEXMARK_stack"] == ("demo/__init__.py: _join", "output")
 
 
+LIB_CHECK = '''
+import subprocess
+def check_options(opts):               # the root cause: lets "--upload-pack=..." through
+    for o in opts:
+        if o.startswith("--config"):
+            raise ValueError(o)
+def run(opts):
+    check_options(opts)
+    subprocess.run(["true", *opts])
+def unrelated(arg):
+    subprocess.run(["true", arg])
+'''
+DRIVER_CHECK = '''
+import demo
+demo.unrelated("VEXMARK_before")       # marked, but before the check saw the marker
+demo.run(["--upload-pack=touch VEXMARK"])
+'''
+
+
+def test_a_check_that_let_the_marked_value_through_is_passed_and_reported_apart(tmp_path):
+    r = _trace(tmp_path, LIB_CHECK, "chk", driver=DRIVER_CHECK, roots=[["demo/__init__.py", "check_options"]])
+    by = {e["args"][1]: (e["root_cause"], e["rc_via"]) for e in r.events if e["event"] == "subprocess.Popen"}
+    assert by["['true', '--upload-pack=touch VEXMARK']"] == ("demo/__init__.py: check_options", "passed")
+    assert by["['true', 'VEXMARK_before']"] == (None, None)          # not the value the check saw
+
+
 def test_no_root_cause_given_records_none(tmp_path):
     r = _trace(tmp_path, LIB_RC, "norc", driver=DRIVER_RC)
     assert r.events and all(e["root_cause"] is None for e in r.events)

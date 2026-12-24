@@ -207,7 +207,24 @@ MAX_RET = 5000
 # it, the driver or other library code did the harm and the library got the credit (Jawed's check
 # of 28 found chains, #190, 2026-12-24: 5 of 6 wrong sinks).
 ROOTS = [tuple(r) for r in json.loads(os.environ.get("VEXDS_TRACER_ROOTS") or "[]")]
-_RC, RC_OUT = {}, {}
+_RC, RC_OUT, RC_PASSED = {}, {}, {}
+
+def _marked(v, depth=0):
+    """The marked values of an argument: a string, bytes or path that carries the marker, or such
+    a value inside a list, tuple, set or dict (one level)."""
+    if isinstance(v, (str, bytes, os.PathLike)):
+        v = os.fspath(v)
+        v = v.decode("utf-8", "replace") if isinstance(v, bytes) else v
+        # The bare marker (file contents, say) would match every marked effect: not a value.
+        return [v[:300]] if "VEXMARK" in v and v.strip() != "VEXMARK" else []
+    out = []
+    if depth == 0 and isinstance(v, (list, tuple, set, frozenset)):
+        for x in list(v)[:50]:
+            out += _marked(x, 1)
+    if depth == 0 and isinstance(v, dict):
+        for k, x in list(v.items())[:50]:
+            out += _marked(k, 1) + _marked(x, 1)
+    return out
 
 def _root_of(path, qn, has_qualname=True):
     for rp, rq in ROOTS:
@@ -249,6 +266,12 @@ def _rc_of(a, f, via):
     for o, r in RC_OUT.items():
         if any(o in x for x in a):
             return r, "output"
+    # Weaker: a root-cause function was called with the marked value earlier in the run and let it
+    # through (a check that does not refuse it, a setter that stores it), and the library then made
+    # an effect carrying the same marked value (gitpython: Git.check_unsafe_options, set_value).
+    for piece, r in RC_PASSED.items():
+        if any(piece in x for x in a):
+            return r, "passed"
     return None, None
 
 def _code_in_pkg(code):
@@ -313,6 +336,14 @@ def prof(frame, event, arg):
             if handed_out:
                 PRODUCER.clear()
         elif event == "call":
+            if ROOTS and len(RC_PASSED) < MAX_RET:
+                rc = _rc_code(frame.f_code)
+                if rc:
+                    code, loc = frame.f_code, frame.f_locals
+                    n = code.co_argcount + code.co_kwonlyargcount + bool(code.co_flags & 4) + bool(code.co_flags & 8)
+                    for v in code.co_varnames[:n]:
+                        for piece in _marked(loc.get(v)):
+                            RC_PASSED.setdefault(piece, rc)
             if _code_in_pkg(frame.f_code) and (frame.f_back is None or not _code_in_pkg(frame.f_back.f_code)) \
                     and len(ENTRIES) < MAX_RET:
                 ENTRIES.add(_frame_info(frame)[:2])
@@ -504,7 +535,8 @@ class Effect:
     opt_in: bool = False
     # The root-cause function involved in the effect ("path: qualname"), and how: "stack" (on the
     # call stack), "returned" (it handed out the object the effect was made with), "output" (it
-    # returned the marked value the effect used). None: no root-cause function was involved.
+    # returned the marked value the effect used), or, weaker and reported apart, "passed" (it was
+    # called with the marked value earlier and let it through). None: no root-cause function.
     root_cause: str | None = None
     rc_via: str | None = None
 
@@ -565,7 +597,11 @@ def _venv_build(d: Path, dist: str, version: str, python: str, extra: list[str])
     pip = [str(d / "bin" / "python"), "-m", "pip", "install", "-q", "--disable-pip-version-check"]
     reqs = [f"{dist}=={version}", *extra]
     # Wheels only on the host: installing a wheel runs none of the package's code.
-    r = subprocess.run([*pip, "--only-binary=:all:", *reqs], capture_output=True, text=True, timeout=900)
+    # pip unpacks wheels in TMPDIR: under the venv, not the shared /tmp (torch and vllm wheels are GBs).
+    btmp = d / ".build-tmp"
+    btmp.mkdir(exist_ok=True)
+    r = subprocess.run([*pip, "--only-binary=:all:", *reqs], capture_output=True, text=True, timeout=900,
+                       env={**os.environ, "TMPDIR": str(btmp)})
     mode = "wheels"
     if r.returncode != 0:
         # Some release or dependency ships only a source package (netifaces, derpconf), and building
