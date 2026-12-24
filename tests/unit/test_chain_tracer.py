@@ -926,6 +926,18 @@ def test_install_from_a_bootstrap(py, tmp_path):
     assert r.one("call", role="entry") and r.first("line", role="sink")
 
 
+def test_an_install_that_fails_says_so_and_the_trace_is_refused(py, tmp_path):
+    from vexds.verify.chain import observe as O
+    from vexds.verify.chain.record import DriverRecord, RunRecord
+    r = run_app(py, tmp_path, "app_chain.py", "entry", "data.txt",
+                extra={"root_cause": [{"file": 3, "function": "_read"}]})
+    assert r.proc.returncode == 0, r.proc.stderr             # the app still runs
+    assert [("error" in e) for e in r.of("start")] == [False, True]
+    rec = RunRecord("x_a", "vuln", DriverRecord("http", True, True, (200,)), r.events, [], [])
+    with pytest.raises(O.NotMeasured, match="failed to install"):
+        O.err(rec)
+
+
 def test_install_without_config_does_nothing(py, tmp_path):
     shutil.copy(TRACER, tmp_path / "tracer.py")
     env = {k: v for k, v in os.environ.items() if k != T.ENV and not k.startswith("PYTHON")}

@@ -12,7 +12,8 @@ of a `RunRecord` (wiki/decisions/2026-12-21-vdyn-chain-observations.md, "Observa
     env      Lib in E(P)    Lib's top module can be found when P starts           ①
 
 Not measured. When the collector an observation reads gave nothing (its field of the
-record is None, or the tracer never wrote its `start` event), the function raises
+record is None, or the tracer never wrote its `start` event, or wrote one with the `error`
+that stopped its installation), the function raises
 `NotMeasured(observation, reason)`. It never returns a default: "nothing recorded" is not
 "nothing happened". `rows.check` turns it into a failed predicate that names itself, so
 the sample is rejected (no predicate is ever skipped).
@@ -125,8 +126,12 @@ def _chain(r: RunRecord, observation: str) -> list[dict]:
         raise NotMeasured(observation, r.skipped)
     if r.chain is None:
         raise NotMeasured(observation, "no chain trace (_vexds_chain.jsonl missing or unreadable)")
-    if not any(e.get("ev") == "start" for e in r.chain):
+    starts = [e for e in r.chain if e.get("ev") == "start"]
+    if not starts:
         raise NotMeasured(observation, "the chain tracer never started (no start event)")
+    failed = next((e for e in starts if e.get("error")), None)
+    if failed is not None:
+        raise NotMeasured(observation, f"the chain tracer failed to install: {failed['error']}")
     return r.chain
 
 
