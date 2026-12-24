@@ -47,7 +47,7 @@ def _without_vulnerable_functions(seed):
 #: Lists none: the fixture with its list cleared, built here so a fixture edit cannot
 #: change what it stands for.
 NO_VF = _without_vulnerable_functions(FIXTURE)
-#: Lists one (utcp-cli: the probes' library_reach exception went with them, 12-21).
+#: Lists two, the harmful call in the second (utcp-cli: the probes' library_reach exception went with them, 12-21).
 EXCEPTED = load_seed(SEEDS / "utcp-cli-cve-2026-45369-transitive")
 #: PYYAML with `harmful_calls: entry`: the function-entry test (#143 as built).
 ENTRY = _with_location(PYYAML, harmful_calls="entry")
@@ -68,7 +68,7 @@ def test_the_seeds_are_what_the_tests_assume():
     assert PYYAML.cve.location.harmful_calls == [
         "self.construct_python_object_apply", "self.make_python_instance", "self.find_python_module"]
     assert FIXTURE.cve.location.harmful_calls == ["loader.get_single_data"]
-    assert EXCEPTED.cve.location.harmful_calls == ["str"]
+    assert EXCEPTED.cve.location.harmful_calls == ["asyncio.create_subprocess_exec"]
     assert NO_VF.cve.location.harmful_calls is None and FIXTURE.cve.location.harmful_calls
 
 
