@@ -50,6 +50,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Run a driver on the affected and the fixed release; the effects only the affected one has."),
         ("entry-points", "vexds.harvest.entry:main",
          "Walk up from a seed's root cause to the public entry points of the release (chain step 4)."),
+        ("db-engines", "vexds.harvest.dbengine:main",
+         "The database engines a CWE-89 seed's library uses or supports (requires_dist, imports, URLs)."),
         ("chain-check", "vexds.harvest.chaincheck:main",
          "V_stat for the library: static paths entry point -> root cause -> sink; logs what it saw if none."),
         ("import-cwe", "vexds.spec.cwe:import_main",

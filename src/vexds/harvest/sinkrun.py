@@ -209,6 +209,12 @@ MAX_RET = 5000
 ROOTS = [tuple(r) for r in json.loads(os.environ.get("VEXDS_TRACER_ROOTS") or "[]")]
 _RC, RC_OUT, RC_PASSED = {}, {}, {}
 
+# ---- databases: which engine the run used (CWE-89 seeds record it, harvest/dbengine.py) ---------
+DB_CONNECT = []          # the database of each sqlite3.connect (audit event)
+DB_MODULES = ("sqlite3", "aiosqlite", "pysqlite3", "apsw", "psycopg2", "psycopg", "asyncpg", "pg8000",
+              "pymysql", "MySQLdb", "mysql.connector", "aiomysql", "asyncmy", "mariadb", "pyodbc", "pymssql",
+              "oracledb", "cx_Oracle", "duckdb")
+
 def _marked(v, depth=0):
     """The marked values of an argument: a string, bytes or path that carries the marker, or such
     a value inside a list, tuple, set or dict (one level)."""
@@ -376,6 +382,8 @@ def record(event, a, f, via=None):
     return True
 
 def hook(event, args):
+    if event == "sqlite3.connect" and len(DB_CONNECT) < 50:
+        DB_CONNECT.append(_s(args[0]) if args else "")
     if busy[0] or event not in WATCH or threading.get_ident() == CANARY_TID[0]:
         return
     busy[0] = True
@@ -504,7 +512,8 @@ sys.setprofile(None)
 threading.setprofile(None)
 with open(out_path, "w") as f:
     json.dump({"status": status, "events": events, "canary_port": canary_port,
-               "entries": sorted(map(list, ENTRIES))}, f)
+               "entries": sorted(map(list, ENTRIES)),
+               "db": {"sqlite_connect": DB_CONNECT, "drivers": [m for m in DB_MODULES if m in sys.modules]}}, f)
 '''
 
 
@@ -515,6 +524,7 @@ class Run:
     events: list[dict] = field(default_factory=list)
     output: str = ""                     # the driver's stdout and stderr, cut
     entries: list = field(default_factory=list)   # [path, qualname] of each package function called from outside
+    db: dict = field(default_factory=dict)        # {sqlite_connect: [database], drivers: [imported driver modules]}
 
 
 @dataclass
@@ -666,7 +676,7 @@ def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bo
                 e["args"] = [a.replace(f":{port}", ":$PORT").replace(f"%3A{port}", "%3A$PORT") for a in e["args"]]
             evs.append(e)
         return Run(version, d["status"], evs, ((proc.stdout or "") + (proc.stderr or ""))[-2000:],
-                   d.get("entries", []))
+                   d.get("entries", []), d.get("db") or {})
 
 
 def _sig(e: dict) -> tuple:

@@ -170,6 +170,10 @@ class Library(_Strict):
     python_version: str
     extra_reqs: list[str] = Field(default_factory=list)
     system_deps: list[str] = Field(default_factory=list)
+    # [auto] CWE-89 seeds: the database engines the library uses or supports, from its declared
+    # dependencies and its code (`harvest/dbengine.py`); V_dyn's SQL effect starts with sqlite (#190).
+    db_engines: list[Literal["sqlite", "postgresql", "mysql", "mssql", "oracle", "other"]] = \
+        Field(default_factory=list)
 
     @property
     def dist_name(self) -> str:

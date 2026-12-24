@@ -124,6 +124,9 @@ def build(h: Harvest) -> dict[str, dict]:
     if h.fixed_version:
         library["fixed_version"] = h.fixed_version
     library["python_version"] = DEFAULT_PYTHON
+    db = getattr(h, "db_engines", None)
+    if db is not None:
+        library["db_engines"] = list(db.get("engines") or [])
 
     advisory = {"id": h.vuln_id, "uri": h.advisory_uri, "cwe": list(h.cwe)}
     if h.aliases:
@@ -162,6 +165,12 @@ def build(h: Harvest) -> dict[str, dict]:
                           if h.safe_alt.get("same_model_as_synth") else ""))}
     if h.fixed_version:
         seed_prov["library.fixed_version"] = {"by": "auto", "source": "advisory fix boundary"}
+    if db is not None:
+        how = "; ".join(f"{e['engine'] or 'any (engine-neutral layer)'} ({e['how']}: {e['what']})"
+                        for e in db.get("evidence", [])[:12])
+        seed_prov["library.db_engines"] = {"by": "auto", "source": (
+            "dbengine.detect: the release's requires_dist, its driver imports and database URLs: "
+            + (how or ("not read: " + db["error"] if db.get("error") else "no database driver found")))[:1000]}
     if h.excluded_reason:
         seed_prov["advisory.disputed"] = {"by": "auto", "source": h.excluded_reason}
     if "description" in advisory:

@@ -118,6 +118,7 @@ class Harvest:
     recipe: dict | None = None          # make_recipe()'s result (#54); used only when verified
     # the advisories' descriptions, deduplicated: the seed's advisory.description
     advisory_text: str = ""
+    db_engines: dict | None = None      # CWE-89 only: dbengine.detect() {engines, evidence}
 
     @property
     def top(self) -> Candidate | None:
@@ -266,6 +267,18 @@ def _judge(m, category, ranked: list[Cand], purl: str | None, version: str | Non
     order = [by_name[n] for n in v.ranking if n in by_name]
     order += [c for c in ranked if c.name not in set(v.ranking)]
     return order, v
+
+
+def _db_engines(cwes, dist: str | None, version: str | None) -> dict | None:
+    """For a SQL-injection seed, the database engines the library uses or supports (#190: V_dyn's
+    SQL effect starts with SQLite). None for other CWEs; {"engines": [], "error": ...} if unread."""
+    from . import dbengine
+    if not dbengine.is_sql_injection(cwes) or not dist or not version:
+        return None
+    try:
+        return dbengine.detect(dist, version)
+    except Exception as e:                       # the seed is still written, without the engines
+        return {"engines": [], "evidence": [], "error": f"{type(e).__name__}: {e}"[:200]}
 
 
 def _advisory_text(m) -> str:
@@ -462,6 +475,7 @@ def _harvest(vuln_id: str, use_cache: bool, resolve: bool, judge: bool,
         fq_call_kind=fq_call_kind,
         safe_alt=sa,
         safe_alternatives_from=safe_from,
+        db_engines=_db_engines(m.cwe_ids, m.pypi_name, m.last_affected),
         library_reach_function=reach_fn,
         recipe=rc,
         judge=None if verdict is None else {

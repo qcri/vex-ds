@@ -93,6 +93,7 @@ class Found:
     root_cause: str | None = None        # the root-cause function involved in the effect, and how
     rc_via: str | None = None            # (stack | returned | output): `sinkrun.Effect.root_cause`
     replayed_from: str | None = None     # --replay: the earlier run whose drivers were run again
+    db_engine: str | None = None         # the database engine the affected run used (dbengine.engine_of_run)
     model: str | None = None
     error: str | None = None
 
@@ -218,6 +219,8 @@ def _take(res: Found, r: SR.Result) -> bool:
         res.found, res.sink, res.entry, res.witness = True, e.sink, e.entry, e.witness
         res.effect = {"event": e.event, "args": e.args, "via": e.via}
         res.opt_in, res.root_cause, res.rc_via = e.opt_in, e.root_cause, e.rc_via
+        from .dbengine import engine_of_run
+        res.db_engine = engine_of_run(getattr(r.affected, "db", None))
     return bool(ok)
 
 
