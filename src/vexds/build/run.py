@@ -304,8 +304,8 @@ def blame(v) -> str:
     blame the PoC; an effect before the sink, the chain stopping inside P with an effect, P
     not calling api_c on the harmless input or failing it, the app. No
     deciding cause: the PoC. A cause that is the seed's own fault (`rejection.seed_cause`: a
-    refusal before any run, `chain_incomplete` or `no_row`, or a chain step Lib has no point
-    of) blames the seed, `TARGET_SEED`, before anything else: it is the attempt's cause
+    refusal before any run, `chain_incomplete` or `no_row`, or api_c, F_c or H_c with no point
+    in Lib) blames the seed, `TARGET_SEED`, before anything else: it is the attempt's cause
     (`rejection.synth_cause`), not V_spec, and not an app that never started."""
     if rejmod.seed_cause(v.v_dyn.causes) is not None:
         return TARGET_SEED

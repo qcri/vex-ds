@@ -37,8 +37,9 @@ whose recorded executions all come too early but that was capped is not measured
 the tracer could not locate counts as never executed only where the class's mutation removes
 it (`predicates.removed`: CNP with Lib absent, VCNP's stubbed sink); elsewhere "never
 executes" on it is not measured. Pass is not measured either at a step none of whose points
-is in Lib (`predicates.nowhere`; `StepNotMeasured.unlocated`): no app and no PoC can run it,
-so the seed is at fault. An entry point still pending (never bound at run time) was just
+can be located (`predicates.nowhere`; `StepNotMeasured.unlocated`): for api_c, F_c and H_c
+Lib lacks it, no app and no PoC can run it, and the seed is at fault; for a transitive seed's
+c_P, M.f has no Python code to trace, and the app is (SYNTH writes M). An entry point still pending (never bound at run time) was just
 never executed.
 """
 
@@ -58,7 +59,7 @@ STEPS = (RECV, C_P, API_C, F_C, H_C, EPS)
 SITE = "site"
 #: The suffix of a step's failure name when the step executed, but never in order.
 ORDER = "order"
-#: The suffix of Pass's failure name when none of the step's points is in Lib.
+#: The suffix of Pass's failure name when none of the step's points can be located.
 UNLOCATED = "unlocated"
 #: cut(t): the step of σ_c each feature-off class disables (VCCA cuts nothing).
 CUT = {"CNP": C_P, "VCNIEP": C_P, "VCNP": F_C}
@@ -98,7 +99,7 @@ def c_p_step(chain: Chain) -> str:
 
 class StepNotMeasured(O.NotMeasured):
     """A step's executions cannot be read: the step names the failure. `unlocated`: because
-    none of its points is in Lib (`predicates.nowhere`)."""
+    none of its points can be located (`predicates.nowhere`)."""
 
     def __init__(self, step: str, observation: str, reason: str, unlocated: bool = False):
         super().__init__(observation, reason)

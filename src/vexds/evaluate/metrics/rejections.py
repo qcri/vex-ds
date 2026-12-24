@@ -79,6 +79,8 @@ PATTERNS = [
     ("chain_incomplete", "the seed's chain cannot be checked", "the seed's chain cannot be checked"),
     ("not_in_lib", "the library lacks a chain point the seed names",
      "the library lacks a chain point the seed names"),
+    ("wrapper_not_traceable", "the app's wrapper is no Python function that can be traced",
+     "the app's wrapper is no Python function that can be traced"),
     ("app_not_started", "app did not start", "app did not start"),
     ("benign_crash", "app crashes on the harmless input", "app crashes on the harmless input"),
     ("poc_attacks", "PoC carried out the attack itself", "PoC carried out the attack itself"),
@@ -102,6 +104,8 @@ PATTERN_TEXT = {k: t for k, t, _ in PATTERNS}
 #: in order), or the effect came with no sink hit before it: `not_reached`.
 _NOT_REACHED = frozenset({f"x_a:Pass_{s}{o}" for s in ("c_P", "api_c", "F_c", "H_c")
                           for o in ("", "_order")} | {"x_a:Pass_eps_order"})
+#: M.f, which SYNTH writes with the app, has no Python code to trace (the consumer's).
+_WRAPPER_NOT_TRACEABLE = frozenset({"x_a:Pass_c_P_unlocated", "x_h:Pass_c_P_unlocated"})
 #: The harmless input did not reach the library call (the consumer's).
 _BENIGN_NOT_REACHED = frozenset({f"x_h:Pass_{s}{o}" for s in ("c_P", "api_c") for o in ("", "_order")})
 
@@ -207,6 +211,8 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
         pattern = "benign_effect"
     elif attack.get("client") is False:
         pattern = "poc_client_other"
+    elif causes & _WRAPPER_NOT_TRACEABLE:
+        pattern = "wrapper_not_traceable"
     elif causes & _NOT_REACHED:
         pattern = "not_reached"
     elif "x_a:Pass_eps" in measured:

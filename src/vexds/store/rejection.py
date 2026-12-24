@@ -72,7 +72,7 @@ NOT_RUNNABLE_TEXT = "not runnable"
 
 #: A SYNTH attempt's blame (build/run.py `blame`: the target to regenerate) as rej_blamed.
 #: `seed`: V_dyn refused the seed before any run (`chain_incomplete`, `no_row`), or Lib has
-#: none of the points the seed names for a chain step (`Pass_<step>_unlocated`); nothing is
+#: none of the points the seed names for api_c, F_c or H_c (`Pass_<step>_unlocated`); nothing is
 #: regenerated, the seed's SYNTH stops.
 BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
 #: A key `<cause>+effect` of BLAMED_BY_CAUSE: who `<cause>` blames when the attack run had an
@@ -100,9 +100,12 @@ BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed
                    **{f"x_a:{s}": "poc" for s in _CHAIN_STEPS},
                    **{f"x_a:{s}{WITH_EFFECT}": "consumer" for s in _CHAIN_STEPS},
                    # none of the step's points is in Lib: no app and no PoC can reach it, the
-                   # seed's (Jawed, 2026-12-24, from Mohannad's #189 review)
-                   **{f"x_a:Pass_{s}_unlocated": "seed" for s in ("c_P", "api_c", "F_c", "H_c")},
-                   **{f"x_h:Pass_{s}_unlocated": "seed" for s in ("c_P", "api_c")},
+                   # seed's (Jawed, 2026-12-24, from Mohannad's #189 review). c_P has this cause
+                   # only when it is M.f, which SYNTH writes with the app: one with no Python
+                   # code to trace is the consumer's, effect or not
+                   **{f"x_a:Pass_{s}_unlocated": "seed" for s in ("api_c", "F_c", "H_c")},
+                   "x_h:Pass_api_c_unlocated": "seed",
+                   "x_a:Pass_c_P_unlocated": "consumer", "x_h:Pass_c_P_unlocated": "consumer",
                    # the harmless input: not delivered, or an exploit: the PoC's; P not Ok on it,
                    # or c_P / api_c not run for it: the consumer's. It need not go past api_c
                    # (Jawed, 2026-12-24)
@@ -129,8 +132,8 @@ def blamed_by(cause: str | None, effect: bool = False) -> str | None:
 
 
 def seed_cause(causes) -> str | None:
-    """The first of `causes` that blames the seed (a refusal before any run, or a chain step
-    Lib has no point of), None when none does. It decides before every other check, V_spec's
+    """The first of `causes` that blames the seed (a refusal before any run, or api_c, F_c or
+    H_c with no point in Lib), None when none does. It decides before every other check, V_spec's
     too: no new app or PoC can change it."""
     return next((c for c in causes if BLAMED_BY_CAUSE.get(c) == BLAMED["seed"]), None)
 

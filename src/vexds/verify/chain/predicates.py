@@ -57,7 +57,7 @@ def not_located(ex: O.Exec, cls: str, *roles: str) -> str | None:
 
 def nowhere(ex: O.Exec, role: str) -> str | None:
     """Why a chain step whose points have the tracer role `role` cannot run at all: the seed
-    names points for it and the tracer located none of them (Lib lacks them, or they have no
+    names points for it and the tracer located none of them (Lib, or M for c_P, lacks them, or they have no
     Python code to trace). None when one was located, or when one is only `pending`."""
     gaps = [u for u in ex.unresolved if u.role == role]
     if role in ex.located or not gaps or any(u.pending for u in gaps):

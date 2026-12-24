@@ -82,7 +82,8 @@ file). One PR on `vex-ds-v4-hs/vdyn-chain`, stacked on #188. Replaces `handoff/2
     call (1020906e), a pending entry point is looked for at Lib's code only (7e7a79ce), an object's data replaces
     the address in its repr (a4143747). A `resolve` with `found: false` and no `pending` now means "cannot be
     traced" (a C function, an object put there outside Lib's code); `pending: true` is also on the exit event.
-  - Judging: `x_*:Pass_<step>_unlocated` blames the seed (8b256dcd; `rejection.seed_cause` before V_spec), Halt after
+  - Judging: `x_*:Pass_<step>_unlocated` blames the seed for api_c, F_c and H_c (8b256dcd; `rejection.seed_cause`
+    before V_spec), the app for c_P = M.f (feedback `WRAPPER_NOT_A_FUNCTION`), Halt after
     a CNP site (d8b4b787), a failed install is not measured (6dad9211), the affected harmless run is Pass(api_c)
     (d24a2df5; `x_h:Pass_F_c` / `x_h:Pass_H_c` and their feedback are gone).
   - Build and audit: VCCA with M in the workdir (bbf083cc), Client on Lib@fix (1b068910), version 0.2.1 (0844afff).

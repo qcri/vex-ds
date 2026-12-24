@@ -614,7 +614,8 @@ def _never_ran(r: RunRecord, role: str) -> RunRecord:
 def test_a_point_lib_lacks_is_not_measured_and_named_apart(role, step, run_name):
     """Mohannad's #189 review (update, 3): a point the seed names and Lib lacks can never run,
     so "never executed" failed every attempt the same way and blamed the PoC or the app. It is
-    not measured, under a cause of its own (`_unlocated`), which blames the seed."""
+    not measured, under a cause of its own (`_unlocated`), which blames the seed. A transitive
+    seed's M.f (c_P) with no code to trace gets one too, the app's."""
     xa, xh = affected_pair()
     hit = _never_ran(_resolve_instead(xa if run_name == "x_a" else xh, role, found=False,
                                       reason="not in Lib"), role)
@@ -622,6 +623,10 @@ def test_a_point_lib_lacks_is_not_measured_and_named_apart(role, step, run_name)
     v = R.check("affected", *pair, CHAIN)
     assert v.causes == [f"{run_name}:Pass_{step}_unlocated"]
     assert v.failed[0][2].startswith("not measured") and "not in Lib" in v.failed[0][2]
+    through_m = replace(CHAIN, consumer_call=("m.f",))
+    xa = _with_events(xa, {"ev": "resolve", "role": "consumer_call", "fn": "m.f", "found": False,
+                           "reason": "the partial at m.f has no Python code"})
+    assert R.check("affected", xa, xh, through_m).causes[0] == "x_a:Pass_c_P_unlocated"
 
 
 def test_a_pending_entry_point_that_never_appeared_never_executed():
