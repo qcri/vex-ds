@@ -87,8 +87,9 @@ file). One PR on `vex-ds-v4-hs/vdyn-chain`, stacked on #188. Replaces `handoff/2
     a CNP site (d8b4b787), a failed install is not measured (6dad9211), the affected harmless run is Pass(api_c)
     (d24a2df5; `x_h:Pass_F_c` / `x_h:Pass_H_c` and their feedback are gone).
   - Build and audit: VCCA with M in the workdir (bbf083cc), Client on Lib@fix (1b068910), version 0.2.1 (0844afff).
-  - Open: VCNIEP with M in the workdir is always rejected (`Blocked_halt_c_P`: its site is inside M, so M.f = c_P has
-    run). Not changed. The naming (entry point / root cause / sink against api_c / F_c / H_c) is still Jawed's to decide.
+  - VCNIEP with M in the workdir (its site is inside M, so M.f = c_P has run) is admitted since Mohannad's approving
+    review: Halt after a VCNIEP site forbids api_c, F_c and H_c, as for CNP, and the cause `Blocked_halt_c_P` is gone.
+    The chain's names are the paper's api_c, F_c, H_c (Jawed, 12-24).
   - `/home/user/Documents/Vex-DS/freeze-test/docker-fresh.sh` still matches `v0-2-0`: change it before the slow run.
   - Offline re-judgement of the 12-22 rerun: 313 stored verdicts, 2 change (both PyYAML CVE-2020-14343 parents are
     admitted). Sinks were recorded per line there, so the call rule needs a new run.
@@ -243,8 +244,8 @@ api_c / F_c = call (or cap) events of their roles, one activation sharing its fi
 sink lines (with `harmful_calls: entry`, non-stub root-cause entries); eps = effect events; site = a line of
 Sites_t. cut(t) = c_P (CNP, VCNIEP), F_c (VCNP); σ_t = σ_c up to the step before cut(t), then site
 (`steps.steps_t`). `passes(r, chain, s[, cls])` = Pass(P,x,s) (renamed from Reach, 94ae7d22: the paper's Reach(P) is V_stat's): greedy earliest execution at or after the previous step's (eps
-strictly after). `halt(r, chain, s, cls)`: Pass(s) and the next step of σ_c (after site: c_P for CNP/VCNIEP,
-H_c for VCNP; 12-23 and 12-24: every later step, decision page) has no execution in the whole run (unlocated: only CNP/VCNP's removed points count as not run,
+strictly after). `halt(r, chain, s, cls)`: Pass(s) and the next step of σ_c (after site: api_c, F_c and H_c for CNP/VCNIEP,
+H_c for VCNP; 12-23 and 12-24, decision page) has no execution in the whole run (unlocated: only CNP/VCNP's removed points count as not run,
 else not measured). `blocked(r, chain, cls)` = Halt(site) ∧ Err ⊆ Sites_t (a start-up site does not count).
 `exploit()` = Pass(eps) ∧ Client, for the #188 audit's reference run; its fixed-image "api_c ran" is
 Pass(api_c). Rows: affected (Exploit | Pass_H_c, Ok, notEff; the harmless Pass_H_c is tentative, floor
@@ -255,8 +256,8 @@ Blocked_or_noSite (VCNP only): Blocked when a site ran, else Ok and H_c never ra
 
 **Rejection causes** (12-22): Pass: `<run>:Pass_<step>` (never ran), `..._order` (ran, never in order).
 Exploit: its Pass cause, or `Client` (right after `Pass_recv`). Blocked: `Blocked_<step>[_order]` along σ_t
-(`Blocked_recv`, `Blocked_c_P`, `Blocked_api_c`, `Blocked_site`), `Blocked_halt_<step>` (`c_P`, `api_c`, `H_c`:
-the step after the site ran), `Blocked_err`; VCNP's clean branch `noSite_Ok`, `noSite_H_c`, `noSite` (Sites_t not
+(`Blocked_recv`, `Blocked_c_P`, `Blocked_api_c`, `Blocked_site`), `Blocked_halt_<step>` (`api_c`, `F_c`, `H_c`:
+a step after the site ran), `Blocked_err`; VCNP's clean branch `noSite_Ok`, `noSite_H_c`, `noSite` (Sites_t not
 readable). A step that cannot be read names the step (reason `not measured: ...`). Any other
 predicate: its own name. `rows.causes_of`, `rows.affected_causes` (the SYNTH order, copied in
 `store.rejection.V_DYN_CHECKS`).
@@ -269,9 +270,9 @@ Old -> new (affected row, SYNTH blame unchanged): `x_a:Recv` -> `x_a:Pass_recv` 
 `x_h:Pass_c_P[_order]`, `x_h:Pass_api_c[_order]` (consumer); new `x_h:Pass_F_c[_order]`,
 `x_h:Pass_H_c[_order]` (PoC: the harmless input misses the chain). Feature-off rows (no SYNTH blame): `Recv` ->
 `Blocked_recv`; 12-21 `Blocked_t` -> `Blocked_site[_order]`, `Blocked_err`;
-`api_c_notin_Exec` (x_a) -> `Blocked_halt_api_c` / `Blocked_halt_c_P`; `api_c_in_Exec` (VCNP x_a) ->
+`api_c_notin_Exec` (x_a) -> `Blocked_halt_api_c`; `api_c_in_Exec` (VCNP x_a) ->
 `Blocked_api_c[_order]`, `Blocked_c_P[_order]`; `H_c_notin_Exec` -> `Blocked_halt_H_c` (x_a; x_h when a site
-ran) or `noSite_H_c`; `api_c_notin_Exec` (VCNIEP x_h) -> `Blocked_halt_api_c` / `Blocked_halt_c_P`; `Blocked_t_or_noSite_and_Ok` ->
+ran) or `noSite_H_c`; `api_c_notin_Exec` (VCNIEP x_h) -> `Blocked_halt_api_c`; `Blocked_t_or_noSite_and_Ok` ->
 `Blocked_*` (CNP, VCNIEP: always; VCNP: when a site ran), else `noSite_Ok` / `noSite` (VCNP). VCCA `H_c_in_Exec`
 -> `Pass_H_c[_order]`; VCCA x_a `api_c_in_Exec` -> `Pass_*` up to `Pass_H_c[_order]`. A 12-21
 name raises OldVerdict in `report paper`.

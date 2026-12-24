@@ -1011,3 +1011,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-24] code | #189 review fixes; the affected harmless run is Pass(api_c) | claude (vex-ds-v4-hs)
 - decisions/2026-12-21-vdyn-chain-observations, rows 12-24: sinks hit at their call, Halt after a CNP site, VCCA with a loose M, reprs without addresses, pending entry points, `Pass_<step>_unlocated` blames the seed (the app for c_P = M.f), failed tracer installs, Client on Lib@fix, image version v0-2-1, and Pass(api_c) on the affected harmless run (Jawed).
+
+## [2026-12-24] code | #189 approving review: VCNIEP with a loose M | claude (vex-ds-v4-hs)
+- decisions/2026-12-21-vdyn-chain-observations: new 12-24 row (after a VCNIEP site Halt forbids api_c, F_c and H_c, not c_P; `Blocked_halt_c_P` is gone), and Pass(api_c) on the affected harmless run is a new rule, not the paper's "same entry point"; handoff/2026-12-21-vdyn-chain updated.
