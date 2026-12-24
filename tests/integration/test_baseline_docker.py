@@ -51,7 +51,7 @@ def test_the_session_image_and_one_session(tmp_path, monkeypatch):
     image = B.ensure_baseline_image(cve_image, "warmup")
 
     probe = ("for p in " + " ".join(B.V_PATHS) + "; do test ! -e $p || { echo LEFT $p; exit 1; }; done; "
-             "opencode --version; test -d $HOME/.config/opencode/node_modules && echo WARM; "
+             "opencode --version; test -s $HOME/.cache/opencode/models.json && echo WARM; "
              "python -c 'import yaml; print(\"yaml\", yaml.__version__)'; id -u")
     r = subprocess.run(["docker", "run", "--rm", "--user", host_user(), "-e", f"HOME={B.AGENT_HOME}",
                         "--entrypoint", "sh", image, "-c", probe],

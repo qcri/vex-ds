@@ -78,7 +78,7 @@ def test_the_image_drops_vs_code_and_runs_opencode_as_a_plain_user():
     assert d.startswith("FROM vexds-cve:x\n")
     rm = next(line for line in d.splitlines() if line.startswith("RUN rm -rf"))
     assert all(p in rm for p in B.V_PATHS)
-    assert f"USER {B.AGENT_USER}" in d and "opencode.json" in d and "node_modules" in d
+    assert f"USER {B.AGENT_USER}" in d and "opencode.json" in d and "models.json" in d
 
 
 # ------------------------------------------------------------------ the post-session check
