@@ -25,8 +25,10 @@ share a time. A greedy pass, each step at its earliest execution not before the 
 step's, decides it: an earlier choice never removes a later option. Halt(s):
 Pass(s), and no execution step of σ_c after s runs anywhere in the run (start-up included;
 12-23, Catherine's #189 point 8). eps is not one of them: ¬Eff is its own predicate in
-Table 2. After site: c_P, api_c, F_c and H_c for CNP and VCNIEP (the chain is cut at c_P);
-H_c only for VCNP (its site is inside F_c, so F_c is entered). Blocked(P,x,t) =
+Table 2. After site: c_P, api_c, F_c and H_c for VCNIEP (the chain is cut at c_P); Lib's own
+steps api_c, F_c and H_c for CNP (Lib is absent, but a transitive seed's M is there: when M
+imports Lib inside M.f, the site is the `except ImportError` around P's call of M.f, which has
+started; 12-24); H_c only for VCNP (its site is inside F_c, so F_c is entered). Blocked(P,x,t) =
 Halt(P,x,site) ∧ Err ⊆ Sites_t: a site run at start-up, before recv, does not count.
 
 "During the request" needs no rule of its own: every step comes after recv. An execution
@@ -78,11 +80,12 @@ def steps_t(chain: Chain, cls: str) -> tuple[str, ...]:
 def halted(chain: Chain, step: str, cls: str | None = None) -> tuple[str, ...]:
     """The execution steps of σ_c that must never run once Halt's `step` passed (12-23): every
     step of σ_c after it, eps left out (¬Eff is its own predicate). After `SITE`: from cut(t)
-    on for CNP and VCNIEP ([c_P,] api_c, F_c, H_c), H_c for VCNP (its site is inside F_c,
-    which is entered)."""
+    on for VCNIEP ([c_P,] api_c, F_c, H_c), Lib's steps for CNP (api_c, F_c, H_c: M.f may
+    have started, 12-24), H_c for VCNP (its site is inside F_c, which is entered)."""
     sigma = steps_of(chain)
     if step == SITE:
-        rest = sigma[sigma.index(c_p_step(chain)):] if CUT[cls] == C_P else (H_C,)
+        first = {"CNP": API_C, "VCNIEP": c_p_step(chain), "VCNP": H_C}[cls]
+        rest = sigma[sigma.index(first):]
     else:
         rest = sigma[sigma.index(step) + 1:]
     return tuple(s for s in rest if s not in (RECV, EPS))
