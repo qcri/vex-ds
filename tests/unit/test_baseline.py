@@ -639,6 +639,9 @@ def full(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(run, "baseline_state", lambda v: "ok")
     monkeypatch.setattr(run, "_write_closure_manifests", lambda seed, out_dir: None)
+    bases = []
+    monkeypatch.setattr(B, "_session_base_image", lambda seed, lock: bases.append(
+        (seed.app.deps, lock.read_text())) or "vexds-app:lock-only")
     published = []
     monkeypatch.setattr(run, "_refuse_a_published_wrapper_name",
                         lambda seed: published.append(seed.cve.location.reach_via))
@@ -657,7 +660,7 @@ def full(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "load_seed", load)
 
     def go(actions, verdicts, seed_id=SEED_ID, name=None, sandbox_error=None, **kw):
-        verified, box = [], {"sandboxes": [], "named": [], "published": published}
+        verified, box = [], {"sandboxes": [], "named": [], "published": published, "bases": bases}
         wd = tmp_path / "sandbox"
         wd.mkdir(exist_ok=True)
 
@@ -778,7 +781,9 @@ def test_full_transitive_names_the_wrapper_first_and_packages_it(full):
     assert "importable as `config_ingest`" in p and "config_ingest.parse_config" in p
     assert "/work/config_ingest/" in p
     assert "your wrapper `config_ingest`" in (runner.work / "AGENTS.md").read_text()
-    assert box["names"] == ["pyyaml"] and box["base"] is None       # M is not in the lock
+    assert box["names"] == ["pyyaml"]                                # M is not in the lock
+    # the session image: V's image for the lock, without M (the agent's to write)
+    assert box["base"] == "vexds-app:lock-only" and box["bases"] == [(None, "pyyaml==5.3.1\n")]
     # V judged the closure packaged as SYNTH packages it: M a dependency with its pyproject
     v = verified[0]
     assert v["app"] == F_T_APP and v["poc"] == GOOD_POC
@@ -874,6 +879,23 @@ def test_full_the_reports_read_an_admitted_seed(full, tmp_path):
     conn.close()
     agg = run.aggregate([o.metrics], 1.0, 2.0)
     assert agg["n_seeds_synth_admitted"] == 1 and agg["yields"]["synth_attempts"] == 2
+
+
+def test_the_transitive_session_image_is_vs_image_for_the_lock_without_m(tmp_path, monkeypatch):
+    seed = run.load_seed(run._seed_path(T_SEED_ID))
+    lock = tmp_path / "requirements.lock"
+    lock.write_text("pyyaml==5.3.1\nflask==2.2.5\n")
+    seen = {}
+
+    def ensure(spec, python_version=None):
+        src = Path(spec.source)
+        seen.update(name=src.name, files=sorted(p.name for p in src.iterdir()), deps=spec.deps,
+                    lock=Path(spec.lockfile).read_text(), pin=spec.library_pin)
+        return "vexds-app:x"
+    monkeypatch.setattr("vexds.sandbox.docker.ensure_app_image", ensure)
+    assert B._session_base_image(seed, lock) == "vexds-app:x"
+    assert seen == {"name": "session-base", "files": ["requirements.lock"], "deps": None,
+                    "lock": lock.read_text(), "pin": "pyyaml==5.3.1"}
 
 
 def test_check_full_session_reads_only_the_program(tmp_path):

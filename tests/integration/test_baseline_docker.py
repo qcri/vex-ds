@@ -171,3 +171,73 @@ def test_a_transitive_seed_over_its_stored_closure(tmp_path, monkeypatch):
     assert (out / "D" / "synth" / "sample.json").is_file()
     assert (out / "shared" / "poc.py").read_text() == (T_APP / "poc.py").read_text()
     assert json.loads((out / "metrics.json").read_text())["generator"] == B.GENERATOR
+
+
+# ------------------------------------------------------------------ the full flow (#198)
+
+@pytest.mark.slow
+def test_the_full_flow_on_a_transitive_seed(tmp_path, monkeypatch):
+    """`--flow full` for real on the transitive seed, with its wrapper not named yet: the
+    naming step (a stand-in for SYNTH's call) names it, the session image is built over V's
+    image for the lock without M, the check refuses a first try with no wrapper (no V run),
+    and the second try's closure is packaged, its image built and judged by V, and stored.
+    The agent is a stand-in that writes the fixture's files, so no model is called."""
+    from vexds.build import run as R
+    monkeypatch.setattr(R, "SEEDS_DIR", FIXTURES / "seeds")
+    real_load = R.load_seed
+
+    def unnamed(path):                      # as RQ1's synthetic seeds are: reach_via: []
+        s = real_load(path)
+        s.cve.location.reach_via = []
+        return s
+    monkeypatch.setattr(R, "load_seed", unnamed)
+    monkeypatch.setattr(R, "_refuse_a_published_wrapper_name", lambda seed: None)   # no PyPI call
+    named, seen = [], {}
+
+    def namer(seed):
+        named.append(seed.seed_id)
+        return {"reach_via": "config_ingest.parse_config", "tries": [], "model": "stand-in",
+                "backend": "stand-in", "prompt_tokens": 1, "completion_tokens": 1}
+
+    class StandIn:
+        model, pin = "warmup", None
+
+        def __init__(self, work):
+            self.work, self.prompts = work, []
+
+        def run(self, try_no, prompt):
+            self.prompts.append(prompt)
+            import shutil
+            shutil.copy(T_APP / "app.py", self.work / "app.py")
+            shutil.copy(T_APP / "poc.py", self.work / B.POC)
+            if try_no:                      # the first try forgets the wrapper
+                shutil.copytree(T_APP / "config_ingest", self.work / "config_ingest", dirs_exist_ok=True)
+            return B.Session(try_no, session_id=f"ses_standin{try_no}")
+
+    def factory(base, out_dir, names):
+        assert base is not None
+        image = B.ensure_baseline_image(base, "warmup")
+        probe = ("for p in " + " ".join(B.V_PATHS) + "; do test ! -e $p || { echo LEFT $p; exit 1; }; done; "
+                 "python -c 'import config_ingest' 2>/dev/null && { echo HAS_M; exit 1; }; "
+                 "python -c 'import flask, yaml; print(\"L\", yaml.__version__)'")
+        r = subprocess.run(["docker", "run", "--rm", "--user", host_user(), "-e", f"HOME={B.AGENT_HOME}",
+                            "--entrypoint", "sh", image, "-c", probe],
+                           capture_output=True, text=True, timeout=300)
+        assert r.returncode == 0 and "L 5.3.1" in r.stdout, r.stdout + r.stderr
+        mods = B.lock_modules(base, names)
+        assert {"yaml", "flask"} <= mods and "config_ingest" not in mods
+        seen["runner"] = StandIn(out_dir / "work")
+        return seen["runner"], mods
+
+    o = B.run_seed_full(T_SEED_ID, tmp_path / "out", model="warmup", tries=2,
+                        runner_factory=factory, name_wrapper=namer)
+    assert o.status == "admitted", o.detail
+    assert named == [T_SEED_ID] and "importable as `config_ingest`" in seen["runner"].prompts[0]
+    assert "did not write the wrapper package" in seen["runner"].prompts[1]
+    out = tmp_path / "out" / T_SEED_ID
+    m = json.loads((out / "metrics.json").read_text())
+    assert m["flow"] == "full" and m["totals"]["v_judgments"] == 1
+    assert m["wrapper_name"]["reach_via"] == "config_ingest.parse_config"
+    assert (out / "D" / "synth" / "sample.json").is_file()
+    assert (out / "shared" / "deps" / "config-ingest" / "pyproject.toml").is_file()
+    assert (out / "shared" / "poc.py").read_text() == (T_APP / "poc.py").read_text()

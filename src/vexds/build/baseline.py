@@ -1413,7 +1413,7 @@ def run_seed_full(seed_id: str, out_root: Path, *, model: str, tries: int = TRIE
         with ExitStack() as seed_stack:
             if transitive:
                 sandbox = None
-                base = _session_base_image(seed, lock) if runner_factory is None else None
+                base = _session_base_image(seed, lock)
             else:
                 sandbox = seed_stack.enter_context(open_sb(seed))
                 base = sandbox.docker_image
