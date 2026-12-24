@@ -363,8 +363,14 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 '''
 
 
-def baseline_image_tag(cve_image: str, model: str) -> str:
-    h = hashlib.sha256(f"{cve_image}|{OPENCODE_VERSION}|{model}".encode()).hexdigest()[:10]
+def baseline_image_tag(cve_image: str, model: str, cve_image_id: str) -> str:
+    """The session image's tag: keyed by the ID of V's per-CVE image, not only its name, so
+    a per-CVE image rebuilt under the same name gets a new session image; and by what the
+    session image is built from (Dockerfile, OpenCode config, warm-up server), so a change
+    to those does too."""
+    recipe = "\n".join((baseline_dockerfile(cve_image), json.dumps(opencode_config(model), sort_keys=True),
+                        WARMUP))
+    h = hashlib.sha256(f"{cve_image_id}|{OPENCODE_VERSION}|{model}|{recipe}".encode()).hexdigest()[:10]
     return f"vexds-baseline:opencode{OPENCODE_VERSION.replace('.', '_')}_{h}"
 
 
@@ -386,8 +392,8 @@ def opencode_binary(cache: Path | None = None) -> Path:
 
 
 def ensure_baseline_image(cve_image: str, model: str, build_timeout_s: int = 1800) -> str:
-    from vexds.sandbox.docker import _image_exists, docker_build
-    tag = baseline_image_tag(cve_image, model)
+    from vexds.sandbox.docker import _image_exists, _image_id, docker_build
+    tag = baseline_image_tag(cve_image, model, _image_id(cve_image))
     if _image_exists(tag):
         return tag
     with tempfile.TemporaryDirectory(prefix="vexds-baseline-img-") as ctx:
