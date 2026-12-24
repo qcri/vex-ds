@@ -65,10 +65,11 @@ def test_agents_md_lists_the_lock_and_the_two_rules(seed):
 
 def test_the_opencode_config_turns_off_skill_and_question_and_reads_the_key_from_env():
     c = B.opencode_config("m1")
+    assert c["enabled_providers"] == ["qcri"]         # not OpenCode's own openai provider
     assert c["model"] == "qcri/m1" and c["tools"] == {"skill": False, "question": False}
     assert c["permission"]["bash"] == c["permission"]["edit"] == "allow"
     opts = c["provider"]["qcri"]["options"]
-    assert opts == {"baseURL": "{env:VEXDS_BASELINE_BASE_URL}", "apiKey": "{env:VEXDS_BASELINE_API_KEY}"}
+    assert opts == {"baseURL": "{env:OPENAI_BASE_URL}", "apiKey": "{env:OPENAI_API_KEY}"}
     assert c["autoupdate"] is False and c["share"] == "disabled"
 
 

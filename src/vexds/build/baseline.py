@@ -41,8 +41,8 @@ never answered) is not the agent's failure: the seed stops as `error`, with erro
 metrics.json, which the reports count as a crashed build. Rerun it into a fresh --out.
 
 Model access: the QCRI LiteLLM proxy (OpenAI-compatible, plain HTTP over the VPN), from
-VEXDS_BASELINE_BASE_URL, VEXDS_BASELINE_API_KEY and VEXDS_BASELINE_MODEL (the key file the
-handoff names, used as the worktree's `.env`). The key reaches the container as an
+OPENAI_BASE_URL, OPENAI_API_KEY and VEXDS_SYNTH_MODEL, the names SYNTH reads (the key file
+the handoff names, used as the worktree's `.env`). The key reaches the container as an
 environment variable, never as a file in /work.
 """
 from __future__ import annotations
@@ -87,7 +87,7 @@ WORK = "/work"
 TOOLS_ON = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "task", "todowrite")
 TOOLS_OFF = ("skill", "question")
 #: What the session is given in its environment (never written into /work).
-ENV_BASE_URL, ENV_API_KEY, ENV_MODEL = "VEXDS_BASELINE_BASE_URL", "VEXDS_BASELINE_API_KEY", "VEXDS_BASELINE_MODEL"
+ENV_BASE_URL, ENV_API_KEY, ENV_MODEL = "OPENAI_BASE_URL", "OPENAI_API_KEY", "VEXDS_SYNTH_MODEL"
 #: Folders of V's own code in the harness base under the per-CVE image (docker/harness.Dockerfile).
 V_PATHS = ("/opt/vex-ds", "/opt/vexds-venv", "/opt/vexds-python", "/opt/vexds-python-path",
            "/opt/codeql")
@@ -109,6 +109,8 @@ def opencode_config(model: str) -> dict:
             "options": {"baseURL": "{env:%s}" % ENV_BASE_URL, "apiKey": "{env:%s}" % ENV_API_KEY},
             "models": {model: {"name": model}},
         }},
+        # OPENAI_API_KEY in the environment would also turn on OpenCode's own openai provider.
+        "enabled_providers": [PROVIDER_ID],
         "model": f"{PROVIDER_ID}/{model}",
         "tools": {t: False for t in TOOLS_OFF},
         "permission": {**{t: "allow" for t in ("edit", "bash", "webfetch")},
