@@ -745,8 +745,10 @@ def propose(seed: dict, advisory=None) -> Proposal:
 
 def _load_seed(path: Path) -> dict:
     import yaml
+    from .provenance import load, merged
     f = path / "seed.yaml" if path.is_dir() else path
-    return yaml.safe_load(f.read_text())
+    # upstream_fix lives in provenance.yaml in a split seed (#190)
+    return merged(yaml.safe_load(f.read_text()), load(f.parent), "seed.yaml")
 
 
 def _hand_list(seed: dict) -> list[dict[str, str]]:

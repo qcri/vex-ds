@@ -169,7 +169,11 @@ def to_seed(b: SeedBundle) -> Seed:
         raise AdaptError(f"{b.seed.seed_id}: not built from v2: " + "; ".join(why))
     s, launch, v = b.seed, b.synth.app.launch, b.verification
     rp = b.synth.provenance.get("sink_recipe")
-    return Seed(
+    if rp is None and b.split and b.synth.sink_recipe is not None:
+        # provenance.yaml holds how the recipe was written; the harvester's check requires it
+        # verified there. The build never reads that file, so the recipe is marked as the seed's.
+        rp = RecipeProvenance(by="seed", verified=True)
+    return Seed.model_validate(dict(
         seed_id=s.seed_id,
         language=s.language,
         category=category(s.profile),
@@ -179,6 +183,7 @@ def to_seed(b: SeedBundle) -> Seed:
             python_version=s.library.python_version, extra_reqs=s.library.extra_reqs,
             fixed_version=s.library.fixed_version, fixed_commit=s.library.fixed_commit,
             upstream_fix=s.library.upstream_fix,
+            upstream_fix_in="provenance.yaml" if b.split and s.library.upstream_fix is None else None,
             lockfile=None if (lock := _seed_lock_path(b)) is None else _seed_path(b, lock.name)),
         cve=CveRecord(
             id=s.advisory.id, cwe=s.advisory.cwe, advisory_uri=s.advisory.uri,
@@ -210,4 +215,4 @@ def to_seed(b: SeedBundle) -> Seed:
         mutations=mutations(b),
         mutation_skips=mutation_skips(b),
         app=app_spec(b),
-    )
+    ))

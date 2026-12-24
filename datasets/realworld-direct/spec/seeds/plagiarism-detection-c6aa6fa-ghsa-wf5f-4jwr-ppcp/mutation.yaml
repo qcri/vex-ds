@@ -1,7 +1,2 @@
-# Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
-#                                                                 (vexds.spec.v2.MutationFile)
-# Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
-# cannot take is refused by the build, with its reason in metrics.json.
-
 schema_version: 2
 seed_id: plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp

@@ -9,7 +9,8 @@ from pydantic import ValidationError
 
 from vexds.harvest.cli import validate_main
 from vexds.paths import REPO_ROOT
-from vexds.spec.v2 import FILES, SeedBundle, SeedFile
+from vexds.harvest.provenance import load as load_provenance, merged
+from vexds.spec.v2 import FILES, PROVENANCE_FILE, SeedBundle, SeedFile
 
 EXAMPLE = REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005"
 PAPER = REPO_ROOT / "tests/fixtures/seeds/ply_cve_2025_56005.yaml"   # legacy ply seed, kept when paper10-direct dropped ply (#111)
@@ -65,10 +66,11 @@ def test_the_vstat_mode_follows_the_consumer(folder, mode):
     """2026-11-25-full-runs-and-vstat-rule: V_stat gates every synthesized program and no
     provided one, so a seed that sets the other mode does not load."""
     docs = {n: yaml.safe_load((folder / f"{n}.yaml").read_text()) or {} for n in FILES}
-    SeedBundle(**docs)
+    split = (folder / PROVENANCE_FILE).is_file()
+    SeedBundle.from_docs(docs, split=split)
     docs["verification"]["v_stat"]["mode"] = mode
     with pytest.raises(ValidationError, match="v_stat.mode is"):
-        SeedBundle(**docs)
+        SeedBundle.from_docs(docs, split=split)
 
 
 def _seed(**sink):
@@ -158,7 +160,13 @@ def test_the_harvester_draft_against_the_reference():
     if h.disposition == "not_buildable" or any("could not be reached" in g for g in h.gaps):
         pytest.skip(f"advisory sources unavailable: {h.gaps}")
     draft = {k: yaml.safe_load(yaml.safe_dump(v)) for k, v in emit_v2.build(h).items()}
-    ref = {n: yaml.safe_load((REFERENCE / f"{n}.yaml").read_text()) for n in FILES}
+    # the reference is split (#190): its moved values and provenance blocks put back
+    prov = load_provenance(REFERENCE)
+    ref = {n: merged(yaml.safe_load((REFERENCE / f"{n}.yaml").read_text()), prov, f"{n}.yaml")
+           for n in FILES}
+    for n in FILES:
+        if (prov.get("how") or {}).get(f"{n}.yaml"):
+            ref[n]["provenance"] = prov["how"][f"{n}.yaml"]
 
     for f, field in MUST_MATCH:
         assert _get(draft[f], field) == _get(ref[f], field), f"{f}.yaml {field}"

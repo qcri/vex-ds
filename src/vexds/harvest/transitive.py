@@ -26,7 +26,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ..spec.v2 import FILES, SeedBundle
+from ..spec.v2 import FILES, PROVENANCE_FILE, SeedBundle
 
 SUFFIX = "-transitive"
 #: An edited line's end: its inline comment, if any, is kept (`\g<1>`); trailing blanks are not.
@@ -152,11 +152,16 @@ def make_transitive(direct: Path, out_root: Path) -> Path:
         raise TransitiveError(f"{dst} already exists; remove it to write it again")
     texts = {name: (direct / f"{name}.yaml").read_text() for name in FILES}
     made = _edited(texts, sid, tid, _origin(direct))
+    prov = direct / PROVENANCE_FILE                  # a split seed's provenance goes with it, renamed
+    prov_text = (_sub_once(rf"^seed_id:[ \t]*['\"]?{re.escape(sid)}['\"]?{END}", rf"seed_id: {tid}\g<1>",
+                           prov.read_text(), f"{PROVENANCE_FILE}: seed_id") if prov.is_file() else None)
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{tid}.", dir=dst.parent))
     try:
         for name, text in made.items():
             (tmp / f"{name}.yaml").write_text(text)
+        if prov_text is not None:
+            (tmp / PROVENANCE_FILE).write_text(prov_text)
         _same_facts(b, SeedBundle.load(tmp))
         tmp.rename(dst)
     finally:

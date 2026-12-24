@@ -237,6 +237,10 @@ class Library(BaseModel):
     # that fixes the CVE, or "none" (schema v2 `library.upstream_fix`). Required with
     # a non-empty list.
     upstream_fix: str | None = None
+    # Set when a split v2 seed keeps upstream_fix in its provenance.yaml (#190), which the
+    # build never reads: the harvester's check required it there. Kept in seed.json, so a
+    # re-read seed (the in-container gate) is not refused for the missing value.
+    upstream_fix_in: Literal["provenance.yaml"] | None = None
     # The seed's own frozen closure (`<seed folder>/requirements.lock`, set by the v2
     # loader for a synthesized seed), repo-relative or absolute like `app.lockfile`.
     # The per-CVE image installs it with --no-deps instead of resolving today; None
@@ -372,7 +376,8 @@ class RecipeProvenance(BaseModel):
     only when it was written by a model AND checked by running it; a hand-written
     recipe (the paper10 seeds, which carry no provenance) is never used."""
 
-    by: Literal["llm", "human"]
+    # "seed": a split seed (provenance.yaml) whose recipe the harvester's check verified (#190)
+    by: Literal["llm", "human", "seed"]
     model: str | None = None
     prompt_sha: str | None = None
     verified: bool = False
@@ -566,6 +571,8 @@ class Seed(BaseModel):
     def _vulnerable_functions_have_a_source(self, info: ValidationInfo):
         # A seed.json a build froze before the field existed is read as written.
         if (info.context or {}).get("stored"):
+            return self
+        if self.library.upstream_fix is None and self.library.upstream_fix_in:
             return self
         problem = upstream_fix_problem(self.library.upstream_fix, self.cve.location.vulnerable_functions,
                                        "cve.location.vulnerable_functions")

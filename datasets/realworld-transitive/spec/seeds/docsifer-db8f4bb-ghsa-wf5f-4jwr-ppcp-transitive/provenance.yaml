@@ -1,0 +1,105 @@
+schema_version: 1
+seed_id: docsifer-db8f4bb-ghsa-wf5f-4jwr-ppcp-transitive
+moved:
+  seed.yaml:
+    library.upstream_fix: '20251107'
+    advisory.aliases:
+    - GHSA-wf5f-4jwr-ppcp
+    advisory.dates:
+      ghsa:GHSA-wf5f-4jwr-ppcp: '2025-11-07'
+      nvd:CVE-2025-64512: '2025-11-10'
+    advisory.disclosed_by: ghsa:GHSA-wf5f-4jwr-ppcp
+  synth.yaml:
+    app.commit: db8f4bbe05093873a33107a9f12dea415ba2c522
+  verification.yaml:
+    v_dyn.library_reach_file: pdfminer
+    v_dyn.entry_function: convert_document
+    v_dyn.entry_file: router.py
+how:
+  seed.yaml:
+    advisory.dates:
+      by: auto
+      source: 'GitHub advisory GHSA-wf5f-4jwr-ppcp: published_at and nvd_published_at'
+    advisory.disclosed:
+      by: derived
+      source: earliest of advisory.dates
+    sink.module: &id001
+      by: human
+      source: staged from the pdfminer saved-uploads screen (lh0x00/docsifer db8f4bb), 2026-11-15
+      verified: true
+    sink.fq_call: *id001
+    sink.safe_alternatives: *id001
+  synth.yaml:
+    reach_via:
+      by: human
+      source: staged from the pdfminer saved-uploads screen (lh0x00/docsifer db8f4bb), 2026-11-15
+    app.launch:
+      by: human
+      source: staged from the pdfminer saved-uploads screen (lh0x00/docsifer db8f4bb), 2026-11-15
+    app.commit:
+      by: human
+      source: https://github.com/lh0x00/docsifer
+  verification.yaml:
+    v_dyn.library_reach_function:
+      by: human
+      source: staged from the pdfminer saved-uploads screen (lh0x00/docsifer db8f4bb), 2026-11-15
+      verified: true
+notes:
+  seed.yaml: |
+    # Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+    # Staged 2026-11-15 from the pdfminer saved-uploads screen (screen-pdfminer-saved-2026-11-12, lead lh0x00/docsifer).
+    #
+    # Real app at a PAST commit (the deployment at db8f4bb resolved a vulnerable pdfminer; HEAD 65f4994's requirements.txt
+    # resolves a fixed one), TRANSITIVE (P -> M -> L, 2 hops). Local sandbox only; nothing sent to any deployment or to
+    # the owner. Off the private-disclosure list: upstream HEAD 65f4994 sanitizes the filename (Path(name).name,
+    # docsifer/api/v1/convert.py:67-70, _safe_filename) and its markitdown==0.0.1a3 resolves a fixed pdfminer today.
+    # lh0x00/docsifer at db8f4bb (2025-03-03; the last commit before pdfminer.six 20251107), repo root staged in repo/.
+    # requirements.txt: markitdown @ git 519fe172 (= 0.0.1a4 + #1072), which requires pdfminer.six unpinned; resolved as
+    # of the commit time it is 20240706, the version the repo's own poetry.lock pins. No app file imports pdfminer.
+    # Python 3.10 (Dockerfile at db8f4bb: python:3.10.9).
+    # POST /v1/convert (docsifer/router.py:34 convert_document, no auth) writes the upload to Path(tmpdir) / file.filename
+    # (router.py:73-76: the client's filename, unsanitized; an absolute name such as /tmp/x.pickle.gz replaces the temp
+    # dir, so the file lands there and outlives the request's TemporaryDirectory), then converts it
+    # (service.py:convert_file: magic picks the extension, a copy is written beside it, MarkItDown.convert; the copy is
+    # unlinked only on success, and a .gz has no converter in markitdown 0.0.1a4, so it stays). Gradio's own
+    # /gradio_api/upload (mounted at /, docsifer/__init__.py:485) also stores a file under its name and returns the path
+    # (read in gradio 5.19.0 by the screen; the lock resolves 5.20.0).
+    # Hop chain:
+    #   P  docsifer/service.py:88 md_converter.convert(source)  (md_converter = MarkItDown(), service.py:37/65)
+    #   M  markitdown 519fe172 MarkItDown.convert -> PdfConverter.convert (_markitdown.py:712-725, by extension .pdf)
+    #      -> pdfminer.high_level.extract_text(local_path)
+    #   L  pdfminer.six 20240706 extract_text -> PDFPageInterpreter.process_page -> render_contents -> init_resources ->
+    #      get_font -> CMapDB.get_cmap -> CMapDB._load_data (cmapdb.py:240-253: joins the /Encoding name onto the cmap
+    #      dirs; an absolute name escapes them; unpickles <name>.pickle.gz).
+    # Upload 1: a gzip pickle named /tmp/x.pickle.gz (saved; markitdown cannot convert it -> 500; the file stays).
+    # Upload 2: a PDF whose font /Encoding is /tmp/x.
+    # app.py is deployment glue: `uvicorn app:app` (the commit's Dockerfile CMD) on 127.0.0.1:8000, tiktoken's
+    # o200k_base file staged in tiktoken_cache/ (router.py:26 loads it at import; tiktoken downloads it on first use),
+    # Upstash Redis analytics pointed at a closed local port (off the request path). The app's code is unchanged.
+    # Dependencies: requirements.txt resolved by uv as of the commit time for Python 3.10 (app/requirements.lock header).
+    # Fixed flip: markitdown requires pdfminer.six unpinned, so the fixed run's pdfminer.six==20251107 satisfies it.
+    # Found 2026-11-12 (pdfminer saved-uploads crawl + screen).
+        \ = name.replace(\"\\0\", \"\")  # Insufficient sanitization\n    filename = \"%s.pickle.gz\n"
+      # The one function pdfminer.six 20251107 changes (diff of cmapdb.py, 20250506 -> 20251107): the CMap
+      # pickle load, which now refuses a path outside the CMap directory. Same name in 20221105, 20231228 and 20240706.
+  synth.yaml: |
+    # Seed schema v2 -- synth.yaml: what SYNTH writes and how the app is launched.
+    #                                                                 (vexds.spec.v2.SynthFile)
+    # reach_via names the app's call site as written: service.py:88 `md_converter.convert(source)`, where md_converter is
+    # self._basic_markitdown (= MarkItDown(), service.py:37) or a MarkItDown built in a helper (service.py:65-72). The
+    # matcher cannot follow either back to MarkItDown(), so `MarkItDown.convert` finds no call (checked 2026-11-15 with
+    # v_spec_through_m: 0 calls; `md_converter.convert`: 1, and pdfminer only through M).
+      # libmagic1t64: python-magic (service.py:44); the harness base is Debian 13 (trixie), where libmagic1 became
+      # libmagic1t64 (apt installs it for libmagic1, but the dpkg check then finds no package of that name: 2026-11-15
+      # build on 10.4.64.27). git: markitdown is installed from its git commit (requirements.txt).
+  verification.yaml: |
+    # Seed schema v2 -- verification.yaml: settings for the three verifiers.
+    #                                                             (vexds.spec.v2.VerificationFile)
+      # Measured 2026-11-16 on 10.4.64.27 (~/vexds-work/docsifer-check-1116): the app answers 7.3-7.4 s after Python
+      # starts, without coverage tracing (gradio + markitdown + tiktoken load at import). That is at the default 8 s
+      # before V_dyn's tracing slows it, so 60 s, as for dtale and ATS (ATS: 7.3 s untraced).
+  mutation.yaml: |
+    # Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
+    #                                                                 (vexds.spec.v2.MutationFile)
+    # Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
+    # cannot take is refused by the build, with its reason in metrics.json.

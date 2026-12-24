@@ -16,6 +16,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from vexds.harvest.provenance import load as load_provenance
+from vexds.spec.v2 import PROVENANCE_FILE
 import yaml
 
 from vexds.build import run as run_rq1
@@ -153,7 +156,7 @@ def _take_direct(transitive: Path, direct: Path, fields: set[str]) -> SeedBundle
         mine.pop(key, None)
         if key in src:
             mine[key] = src[key]
-    return SeedBundle(**docs)
+    return SeedBundle.from_docs(docs, split=(transitive / PROVENANCE_FILE).is_file(), seed_dir=transitive)
 
 
 def _differing(a, b, at: str = "") -> list[str]:
@@ -172,6 +175,17 @@ def _unexpected(direct: SeedBundle, made: SeedBundle) -> list[str]:
             for f in _differing(getattr(direct, n).model_dump(exclude={"seed_id"}),
                                 getattr(made, n).model_dump(exclude={"seed_id"}), n)
             if not edits.get(f)]
+
+
+@pytest.mark.parametrize("transitive,direct", COPIES, ids=[t.name for t, _ in COPIES])
+def test_a_transitive_seed_carries_its_direct_seeds_provenance(transitive, direct):
+    """provenance.yaml (#190) is copied with the seed, its seed_id renamed."""
+    mine, theirs = load_provenance(transitive), load_provenance(direct)
+    assert (mine is None) == (theirs is None)
+    if mine is not None:
+        assert mine["seed_id"] == transitive.name
+        # the values and how they were found; `notes` keeps each file's own comments
+        assert (mine["moved"], mine["how"]) == (theirs["moved"], theirs["how"])
 
 
 def test_every_transitive_copy_is_paired_with_its_direct_seed():

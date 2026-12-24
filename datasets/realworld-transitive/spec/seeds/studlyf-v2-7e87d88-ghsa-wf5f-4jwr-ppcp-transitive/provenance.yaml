@@ -1,0 +1,103 @@
+schema_version: 1
+seed_id: studlyf-v2-7e87d88-ghsa-wf5f-4jwr-ppcp-transitive
+moved:
+  seed.yaml:
+    library.upstream_fix: '20251107'
+    advisory.aliases:
+    - GHSA-wf5f-4jwr-ppcp
+    advisory.dates:
+      ghsa:GHSA-wf5f-4jwr-ppcp: '2025-11-07'
+      nvd:CVE-2025-64512: '2025-11-10'
+    advisory.disclosed_by: ghsa:GHSA-wf5f-4jwr-ppcp
+  synth.yaml:
+    app.commit: 7e87d8800cd4589a3e5d3c6d08270bfab962424e
+  verification.yaml:
+    v_dyn.library_reach_file: pdfminer
+    v_dyn.entry_function: upload_user_resume
+    v_dyn.entry_file: main.py
+how:
+  seed.yaml:
+    sink.harmful_calls:
+      by: human
+      source: read from pdfminer.six 20231228 pdfminer/cmapdb.py:253, 2026-11-19 (#143)
+    advisory.dates:
+      by: auto
+      source: 'GitHub advisory GHSA-wf5f-4jwr-ppcp: published_at and nvd_published_at'
+    advisory.disclosed:
+      by: derived
+      source: earliest of advisory.dates
+    sink.module: &id001
+      by: human
+      source: staged from the pdfminer screen's draft seed (Studlyf_v2-7e87d88), 2026-11-12
+      verified: true
+    sink.fq_call: *id001
+    sink.safe_alternatives: *id001
+  synth.yaml:
+    app.launch:
+      by: human
+      source: staged from the pdfminer screen's draft seed (Studlyf_v2-7e87d88), 2026-11-12
+    app.commit:
+      by: human
+      source: https://github.com/akashkumar-1808/Studlyf_v2
+    app.disclosure:
+      by: human
+      source: 'Cathrine on #150, 2026-11-23: one of the four live apps, kept anonymized in every table.
+        https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337'
+    app.alias:
+      by: human
+      source: 'Cathrine''s tab:rq2-apps names, #150 2026-11-23. https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337'
+  verification.yaml:
+    v_dyn.library_reach_function:
+      by: human
+      source: staged from the pdfminer screen's draft seed (Studlyf_v2-7e87d88), 2026-11-12
+      verified: true
+notes:
+  seed.yaml: |
+    # Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+    # Staged 2026-11-12 from the pdfminer transitive screen's draft (screen-pdfminer-2026-11-05, blocked then on MongoDB).
+    #
+    # Real app, LIVE (still vulnerable at HEAD 7e87d88), TRANSITIVE (P -> M -> L, 2 hops). Local sandbox only; nothing
+    # sent to any deployment or to the owners. On the private-disclosure list if admitted (Mohannad's rule).
+    # akashkumar-1808/Studlyf_v2 at 7e87d88 (2026-06-17, HEAD), backend/ (requirements.txt: pdfplumber==0.11.4, which
+    # pins pdfminer.six==20231228; pdfminer.six==20231228 also pinned directly, as LegalAssistant does; no app file
+    # imports pdfminer). Python 3.11 (Dockerfile python:3.11-slim).
+    # POST /api/user/{user_id}/upload-resume (backend/main.py:7170 upload_user_resume, no auth dependency) writes the
+    # upload to <cwd>/uploads/resumes/{user_id}_{file.filename} (main.py:7184-7191: client filename, no extension check,
+    # never deleted), THEN, only for a name ending in .pdf, parses it (main.py:7196-7200).
+    # Hop chain:
+    #   P  backend/main.py:7198 pdfplumber.open(io.BytesIO(file_bytes)), :7200 page.extract_text()
+    #   M  pdfplumber 0.11.4 Page.extract_text -> ... -> interpreter.process_page(self.page_obj)
+    #   L  pdfminer.six 20231228 PDFPageInterpreter.process_page -> render_contents -> init_resources -> get_font ->
+    #      CMapDB.get_cmap -> CMapDB._load_data (joins the /Encoding name onto the cmap dirs; an absolute name escapes
+    #      them; unpickles <name>.pickle.gz).
+    # A second route parses PDFs the same way: main.py:1889 calls extract_text_from_pdf (:1786-1791, pdfplumber.open +
+    # Page.extract_text). Both are sink sites of the seed's reach_via, so a mutant rewrites both (no mutation skip).
+    # Upload 1: x.pickle.gz (saved; no text extracted -> 400; the file stays). Upload 2: the PDF.
+    # app.py is deployment glue: uvicorn main:app on 127.0.0.1:8000 from backend/, motor's client replaced by
+    # mongomock_motor's in-memory one (no MongoDB server in the sandbox), dummy Groq key with chat completions failing
+    # at once offline (the call comes after the parse and is caught). The app's code is unchanged; backend/ is staged
+    # whole from the commit (no secrets, .env or database files in it).
+    # Dependencies: requirements.txt + mongomock-motor resolved by uv as of the commit time for Python 3.11.
+    # Fixed flip: pdfplumber 0.11.4 pins pdfminer.six==20231228 exactly; the fixed run overrides L only (checked
+    # 2026-11-05: pdfplumber 0.11.4 still parses with 20251107 and the pickle does not load).
+    # Found 2026-11-05 (pdfminer transitive screen).
+        \ = name.replace(\"\\0\", \"\")  # Insufficient sanitization\n    filename = \"%s.pickle.gz\n"
+      # The one function pdfminer.six 20251107 changes (diff of cmapdb.py, 20250506 -> 20251107): the CMap
+      # pickle load, which now refuses a path outside the CMap directory. Same name in 20221105 and 20231228.
+      # VCCA's check (#143 review, 2026-11-19): the harmless run must execute one of these calls,
+      # inside the vulnerable functions, as the library's code writes the callee.
+      # The unpickling of the CMap file (pdfminer.six 20231228 pdfminer/cmapdb.py:253).
+  synth.yaml: |
+    # Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+    #                                                                    (vexds.spec.v2.SynthFile)
+    # A provided app: https://github.com/akashkumar-1808/Studlyf_v2 at 7e87d88; `app/` holds its files as staged and
+    # verified (the upstream code it needs, the deployment glue app.py, the lock).
+  verification.yaml: |
+    # Seed schema v2 -- verification.yaml: settings for the three verifiers.
+    #                                                             (vexds.spec.v2.VerificationFile)
+  mutation.yaml: |
+    # Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
+    #                                                                 (vexds.spec.v2.MutationFile)
+    # Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
+    # cannot take is refused by the build, with its reason in metrics.json. VCNIEP and VCCA guard the
+    # seed's sink sites only, so they are skipped when another request route reaches the vulnerable code.

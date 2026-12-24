@@ -9,6 +9,8 @@ import sys
 from types import SimpleNamespace as NS
 
 import pytest
+
+from vexds.harvest.provenance import how
 import yaml
 
 from tests.unit.test_harvest import CVE, offline  # noqa: F401 -- the fixture
@@ -456,7 +458,7 @@ def test_both_writers_carry_a_verified_recipe_that_synth_reads(offline, tmp_path
     assert res["valid"], res["errors"]
     synth = SeedBundle.load(seed_dir).synth
     assert synth.sink_recipe == GOOD["recipe"]
-    p = synth.provenance["sink_recipe"]
+    p = how(seed_dir, "synth.yaml", "sink_recipe")
     assert p.by == "llm" and p.verified and p.model == "m-recipe" and "entered demolib.Proto.call_tool" in p.source
     path, ok, detail, _ = emit_legacy.write(h, tmp_path / "legacy")
     assert ok, detail

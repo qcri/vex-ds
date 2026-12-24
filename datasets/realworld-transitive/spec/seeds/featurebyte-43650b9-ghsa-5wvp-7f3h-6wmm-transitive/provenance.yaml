@@ -1,0 +1,84 @@
+schema_version: 1
+seed_id: featurebyte-43650b9-ghsa-5wvp-7f3h-6wmm-transitive
+moved:
+  seed.yaml:
+    advisory.aliases:
+    - GHSA-5wvp-7f3h-6wmm
+    advisory.dates:
+      ghsa:GHSA-5wvp-7f3h-6wmm: '2023-11-09'
+      nvd:CVE-2023-47248: '2023-11-09'
+    advisory.disclosed_by: ghsa:GHSA-5wvp-7f3h-6wmm
+  synth.yaml:
+    app.commit: 43650b997ff9df7d99931322d8f971f3e7f603fc
+  verification.yaml:
+    v_dyn.library_reach_file: pyarrow
+    v_dyn.entry_function: upload_observation_table
+    v_dyn.entry_file: featurebyte/routes/observation_table/controller.py
+how:
+  seed.yaml:
+    advisory.dates:
+      by: auto
+      source: 'GitHub advisory GHSA-5wvp-7f3h-6wmm: published_at and nvd_published_at'
+    advisory.disclosed:
+      by: derived
+      source: earliest of advisory.dates
+    sink.module: &id001
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+      verified: true
+    sink.fq_call: *id001
+    sink.safe_alternatives: *id001
+  synth.yaml:
+    app.launch:
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+    app.commit:
+      by: human
+      source: https://github.com/featurebyte/featurebyte
+  verification.yaml:
+    v_dyn.library_reach_function:
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+      verified: true
+notes:
+  seed.yaml: |
+    # Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+    # Converted from the legacy real-app seed (featurebyte-43650b9/pipeline/seed.yaml) on 2026-11-09; its notes follow.
+    #
+    # Real app at a past commit, TRANSITIVE (P -> M -> L). Local only, nothing sent to any deployment or the owners.
+    # featurebyte/featurebyte at 43650b99 (2023-11-03), before pyarrow 14.0.1 (2023-11-08); pyproject pins pyarrow "^10"
+    # and the commit's poetry.lock pins pyarrow 10.0.1 (vulnerable range 0.14.0-14.0.0); the project later bumped it
+    # ("[vuln] Bump pyarrow to 14.0.2", cdde64e4, 2024-01-19; today pyarrow>=23.0.1): a past fixed commit.
+    # POST /observation_table/upload (featurebyte/routes/observation_table/api.py:66 upload_observation_table; no auth,
+    # the service builds a fixed default User() per request, featurebyte/app.py:69) -> ObservationTableController
+    # .upload_observation_table (featurebyte/routes/observation_table/controller.py:123) pandas.read_parquet(file) (M)
+    # -> pandas/io/parquet.py read -> pyarrow.parquet.read_table (L); pyarrow < 14.0.1 deserializes data named by the
+    # file's schema metadata (CVE-2023-47248). The read happens before any database or task-queue call.
+    # REQUEST SHAPE (the poc block cannot declare headers; app.py's docstring says the same): multipart/form-data with
+    #   - header `active-catalog-id: <any 24-hex ObjectId>` (e.g. 23eda344d0313fb925f7883a); required, else the
+    #     catalog-specific service refuses (CatalogNotSpecifiedError);
+    #   - form field `payload`: JSON {"name": "<table name>", "primary_entity_ids": []};
+    #   - file part `observation_set`, filename ending ".parquet", content type application/octet-stream.
+    # A harmless parquet answers 201 {"id": "<task uuid>", "status": "PENDING", ...}; a non-parquet .parquet still reaches
+    # read_table (500, pyarrow ArrowInvalid).
+    # app.py is deployment glue: featurebyte's own FastAPI app (featurebyte.app:app, as docker/entrypoint.sh serves it)
+    # under uvicorn on 127.0.0.1:8000, in process; MongoDB = mongomock_motor's in-memory client (set as the package's
+    # process-wide MONGODB_CLIENT before import, as featurebyte's tests use AsyncMongoMockClient), Celery broker
+    # memory://, Celery's MongoBackend (featurebyte's result backend) connection = an in-memory mongomock client.
+    # Dependencies: pyproject main deps + "server" extra (minus sasl; pyspnego's krb5/gssapi not emitted), plus
+    # mongomock/mongomock-motor, resolved as of 2023-11-04 for Python 3.8 (requirements.in). Python 3.8 as featurebyte's
+    # own image (python:3.8-slim); on 3.11 the app cannot import (aioredis 2.0.1). Found 2026-11-05 (pyarrow crawl).
+  synth.yaml: |
+    # Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+    #                                                                    (vexds.spec.v2.SynthFile)
+    # A provided app: https://github.com/featurebyte/featurebyte at 43650b9; `app/` holds its files as staged and
+    # verified (the upstream code it needs, the deployment glue app.py, the lock).
+  verification.yaml: |
+    # Seed schema v2 -- verification.yaml: settings for the three verifiers.
+    #                                                             (vexds.spec.v2.VerificationFile)
+  mutation.yaml: |
+    # Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
+    #                                                                 (vexds.spec.v2.MutationFile)
+    # Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
+    # cannot take is refused by the build, with its reason in metrics.json. VCNIEP and VCCA guard the
+    # seed's sink sites only, so they are skipped when another request route reaches the vulnerable code.

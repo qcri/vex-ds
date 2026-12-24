@@ -1,0 +1,98 @@
+schema_version: 1
+seed_id: legalassistant-f410a2d-ghsa-wf5f-4jwr-ppcp-transitive
+moved:
+  seed.yaml:
+    library.upstream_fix: '20251107'
+    advisory.aliases:
+    - GHSA-wf5f-4jwr-ppcp
+    advisory.dates:
+      ghsa:GHSA-wf5f-4jwr-ppcp: '2025-11-07'
+      nvd:CVE-2025-64512: '2025-11-10'
+    advisory.disclosed_by: ghsa:GHSA-wf5f-4jwr-ppcp
+  synth.yaml:
+    app.commit: f410a2d7f7543e991c5587326a93f0be96b5bc24
+  verification.yaml:
+    v_dyn.library_reach_file: pdfminer
+    v_dyn.entry_function: extract_pdf_text
+    v_dyn.entry_file: api_server.py
+how:
+  seed.yaml:
+    advisory.dates:
+      by: auto
+      source: 'GitHub advisory GHSA-wf5f-4jwr-ppcp: published_at and nvd_published_at'
+    advisory.disclosed:
+      by: derived
+      source: earliest of advisory.dates
+    sink.module: &id001
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+      verified: true
+    sink.fq_call: *id001
+    sink.safe_alternatives: *id001
+  synth.yaml:
+    app.launch:
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+    app.commit:
+      by: human
+      source: https://github.com/Manemax937/LegalAssistant
+    app.disclosure:
+      by: human
+      source: 'Cathrine on #150, 2026-11-23: one of the four live apps, kept anonymized in every table;
+        repo no longer public, the contact request is gone (#139 review). https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337'
+    app.alias:
+      by: human
+      source: 'Cathrine''s tab:rq2-apps names, #150 2026-11-23. https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337'
+  verification.yaml:
+    v_dyn.library_reach_function:
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+      verified: true
+notes:
+  seed.yaml: |
+    # Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+    # Converted from the legacy real-app seed (LegalAssistant-f410a2d/pipeline/seed.yaml) on 2026-11-09; its notes follow.
+    #
+    # Real app, LIVE (still vulnerable at HEAD f410a2d), TRANSITIVE (P -> M -> L, 2 hops). Local sandbox only; nothing
+    # sent to any deployment or to the owners. On the private-disclosure list if admitted (Mohannad's rule).
+    # Manemax937/LegalAssistant at f410a2d (2026-07-24, HEAD), ai-lawyer/ (requirements.txt: pdfplumber==0.11.5, which
+    # pins pdfminer.six==20231228; pdfminer.six==20231228 also pinned directly). Python 3.12 (runtime.txt, render.yaml).
+    # POST /documents (ai-lawyer/api_server.py:373, no auth) writes the upload to pdfs/<file.filename>
+    # (api_server.py:385-387: client filename, any extension, kept; doc id returned). POST /risk-analysis
+    # {"documentId": id} (api_server.py:669 run_risk_analysis -> :683 _run_ai_risk_analysis -> :250) calls
+    # extract_pdf_text on pdfs/<source_file> whatever its extension.
+    # Hop chain (checked 2026-11-05 in the installed wheels):
+    #   P  ai-lawyer/api_server.py:497 pdfplumber.open(file_path), :499 page.extract_text()
+    #   M  pdfplumber 0.11.5 page.py:547 Page.extract_text -> get_textmap -> container.py:51 chars -> page.py:354
+    #      objects -> :459 parse_objects -> :270 layout -> :279 interpreter.process_page(self.page_obj)
+    #   L  pdfminer.six 20231228 pdfinterp.py:985 PDFPageInterpreter.process_page -> render_contents ->
+    #      init_resources :384 get_font -> pdffont.py:1138 CMapDB.get_cmap -> cmapdb.py:273 -> :240 _load_data
+    #      (joins the /Encoding name onto the cmap dirs; an absolute name escapes them; unpickles <name>.pickle.gz).
+    # Upload 1: x.pickle.gz. Upload 2: the PDF under a name NOT ending in .pdf (e.g. contract.bin): a .pdf name runs
+    # index_pdf at upload (vector_database.py: langchain PDFPlumberLoader -> pdfplumber -> pdfminer = 3 hops, and the
+    # HF embedding model, absent offline). Then POST /risk-analysis.
+    # app.py is deployment glue: the render.yaml start command (uvicorn api_server:app) on 127.0.0.1:8000, in process,
+    # from ai-lawyer/; the app's default SQLite file; no GROQ_API_KEY (rag_pipeline.get_llm() returns None; the parse
+    # comes first). _run_ai_risk_analysis imports rag_pipeline first (:240; langchain_groq, vector_database -> torch):
+    # if that import failed the function would return before the parse; /chat (:581-584) reaches the same
+    # extract_pdf_text.
+    # Dependencies: requirements.txt resolved by uv as of the commit time for Python 3.12; torch 2.6.0 as its CPU wheel
+    # (no CUDA libs). Fixed flip: pdfplumber 0.11.5 pins pdfminer.six==20231228 exactly; the fixed run overrides L only.
+    # Found 2026-11-05 (pdfminer transitive screen).
+        \ = name.replace(\"\\0\", \"\")  # Insufficient sanitization\n    filename = \"%s.pickle.gz\n"
+      # The one function pdfminer.six 20251107 changes (diff of cmapdb.py, 20250506 -> 20251107): the CMap
+      # pickle load, which now refuses a path outside the CMap directory. Same name in 20221105 and 20231228.
+  synth.yaml: |
+    # Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+    #                                                                    (vexds.spec.v2.SynthFile)
+    # A provided app: https://github.com/Manemax937/LegalAssistant at f410a2d; `app/` holds its files as staged and
+    # verified (the upstream code it needs, the deployment glue app.py, the lock).
+  verification.yaml: |
+    # Seed schema v2 -- verification.yaml: settings for the three verifiers.
+    #                                                             (vexds.spec.v2.VerificationFile)
+  mutation.yaml: |
+    # Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
+    #                                                                 (vexds.spec.v2.MutationFile)
+    # Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
+    # cannot take is refused by the build, with its reason in metrics.json. VCNIEP and VCCA guard the
+    # seed's sink sites only, so they are skipped when another request route reaches the vulnerable code.

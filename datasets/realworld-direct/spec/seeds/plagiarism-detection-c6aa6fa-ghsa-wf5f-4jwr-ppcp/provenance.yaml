@@ -1,0 +1,89 @@
+schema_version: 1
+seed_id: plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp
+moved:
+  seed.yaml:
+    library.upstream_fix: '20251107'
+    advisory.aliases:
+    - GHSA-wf5f-4jwr-ppcp
+    advisory.dates:
+      ghsa:GHSA-wf5f-4jwr-ppcp: '2025-11-07'
+      nvd:CVE-2025-64512: '2025-11-10'
+    advisory.disclosed_by: ghsa:GHSA-wf5f-4jwr-ppcp
+  synth.yaml:
+    app.commit: c6aa6fa01e43c06603dc05d39ed3027359818e99
+  verification.yaml:
+    v_dyn.library_reach_file: pdfminer
+    v_dyn.entry_function: _load_data
+    v_dyn.entry_file: pdfminer/cmapdb.py
+how:
+  seed.yaml:
+    sink.harmful_calls:
+      by: human
+      source: read from pdfminer.six 20221105 pdfminer/cmapdb.py:248, 2026-11-19 (#143)
+    advisory.dates:
+      by: auto
+      source: 'GitHub advisory GHSA-wf5f-4jwr-ppcp: published_at and nvd_published_at'
+    advisory.disclosed:
+      by: derived
+      source: earliest of advisory.dates
+    sink.module: &id001
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+      verified: true
+    sink.fq_call: *id001
+    sink.safe_alternatives: *id001
+  synth.yaml:
+    app.launch:
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+    app.commit:
+      by: human
+      source: https://github.com/meshackbahati/plagiarism-detection
+    app.disclosure:
+      by: human
+      source: 'Cathrine on #150, 2026-11-23: one of the four live apps, kept anonymized in every table;
+        still vulnerable at HEAD; advisory sent through the owner''s private reporting (#23). https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337'
+    app.alias:
+      by: human
+      source: 'Cathrine''s tab:rq2-apps names, #150 2026-11-23. https://github.com/qcri/vex-ds/issues/150#issuecomment-7099962337'
+  verification.yaml:
+    v_dyn.library_reach_function:
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+      verified: true
+notes:
+  seed.yaml: |
+    # Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+    # Converted from the legacy real-app seed (plagiarism-detection-c6aa6fa/pipeline/seed.yaml) on 2026-11-09; its notes follow.
+    #
+    # Real app, LIVE (still vulnerable at HEAD), DIRECT (P -> L). Local sandbox only; nothing sent to the project or anyone.
+    # Mohannad approved this live case verbally (via Cathrine, 2026-11-04); owner contact NOT covered: ask first.
+    # meshackbahati/plagiarism-detection at c6aa6fa (2026-06-03, HEAD), backend/ (poetry.lock: pdfminer-six 20221105).
+    # POST /api/v1/analyze (auth stubbed to the admin user: backend/app/api/auth.py) saves each upload to
+    # uploads/<batch_id>/<basename> (STORAGE_TYPE=local, no extension check for non-archives; batch_id returned) and
+    # parses it inline with pdfminer.high_level.extract_text (services/parsing.py). pdfminer < 20251107:
+    # CMapDB._load_data joins the CMap name a PDF gives (a Type0 font's /Encoding) onto its cmap dirs and unpickles
+    # <name>.pickle.gz; an absolute name escapes them (os.path.join), so a .pickle.gz from an earlier upload runs.
+    # app.py is deployment glue (the agent-checked plan of 2026-11-04): local Postgres + pgvector and Redis on
+    # 127.0.0.1 as the compose file provides them, the app's own seed step, uvicorn on 127.0.0.1:8000; no Celery
+    # worker (the parse happens before the enqueue), no MinIO, no model download. Uploads land in <app dir>/uploads. The sandbox uid has no passwd entry: initdb/postgres get one through nss_wrapper.
+    # Dependencies: poetry.lock main group (lock2req.py, next to this file). Found 2026-11-04 (crawl pdfminer-uploads).
+        \ = name.replace(\"\\0\", \"\")  # Insufficient sanitization\n    filename = \"%s.pickle.gz\n"
+      # The one function pdfminer.six 20251107 changes (diff of cmapdb.py, 20250506 -> 20251107): the CMap
+      # pickle load, which now refuses a path outside the CMap directory. Same name in 20221105 and 20231228.
+      # VCCA's check (#143 review, 2026-11-19): the harmless run must execute one of these calls,
+      # inside the vulnerable functions, as the library's code writes the callee.
+      # The unpickling of the CMap file (pdfminer.six 20221105 pdfminer/cmapdb.py:248).
+  synth.yaml: |
+    # Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+    #                                                                    (vexds.spec.v2.SynthFile)
+    # A provided app: https://github.com/meshackbahati/plagiarism-detection at c6aa6fa; `app/` holds its files as staged and
+    # verified (the upstream code it needs, the deployment glue app.py, the lock).
+  verification.yaml: |
+    # Seed schema v2 -- verification.yaml: settings for the three verifiers.
+    #                                                             (vexds.spec.v2.VerificationFile)
+  mutation.yaml: |
+    # Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
+    #                                                                 (vexds.spec.v2.MutationFile)
+    # Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
+    # cannot take is refused by the build, with its reason in metrics.json.

@@ -30,13 +30,21 @@ from pathlib import Path
 from typing import ClassVar, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, model_validator
 
 from ..paths import RESOURCES
 from .models import (FixedCommit, LibraryFunction, disclosure_problem, harmful_calls_problem,
                      upstream_fix_problem)
 
 FILES = ("seed", "synth", "verification", "mutation")
+#: Beside the four files: how each value was found, and the values only the harvester reads
+#: (wiki/suggestions/seed-provenance-split.md, #190). The build never loads it.
+PROVENANCE_FILE = "provenance.yaml"
+
+
+def _split(info) -> bool:
+    """Whether the seed being validated keeps its provenance in provenance.yaml."""
+    return bool((getattr(info, "context", None) or {}).get("split"))
 
 Justification = Literal[
     "component_not_present",
@@ -114,7 +122,34 @@ class _File(_Strict):
         return self
 
     @model_validator(mode="after")
-    def _llm_fields_accounted(self):
+    def _unverified_is_written(self):
+        # Jawed, #190 (2026-12-24): `unverified` is a required key in a file with [llm] fields,
+        # written even when empty, so a seed that leaves it out does not load.
+        if self.LLM_FIELDS and "unverified" not in self.model_fields_set:
+            raise ValueError("`unverified` is required in this file (write `unverified: []` when "
+                             "every [llm] field is verified)")
+        return self
+
+    @model_validator(mode="after")
+    def _no_inline_provenance_when_split(self, info: ValidationInfo):
+        if _split(info) and self.provenance:
+            raise ValueError("this seed has a provenance.yaml: the `provenance:` block belongs there")
+        return self
+
+    @model_validator(mode="after")
+    def _llm_fields_accounted(self, info: ValidationInfo):
+        if _split(info):
+            # One gate (seed-provenance-split, #190): an [llm] field not listed in
+            # `unverified` counts as verified, so one that is unset must be listed. An empty
+            # list is set: "there is none" is an answer (ply has no safe callable). The
+            # harvester's check keeps provenance.yaml's `verified` flags in step.
+            for f in self.LLM_FIELDS:
+                val = self.field_value(f)
+                if f in self.OPTIONAL_LLM_FIELDS and val in (None, ""):
+                    continue
+                if val in (None, "") and f not in self.unverified:
+                    raise ValueError(f"[llm] field {f!r} is unset but not listed in `unverified`")
+            return self
         # An [llm] field that is unset, or present but not execution-verified,
         # must be declared in `unverified`; a verified one must not be. An empty
         # list counts as set when its provenance says it was checked: "there is
@@ -186,8 +221,10 @@ class Advisory(_Strict):
     @model_validator(mode="after")
     def _disclosed_is_earliest(self):
         if not self.dates:
-            if self.disclosed or self.disclosed_by:
-                raise ValueError("advisory.disclosed is set but advisory.dates is empty")
+            # Split seeds keep `dates` and `disclosed_by` in provenance.yaml; the harvester's
+            # check compares them with `disclosed` there.
+            if self.disclosed_by:      # it moves with `dates`, so it never stays without them
+                raise ValueError("advisory.disclosed_by is set but advisory.dates is empty")
             return self
         earliest = min(self.dates.values())
         if self.disclosed != earliest:
@@ -270,7 +307,11 @@ class SeedFile(_File):
         return self
 
     @model_validator(mode="after")
-    def _vulnerable_functions_have_a_source(self):
+    def _vulnerable_functions_have_a_source(self, info: ValidationInfo):
+        # A split seed keeps upstream_fix in provenance.yaml (the build reads it nowhere);
+        # the harvester's check requires it there. Its form is still checked if it is here.
+        if _split(info) and self.library.upstream_fix is None:
+            return self
         problem = upstream_fix_problem(self.library.upstream_fix, self.sink.vulnerable_functions,
                                        "sink.vulnerable_functions")
         if problem:
@@ -361,9 +402,10 @@ class SynthFile(_File):
     app: App
 
     @model_validator(mode="after")
-    def _consumer_rules(self):
+    def _consumer_rules(self, info: ValidationInfo):
         if self.consumer == "provided":
-            if not (self.app.source and self.app.commit and self.app.lockfile):
+            # app.commit is provenance in a split seed (provenance.yaml), checked by the harvester.
+            if not (self.app.source and self.app.lockfile and (self.app.commit or _split(info))):
                 raise ValueError("consumer: provided requires app.source, app.commit, app.lockfile")
             if self.transitive and not self.reach_via:
                 raise ValueError("a provided transitive app must declare reach_via")
@@ -373,8 +415,11 @@ class SynthFile(_File):
         return self
 
     @model_validator(mode="after")
-    def _recipe_is_verified(self):
-        if self.sink_recipe is not None:
+    def _recipe_is_verified(self, info: ValidationInfo):
+        # A split seed records the recipe's provenance in provenance.yaml, and the harvester's
+        # check requires `by: llm|human, verified: true` there; the adapter then marks it
+        # `by: seed` for SYNTH (#190), so the build never reads provenance.yaml.
+        if self.sink_recipe is not None and not _split(info):
             p = self.provenance.get("sink_recipe")
             if p is None or p.by not in ("llm", "human") or not p.verified:
                 raise ValueError("sink_recipe is kept only when a model or a person wrote it and "
@@ -454,6 +499,12 @@ class SeedBundle(BaseModel):
     mutation: MutationFile
     # The folder it was loaded from: a provided app's paths are relative to it.
     _dir: Path | None = PrivateAttr(default=None)
+    _split: bool = PrivateAttr(default=False)
+
+    @property
+    def split(self) -> bool:
+        """The seed keeps its provenance in provenance.yaml (read only by the harvester)."""
+        return self._split
 
     @property
     def seed_dir(self) -> Path | None:
@@ -470,8 +521,13 @@ class SeedBundle(BaseModel):
             if not p.exists():
                 raise FileNotFoundError(f"{seed_dir.name}: missing {name}.yaml")
             docs[name] = yaml.safe_load(p.read_text()) or {}
-        bundle = cls(**docs)
-        bundle._dir = seed_dir
+        return cls.from_docs(docs, split=(seed_dir / PROVENANCE_FILE).is_file(), seed_dir=seed_dir)
+
+    @classmethod
+    def from_docs(cls, docs: dict, split: bool = False, seed_dir: Path | None = None) -> "SeedBundle":
+        """The bundle of the four files' parsed YAML; `split`: a provenance.yaml goes with them."""
+        bundle = cls.model_validate(docs, context={"split": split})
+        bundle._dir, bundle._split = seed_dir, split
         return bundle
 
     @model_validator(mode="after")
@@ -524,7 +580,7 @@ class SeedBundle(BaseModel):
         out = []
         if self.seed.advisory.disputed:
             out.append("the advisory is disputed or withdrawn")
-        if not self.seed.advisory.dates:
+        if not (self.seed.advisory.disclosed or self.seed.advisory.dates):
             out.append("no disclosure date")
         if self.seed.profile is None:
             out.append(f"mutation profile undecided: {self.seed.profile_problem}")

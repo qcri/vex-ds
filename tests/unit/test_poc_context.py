@@ -9,6 +9,8 @@ import sys
 from types import SimpleNamespace as NS
 
 import pytest
+
+from vexds.harvest.provenance import how
 import yaml
 
 from tests.unit.test_harvest import offline  # noqa: F401 -- the fixture
@@ -270,7 +272,7 @@ def test_a_harvested_seed_carries_the_advisory_text(offline):
     assert res["valid"], res["errors"]
     seed = SeedBundle.load(seed_dir).seed
     assert PROSE.strip()[:80] in seed.advisory.description
-    assert seed.provenance["advisory.description"].by == "auto"
+    assert how(seed_dir, "seed.yaml", "advisory.description").by == "auto"
 
 
 def test_a_v2_seeds_advisory_description_reaches_the_seed_model(tmp_path):

@@ -25,6 +25,7 @@ from vexds.build.mutate import apply_mutation
 from vexds.spec.models import MutationSpec, Seed, VexJustification, load_seed
 from vexds.spec.v2 import SeedBundle, Sink
 from vexds.spec.adapt import to_seed
+from vexds.harvest.provenance import load as load_provenance
 
 REPO = Path(__file__).resolve().parents[2]
 SEEDS = REPO / "datasets/paper10/spec/seeds"
@@ -93,8 +94,14 @@ def test_every_seed_with_harmful_calls_records_where_they_were_read():
     for b in _bundles():
         if b.seed.sink.harmful_calls is None:
             continue
-        p = b.seed.provenance.get("sink.harmful_calls")
-        assert p is not None and p.by == "human" and p.source.startswith("read from "), b.seed.seed_id
+        if b.split:          # how the value was found is in provenance.yaml (#190)
+            how = ((load_provenance(b.seed_dir) or {}).get("how") or {}).get("seed.yaml") or {}
+            p = how.get("sink.harmful_calls") or {}
+            by, source = p.get("by"), p.get("source") or ""
+        else:
+            p = b.seed.provenance.get("sink.harmful_calls")
+            by, source = (p.by, p.source) if p else (None, "")
+        assert by == "human" and source.startswith("read from "), b.seed.seed_id
 
 
 @pytest.mark.parametrize("value,error", [

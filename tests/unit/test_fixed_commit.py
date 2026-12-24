@@ -13,6 +13,8 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+
+from vexds.harvest.provenance import how
 from pydantic import ValidationError
 
 from vexds import sandbox as sb
@@ -250,5 +252,5 @@ def test_a_harvested_seed_gets_the_commit_when_pypi_lacks_the_fix(monkeypatch, t
     seed = SeedBundle.load(seed_dir).seed
     assert seed.library.fixed_version is None
     assert seed.library.fixed_commit.ref == f"git+https://github.com/demo/demolib@{SHA}"
-    assert seed.provenance["library.fixed_commit"].by == "auto"
-    assert seed.provenance["library.fixed_version"].source.startswith(f"UNSET ({sources.FIXED_NOT_ON_PYPI})")
+    assert how(seed_dir, "seed.yaml", "library.fixed_commit").by == "auto"
+    assert how(seed_dir, "seed.yaml", "library.fixed_version").source.startswith(f"UNSET ({sources.FIXED_NOT_ON_PYPI})")

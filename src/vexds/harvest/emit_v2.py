@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from ..spec.v2 import FILES, SeedBundle, _profile_of_cwes, registered, vstat_mode_for
+from ..spec.v2 import FILES, PROVENANCE_FILE, SeedBundle, _profile_of_cwes, registered, vstat_mode_for
 from .facts import DEFAULT_PYTHON, Harvest
 
 # Keys of the first v2 proposal that the aligned schema no longer has.
@@ -214,7 +214,9 @@ def build(h: Harvest) -> dict[str, dict]:
 
 
 def write(h: Harvest, out_dir: Path) -> tuple[Path, dict]:
-    docs = build(h)
+    from .provenance import dump, split_docs
+    # How each value was found goes to provenance.yaml, which the build never reads (#190).
+    docs, prov = split_docs(build(h))
     d = out_dir / h.seed_id
     d.mkdir(parents=True, exist_ok=True)
     for name in FILES:
@@ -226,6 +228,9 @@ def write(h: Harvest, out_dir: Path) -> tuple[Path, dict]:
             note = ("# INCOMPLETE: some sources could not be reached; the dates and CWEs may be\n"
                     "# missing an entry. Harvest again before building or dating this CVE.\n")
         (d / f"{name}.yaml").write_text(HEADER.format(name=name, vuln=h.vuln_id) + note + body)
+    (d / PROVENANCE_FILE).write_text(
+        f"# How each value of {h.vuln_id}'s seed was found, and the values only the harvester reads\n"
+        "# (wiki/suggestions/seed-provenance-split.md). The build never reads this file.\n" + dump(prov))
     return d, check(d)
 
 
@@ -243,5 +248,10 @@ def check(seed_dir: Path) -> dict:
         return {"valid": False, "buildable": False, "errors": errors}
     except (FileNotFoundError, ValueError, yaml.YAMLError) as e:
         return {"valid": False, "buildable": False, "errors": [str(e)]}
+    if b.split:
+        from . import provenance as P
+        problems = P.check(b, P.load(seed_dir))
+        if problems:
+            return {"valid": False, "buildable": False, "errors": [f"{PROVENANCE_FILE}: {p}" for p in problems]}
     return {"valid": True, "buildable": b.buildable, "unverified": b.unverified,
             "blockers": b.blockers, "errors": []}

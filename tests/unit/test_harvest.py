@@ -12,6 +12,8 @@ from pathlib import Path
 from datetime import date
 
 import pytest
+
+from vexds.harvest.provenance import how
 import yaml
 from pydantic import ValidationError
 
@@ -151,7 +153,7 @@ def test_v2_draft_is_valid_but_not_buildable(offline):
     assert set(res["unverified"]) == {"seed.sink.module", "seed.sink.fq_call", "seed.sink.safe_alternatives",
                                       "verification.v_dyn.library_reach_function"}
     assert sorted(f.name for f in seed_dir.iterdir()) == [
-        "mutation.yaml", "seed.yaml", "synth.yaml", "verification.yaml"]       # no poc.yaml
+        "mutation.yaml", "provenance.yaml", "seed.yaml", "synth.yaml", "verification.yaml"]  # no poc.yaml
     b = SeedBundle.load(seed_dir)
     assert b.seed.advisory.disclosed == date(2099, 1, 5)
     assert b.seed.sink.fq_call == "demolib.load_config"
@@ -160,7 +162,7 @@ def test_v2_draft_is_valid_but_not_buildable(offline):
     assert "vexds_pwned" not in (seed_dir / "verification.yaml").read_text()   # no canary path
     assert "component_not_present" not in b.mutation.skip       # nothing to skip:
     assert "component_not_present" in b.justifications          # uninstall_from_image is built
-    assert b.seed.provenance["sink.fq_call"].candidates[0] == "load_config"
+    assert how(seed_dir, "seed.yaml", "sink.fq_call").candidates[0] == "load_config"
     assert validate_main([str(offline / "v2")]) == 0
     assert validate_main([str(offline / "v2"), "--buildable"]) == 1
 
@@ -806,7 +808,7 @@ def test_the_v2_draft_of_an_incomplete_harvest_flags_its_date(offline, monkeypat
     assert res["valid"], res["errors"]
     assert "INCOMPLETE" in (seed_dir / "seed.yaml").read_text().split("schema_version")[0]
     b = SeedBundle.load(seed_dir)
-    assert "INCOMPLETE harvest" in b.seed.provenance["advisory.disclosed"].source
+    assert "INCOMPLETE harvest" in how(seed_dir, "seed.yaml", "advisory.disclosed").source
     monkeypatch.setattr(sources, "_get_json", lambda url, headers=None: real.get(url))
     h3 = harvest(CVE, use_cache=False)
     d3, _ = emit_v2.write(h3, offline / "v2-ok")
@@ -974,7 +976,7 @@ def test_safe_alt_reads_the_fix_and_keeps_only_checked_callables(offline, monkey
     assert res["valid"], res["errors"]
     seed = SeedBundle.load(seed_dir).seed
     assert seed.sink.safe_alternatives_note.startswith("The fix")
-    p = seed.provenance["sink.safe_alternatives"]
+    p = how(seed_dir, "seed.yaml", "sink.safe_alternatives")
     assert p.by == "llm" and "demolib.safe_load_config" in p.source       # the unchecked one is named
 
 
@@ -1052,7 +1054,7 @@ def test_safe_alternatives_provenance_stays_auto_when_the_default_is_kept(offlin
     assert h.safe_alternatives_from == "class default"
     seed_dir, res = emit_v2.write(h, offline / "v2")
     assert res["valid"], res["errors"]
-    p = SeedBundle.load(seed_dir).seed.provenance["sink.safe_alternatives"]
+    p = how(seed_dir, "seed.yaml", "sink.safe_alternatives")
     assert p.by == "auto" and "demolib.not_checkable" in p.source
 
 
@@ -1139,7 +1141,7 @@ def test_a_failed_probe_is_named_as_such_and_is_a_gap(offline, monkeypatch):
     h = harvest(CVE, use_cache=False, resolve=True, safe_alt=True)
     assert any("safe alternatives not checked" in g and "demolib.safe_load_config" in g for g in h.gaps)
     seed_dir, res = emit_v2.write(h, offline / "v2")
-    src = SeedBundle.load(seed_dir).seed.provenance["sink.safe_alternatives"].source
+    src = how(seed_dir, "seed.yaml", "sink.safe_alternatives").source
     assert "the resolver probe failed: ['demolib.safe_load_config']" in src
     assert "no --resolve" not in src
 
@@ -1240,7 +1242,7 @@ def test_v2_provenance_says_refused_and_cleans_names(offline, monkeypatch):
     monkeypatch.setattr(judge, "_client", lambda: (fake, "fake-model"))
     h = harvest(CVE, use_cache=False, safe_alt=True)
     seed_dir, res = emit_v2.write(h, offline / "v2")
-    src = SeedBundle.load(seed_dir).seed.provenance["sink.safe_alternatives"].source
+    src = how(seed_dir, "seed.yaml", "sink.safe_alternatives").source
     assert "refused: ['torch.load (a known dangerous call)']" in src
     assert "not checked (no --resolve)" in src and "\x1b" not in src
 
@@ -1300,7 +1302,7 @@ def test_v2_seed_records_where_fixed_version_came_from(offline, monkeypatch, fix
     seed_dir, res = emit_v2.write(h, offline / "v2")
     assert res["valid"], res["errors"]
     seed = SeedBundle.load(seed_dir).seed
-    prov = seed.provenance["library.fixed_version"]
+    prov = how(seed_dir, "seed.yaml", "library.fixed_version")
     assert prov.by == "auto"
     if fixed_on_pypi:
         assert seed.library.fixed_version == "1.2.0"

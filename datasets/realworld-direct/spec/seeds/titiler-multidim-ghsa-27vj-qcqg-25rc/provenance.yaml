@@ -1,0 +1,84 @@
+schema_version: 1
+seed_id: titiler-multidim-ghsa-27vj-qcqg-25rc
+moved:
+  seed.yaml:
+    library.upstream_fix: 2026.6.0
+    advisory.aliases:
+    - GHSA-27vj-qcqg-25rc
+    advisory.dates:
+      ghsa:GHSA-27vj-qcqg-25rc: '2026-10-05'
+      nvd:CVE-2026-104851: '2026-10-02'
+    advisory.disclosed_by: nvd:CVE-2026-104851
+  synth.yaml:
+    app.commit: 1f31282e6b981254307001f6ee6bf1a80baf5c4b
+  verification.yaml:
+    v_dyn.library_reach_file: fsspec
+    v_dyn.entry_function: get_filesystem
+    v_dyn.entry_file: titiler/xarray/reader.py
+how:
+  seed.yaml:
+    sink.harmful_calls:
+      by: human
+      source: read from fsspec 2024.9.0 fsspec/implementations/reference.py:957,990,1014-1021, 2026-11-19
+        (#143)
+    advisory.dates:
+      by: auto
+      source: 'GitHub advisory GHSA-27vj-qcqg-25rc: published_at and nvd_published_at'
+    advisory.disclosed:
+      by: derived
+      source: earliest of advisory.dates
+    sink.module: &id001
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+      verified: true
+    sink.fq_call: *id001
+    sink.safe_alternatives: *id001
+    advisory.description:
+      by: auto
+      source: the advisories' descriptions, deduplicated; CVE-2026-104851 from nvd, osv, ghsa, gemnasium
+  synth.yaml:
+    app.launch:
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+    app.commit:
+      by: human
+      source: https://github.com/developmentseed/titiler-multidim
+  verification.yaml:
+    v_dyn.library_reach_function:
+      by: human
+      source: Cathrine's staged real-app seed, converted to v2 on 2026-11-09
+      verified: true
+notes:
+  seed.yaml: |
+    # Seed schema v2 -- seed.yaml: the vulnerability itself.            (vexds.spec.v2.SeedFile)
+    # Converted from the legacy real-app seed (titiler-multidim/pipeline/seed.yaml) on 2026-11-09; its notes follow.
+    #
+    # Real app at a past commit (Mohannad on #23, 2026-10-25: "let's consider this case"). Local only, nothing sent to
+    # any deployment or the owners. developmentseed/titiler-multidim (then titiler-xarray) at 1f31282 (2024-10-16), the
+    # last commit with the client `reference` option; its code unchanged. app.py is deployment glue (uvicorn on
+    # titiler.xarray.main:app, cache off with the app's own setting), as its Lambda handler.py is. Python 3.11: the
+    # harness needs 3.11+ (its Lambda Dockerfile uses 3.10); the harmless run gives the same result on 3.11.
+    # Dependencies resolved as of the commit date (requirements.lock; wiki raw 2026-10-25-harmless-run-titiler-multidim).
+    # Rebuilt on 2026-10-27 on crimv3srv024 after #67 and #71 (the 10-25 run's files were on another host).
+    # Template injection: the fix is a sandboxed renderer, as for banks (unsafe_parser).
+    # Mutations after the parent is admitted: they have only run on single-file apps so far.
+      # The functions fsspec 2026.6.0 moves to jinja2.sandbox (diff of reference.py, 2024.9.0 -> 2026.6.0).
+      # VCCA's check (#143 review, 2026-11-19): the harmless run must execute one of these calls,
+      # inside the vulnerable functions, as the library's code writes the callee.
+      # The unsandboxed templates (fsspec 2024.9.0 fsspec/implementations/reference.py:957
+      # _render_jinja in _process_references1, :990 the lambda _process_templates makes, :1014,
+      # 1015, 1018, 1021 in _process_gen's loop). Entering _process_gen is not enough: with
+      # `gens=[]` its loop never runs (#143 review).
+  synth.yaml: |
+    # Seed schema v2 -- synth.yaml: how the consumer app is produced, started and reached.
+    #                                                                    (vexds.spec.v2.SynthFile)
+    # A provided app: https://github.com/developmentseed/titiler-multidim at 1f31282; `app/` holds its files as staged and
+    # verified (the upstream code it needs, the deployment glue app.py, the lock).
+  verification.yaml: |
+    # Seed schema v2 -- verification.yaml: settings for the three verifiers.
+    #                                                             (vexds.spec.v2.VerificationFile)
+  mutation.yaml: |
+    # Seed schema v2 -- mutation.yaml: which not_affected variants to generate.
+    #                                                                 (vexds.spec.v2.MutationFile)
+    # Every form built for unsafe_parser (#109); IMAE is `none` for that profile. A form the app
+    # cannot take is refused by the build, with its reason in metrics.json.
