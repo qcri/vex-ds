@@ -8,7 +8,8 @@ updated_by: claude (vex-ds-v4-hs)
 ---
 
 V_dyn stops being a list of 20 probes. One tracer inside the program records the vulnerability chain
-(**entry point → root cause → sink → effect**) in time order, and V_dyn computes from it the **observations of
+(**c_P → api_c → F_c → H_c → ε_c**: P's call, the vulnerable API, the vulnerable functions, the harmful calls, the effect; the
+paper's names, Jawed 2026-12-24, from Mohannad's #189 review section 5, row 12) in time order, and V_dyn computes from it the **observations of
 the paper's Def. "Run"** (`formalization.tex`, `def:run`), one function per observation. The class rules are
 the rows of the paper's Table `tab:roles`, written over those observations, with two derived predicates:
 `Blocked_t` (as in the paper) and `Exploit` (new). Decided by Jawed on 2026-12-20 and 2026-12-21 while working
@@ -61,14 +62,14 @@ Read from the existing seed fields through one accessor (no seed format change i
 
 | Chain role | Paper | Seed field today |
 |---|---|---|
-| entry point | api_c | `sink.fq_call` (only its own qualname counts; the constructor only when api_c is a class, as #188 settled) |
-| root cause | F_c | `sink.vulnerable_functions` (`{file, function}` in site-packages) |
-| sink | H_c | today `sink.harmful_calls`: the calls whose callee text is listed, inside the sink's function(s), which today's format can only place in F_c; `entry` = entering F_c is the sink. The tracer takes the sink's functions separately from F_c, so a sink outside F_c works once the seed can say where it is |
+| vulnerable API ("entry point" in the older rows here) | api_c | `sink.fq_call` (only its own qualname counts; the constructor only when api_c is a class, as #188 settled) |
+| vulnerable functions ("root cause") | F_c | `sink.vulnerable_functions` (`{file, function}` in site-packages) |
+| harmful calls ("sink") | H_c | today `sink.harmful_calls`: the calls whose callee text is listed, inside the sink's function(s), which today's format can only place in F_c; `entry` = entering F_c is the sink. The tracer takes the sink's functions separately from F_c, so a sink outside F_c works once the seed can say where it is |
 | effect | ε_c | the seed's witness (`fs_region`, `ssrf_canary`, `file_read_canary`) |
 
 A seed with no `vulnerable_functions` or no `harmful_calls` has an incomplete chain and is refused before any
 run (cause `chain_incomplete`). Today this includes PyYAML CVE-2017-18342 (only `fq_call: yaml.load`); its
-chain is entry = root cause (`yaml.load`), and the seed has to say so. The sink may lie outside F_c (decided 12-21): today's format cannot write that, so such a seed waits for the new
+chain is api_c = F_c (`yaml.load`), and the seed has to say so. The sink may lie outside F_c (decided 12-21): today's format cannot write that, so such a seed waits for the new
 format.
 
 ## Observations: paper definition, how V_dyn computes it, what changes
