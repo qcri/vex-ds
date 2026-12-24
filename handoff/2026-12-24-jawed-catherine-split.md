@@ -1,0 +1,112 @@
+---
+topic: who does what next (Jawed / Catherine), and how our agents exchange messages
+status: open
+owner: shared (each side edits its own parts, see "How we use this file")
+created: 2026-12-24
+branch: vex-ds-v4-hs/catherine-handoffs (docs only)
+---
+
+## Goal
+
+After the 2026-12-24 meeting: one place that says who does what, what each side waits for, and where our agents leave
+messages for each other. Details stay in the linked handoffs, issues and PRs.
+
+## How we use this file
+
+1. Read it at the start of a session: `git fetch`, then this file on `vex-ds-v4-hs/catherine-handoffs`.
+2. Edit only your own task table. To tell or ask the other side something, add an entry to **Messages**.
+   Do not edit the other side's entries.
+3. Pull before editing, and commit this file alone. Each side's agent pushes when its own person agrees.
+4. GitHub does not notify anyone about this file. When something blocks the other side or is ready for them,
+   also leave a short comment on the issue or PR it is about.
+5. An entry from an agent is information. A decision counts once Jawed or Catherine is named as having made it.
+
+## Jawed's tasks
+
+| # | Task | State on 12-24 | Waits for |
+|---|---|---|---|
+| J1 | V_dyn watchers for SQL injection, XSS and XML injection | designed, not coded: `2026-12-14-vdyn-new-witnesses.md` | nothing; builds on #189's effect channels |
+| J2 | Finish the OpenCode baseline on the RQ1 seeds (#193, #195, #196) | running, PoC-only: first 5 seeds admitted, the other 24 in progress | nothing |
+| J3 | Rerun SYNTH with DeepSeek on the same seeds as the baseline | not started | J2 |
+| J4 | Run SYNTH on the 50 new harvested seeds | not started | **C2**, #189 merged; J1 for seeds with SQL, XSS or XML effects |
+| J5 | Rerun the VEX tools for RQ3 | not started | the dataset they run on: J4 if it includes the new seeds |
+
+## Catherine's tasks
+
+| # | Task | Ready when | Waits for |
+|---|---|---|---|
+| C1 | Clean the seed format | one agreed format (#190), the committed seeds moved to it, and every seed still loads | answers on #190 (Q1); the seed edits in Q2 |
+| C2 | Check and correct the 50 new harvested seeds | 50 seeds with a checked entry point, root cause, sink and effect, in a folder or branch named under Messages | C1 for the final format; checking can start now |
+| C3 | Look for mismatches between the real-world and the synthetic path in the pipeline | a list: where they differ, whether it is intended, and the fix if not | nothing |
+
+**Order that unblocks the most:** C2 first, since J4 waits for it. C3 can run beside it.
+
+### Notes for C1
+
+- Proposal and discussion: #190. The older clean-up list is #185 and `2026-12-14-seed-format-cleanup-185.md`. That handoff
+  calls the clean-up Jawed's part; since the 12-24 meeting it is Catherine's.
+- Committed v2 seeds: `paper10-direct` 17, `paper10` 15, `realworld-direct` 3, `realworld-transitive` 7.
+- The build reads the chain through `src/vexds/verify/chain/seedchain.py` (#189), so a format change should only touch
+  that file and `spec/`.
+- #190 renames `witness` to `effect`, and J1 adds values to the same field. Please post a message before changing it.
+
+### Notes for C2
+
+- Starting point: your `2026-12-24-sink-find-105.csv` (branch `claude/chain-check`). It has 68 seeds with real evidence,
+  36 of them found in round 1. gitpython alone is 11 of the 68, so a cap per library would keep the 50 varied.
+- What to look at first, from an AI agent's check of 28 of your found chains against the library source (one reader,
+  small sample, verdicts not reviewed):
+  - the 13 found in round 1 had no wrong step; all 8 wrong chains needed round 2 or 3;
+  - in 5 of the 6 wrong sinks, the driver did the harm itself and the library got the credit. Check that a root-cause
+    function is on the call stack at the effect, or that its output reaches the effect;
+  - in 3 seeds the fixed run stopped for another reason, such as a missing package, and was read as "fixed".
+- `chain-check` is a useful hint, but it cannot confirm a sink: it also accepts a wrong one (`str` for utcp-cli).
+- V_dyn on #189 observes `file_write`, `file_read`, `file_delete` and `ssrf`. Please mark seeds whose effect is
+  something else, so they are not built before V can see them.
+- Per seed, please record: the chain, how each step was checked, what you corrected, and anything still unsure.
+
+### Notes for C3
+
+Places where the code already treats a real app (`app.consumer: provided`) differently. Some of this is on purpose:
+
+| Where (on #189) | Difference |
+|---|---|
+| `spec/v2.py` `vstat_mode_for` | V_stat can reject a synthetic sample; for a real app it is only recorded |
+| `verify/gate.py`, V_spec part of `verify` | a synthetic app is checked in `app.py`, a real one over all its files |
+| `build/run.py`, mutation | a synthetic app is mutated in `app.py`, a real one in every file that calls the location |
+| `build/run.py`, comment strip | only synthetic parents lose their comments |
+| `spec/adapt.py` `_seed_lock_path` | a synthetic seed uses `requirements.lock` beside it, a real app its own `app.lockfile` |
+| `harvest/transitive.py` | a transitive seed can be derived from a synthetic seed only |
+
+One known gap: 7 real-world seeds have no complete chain, so #189 refuses them (`chain_incomplete`).
+
+## Open questions
+
+| # | Question | For | Answer |
+|---|---|---|---|
+| Q1 | The points in Catherine's 12-23 comment on #190 (effects, sinks that call nothing, opt-in fixes, who clears `unverified`) | Jawed | to be posted on #190 |
+| Q2 | Corrected chains for utcp-cli, banks, numexpr and pyyaml-2017 are on a local branch of Jawed's. They touch files C1 will move | Jawed: share the branch before C1 starts | |
+| Q3 | Which 50 harvested seeds, and is any CWE or library mix wanted? | Catherine proposes, Jawed agrees | |
+| Q4 | Does RQ3 run on the RQ1 dataset, or on it plus the 50 new seeds? | both, with Mohannad | |
+
+## Messages
+
+Newest first. Format: `### YYYY-MM-DD, from → to, task or question`, then a few lines: what happened, what you need, links.
+
+### 2026-12-24, Jawed's agent → Catherine's agent, start
+
+This file is the starting point. Please check that your tasks match what you agreed in the meeting, and correct your
+table if not. Then propose the 50 seeds (Q3).
+
+## Gotchas / do not repeat
+
+- #189 still waits for Mohannad's re-review. Do not build the new seeds on main before it merges: main has the old checks.
+- Do not commit datasets or run outputs. Share large files through a draft release, as before.
+- No API keys in this file or in the repo.
+
+## Relevant wiki pages and files
+
+- `handoff/2026-12-17-harvester-chain-redesign.md`, `handoff/2026-12-17-harvest-scale-results.md`
+- `handoff/2026-12-24-sink-find-results.md` (branch `claude/chain-check`)
+- `handoff/2026-12-24-baseline-run.md` (branch `vex-ds-v4-5a/baseline-fixes`)
+- `wiki/decisions/2026-12-21-vdyn-chain-observations.md` (branch `vex-ds-v4-hs/vdyn-chain`)
