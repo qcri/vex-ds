@@ -78,7 +78,7 @@ def test_the_image_drops_vs_code_and_runs_opencode_as_a_plain_user():
     assert d.startswith("FROM vexds-cve:x\n")
     rm = next(line for line in d.splitlines() if line.startswith("RUN rm -rf"))
     assert all(p in rm for p in B.V_PATHS)
-    assert f"USER {B.AGENT_USER}" in d and "opencode.json" in d and "node_modules" in d
+    assert f"USER {B.AGENT_USER}" in d and "opencode.json" in d and "models.json" in d
 
 
 # ------------------------------------------------------------------ the post-session check
@@ -494,3 +494,11 @@ def test_a_changed_pin_uses_a_try_without_v(harness, monkeypatch):
     o, runner, verified, _ = harness([write_poc(GOOD_POC)] * 2, [_verdict(admitted=True)])
     assert o.status == "admitted" and o.tries == 2 and verified == [GOOD_POC]
     assert "6.0.1" in runner.prompts[1]
+
+
+def test_the_session_image_tag_follows_the_cve_image_id_not_only_its_name():
+    a = B.baseline_image_tag("vexds-cve:x", "m1", "id1")
+    assert a == B.baseline_image_tag("vexds-cve:x", "m1", "id1")
+    assert a != B.baseline_image_tag("vexds-cve:x", "m1", "id2")      # rebuilt under the same name
+    assert a != B.baseline_image_tag("vexds-cve:x", "m2", "id1")
+    assert a.startswith("vexds-baseline:opencode")

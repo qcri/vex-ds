@@ -318,8 +318,10 @@ def lock_modules(image: str, names: list[str]) -> frozenset[str]:
 def baseline_dockerfile(cve_image: str) -> str:
     """The session image: V's per-CVE image (the seed's lock and pinned library in the system
     interpreter) without V's own code, plus OpenCode and a non-root user with an empty HOME.
-    The provider package and model list OpenCode fetches on its first call are fetched here,
-    against a stand-in endpoint on loopback, so a session does not spend its time on them."""
+    OpenCode's first call (its model list, and the provider package when the binary does not
+    bundle it; 1.14.46 bundles it) is made here, against a stand-in endpoint on loopback, so
+    a session does not spend its time on it. The build fails when that call does: OpenCode
+    exits non-zero (its log is printed) or no model list was written."""
     rm = " ".join(V_PATHS)
     return f"""FROM {cve_image}
 USER root
@@ -334,9 +336,10 @@ COPY --chown={AGENT_USER}:{AGENT_USER} opencode.json {AGENT_HOME}/.config/openco
 COPY warmup.py /tmp/warmup.py
 RUN python /tmp/warmup.py 18765 & sleep 1; \\
     cd /tmp && {ENV_BASE_URL}=http://127.0.0.1:18765/v1 {ENV_API_KEY}=warmup \\
-    timeout 600 opencode run --title warmup --dangerously-skip-permissions "warm up" >/dev/null 2>&1; \\
-    rm -rf {AGENT_HOME}/.local/share/opencode/storage {AGENT_HOME}/.local/share/opencode/log; \\
-    test -d {AGENT_HOME}/.config/opencode/node_modules && chmod -R a+rwX {AGENT_HOME}
+    timeout 600 opencode run --title warmup --dangerously-skip-permissions "warm up" >/tmp/warmup.log 2>&1 \\
+    || {{ cat /tmp/warmup.log; exit 1; }}; \\
+    test -s {AGENT_HOME}/.cache/opencode/models.json || {{ echo "no model list"; exit 1; }}; \\
+    rm -rf {AGENT_HOME}/.local/share/opencode /tmp/warmup.log && chmod -R a+rwX {AGENT_HOME}
 WORKDIR {WORK}
 """
 
@@ -363,8 +366,14 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 '''
 
 
-def baseline_image_tag(cve_image: str, model: str) -> str:
-    h = hashlib.sha256(f"{cve_image}|{OPENCODE_VERSION}|{model}".encode()).hexdigest()[:10]
+def baseline_image_tag(cve_image: str, model: str, cve_image_id: str) -> str:
+    """The session image's tag: keyed by the ID of V's per-CVE image, not only its name, so
+    a per-CVE image rebuilt under the same name gets a new session image; and by what the
+    session image is built from (Dockerfile, OpenCode config, warm-up server), so a change
+    to those does too."""
+    recipe = "\n".join((baseline_dockerfile(cve_image), json.dumps(opencode_config(model), sort_keys=True),
+                        WARMUP))
+    h = hashlib.sha256(f"{cve_image_id}|{OPENCODE_VERSION}|{model}|{recipe}".encode()).hexdigest()[:10]
     return f"vexds-baseline:opencode{OPENCODE_VERSION.replace('.', '_')}_{h}"
 
 
@@ -386,8 +395,8 @@ def opencode_binary(cache: Path | None = None) -> Path:
 
 
 def ensure_baseline_image(cve_image: str, model: str, build_timeout_s: int = 1800) -> str:
-    from vexds.sandbox.docker import _image_exists, docker_build
-    tag = baseline_image_tag(cve_image, model)
+    from vexds.sandbox.docker import _image_exists, _image_id, docker_build
+    tag = baseline_image_tag(cve_image, model, _image_id(cve_image))
     if _image_exists(tag):
         return tag
     with tempfile.TemporaryDirectory(prefix="vexds-baseline-img-") as ctx:
