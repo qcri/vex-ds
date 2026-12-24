@@ -1008,3 +1008,5 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-23] code | blame of the chain stopping inside P | claude (vex-ds-v4-hs)
 - x_a:Pass_c_P .. Pass_H_c(_order) with no effect blame the PoC again (Jawed, 12-23; 456aeb5a had sent them to the app), with an effect the app; x_h:Ok decides before a PoC fallback; one table `rejection.BLAMED_BY_CAUSE` with `<cause>+effect` keys, read through `blamed_by` / `deciding_cause` by blame(), retry_feedback() and synth_cause (decisions/2026-12-21-vdyn-chain-observations, 12-23 row).
+
+## [2026-12-24] code | six seeds' chains completed or corrected: utcp-cli x2 (H_c is asyncio.create_subprocess_exec, not str), banks x2, numexpr CVE-2023-39631, PyYAML CVE-2017-18342 | claude (vex-ds-v4-hs)

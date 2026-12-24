@@ -726,6 +726,28 @@ def test_complete_chain_reads_the_seed_fields():
     assert seed_chain(_seed_with(harmful_calls="entry")).sink_is_entry
 
 
+@pytest.mark.parametrize("path,functions,calls", [
+    ("paper10-direct/spec/seeds/utcp-cli-cve-2026-45369",
+     ["CliCommunicationProtocol._substitute_utcp_args", "CliCommunicationProtocol._execute_shell_script"],
+     ("asyncio.create_subprocess_exec",)),
+    ("paper10/spec/seeds/utcp-cli-cve-2026-45369-transitive",
+     ["CliCommunicationProtocol._substitute_utcp_args", "CliCommunicationProtocol._execute_shell_script"],
+     ("asyncio.create_subprocess_exec",)),
+    ("paper10-direct/spec/seeds/banks-cve-2026-44209", ["Prompt.text"], ("self._template.render",)),
+    ("paper10/spec/seeds/banks-cve-2026-44209-transitive", ["Prompt.text"], ("self._template.render",)),
+    ("paper10-direct/spec/seeds/numexpr-cve-2023-39631", ["stringToExpression"], ("eval",)),
+    ("paper10-direct/spec/seeds/pyyaml-cve-2017-18342", ["load"], ("loader.get_single_data",)),
+])
+def test_the_seed_chain_edits_of_12_24(path, functions, calls):
+    """Six seeds had no chain, or a harmful call that does no harm (utcp-cli's `str`). banks
+    names Prompt.text for the chain only: the flaw is a setting, so VCNP stays skipped."""
+    seed = load_seed(Path(__file__).parents[2] / "datasets" / path)
+    c = seed_chain(seed)
+    assert [f.function for f in c.root_cause] == functions and c.sink == calls
+    vcnp = any(m.target_justification.value == "vulnerable_code_not_present" for m in seed.mutations)
+    assert vcnp == ("banks" not in path)
+
+
 # ---- during the request: every step after recv (12-22) ----------------------------------
 
 def _at(r: RunRecord, request_t: int) -> RunRecord:
