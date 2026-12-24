@@ -18,10 +18,9 @@ import pytest
 
 from vexds.cli.commands import COMMANDS
 from vexds.sandbox import docker as dockersandbox
-from vexds.spec.models import AppSpec, LibraryFunction, load_seed
+from vexds.spec.models import AppSpec, load_seed
 from vexds.verify import audit
 from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord
-from vexds.verify.chain.seedchain import chain_problem
 
 REPO = Path(__file__).resolve().parents[2]
 SPEC = REPO / "datasets/paper10-direct/spec/seeds"
@@ -35,18 +34,10 @@ def _seed_dir(ds: Path, seed_id: str, *, fixed=None, status="affected", app=None
               admission=None) -> Path:
     """A built seed as the store layout keeps it, from the repo's spec, with the fixed
     version the paper build had (none) unless `fixed` is given; `admission`: P_s's answer
-    to the harmless input recorded at admission in its sample.json (none by default). A
-    spec seed whose chain is incomplete (pyyaml-cve-2017-18342 names no root cause) gets
-    api_c's own def as its root cause, entered as the sink."""
+    to the harmless input recorded at admission in its sample.json (none by default)."""
     seed = load_seed(SPEC / seed_id)
     lib = seed.library.model_copy(update={"fixed_version": fixed, "fixed_commit": None})
     seed = seed.model_copy(update={"library": lib, "app": app})
-    if chain_problem(seed):
-        loc = seed.cve.location
-        head, _, name = loc.fq_call.rpartition(".")
-        loc = loc.model_copy(update={"vulnerable_functions": [LibraryFunction(
-            file=f"{loc.module.replace('.', '/')}/__init__.py", function=name)], "harmful_calls": "entry"})
-        seed = seed.model_copy(update={"cve": seed.cve.model_copy(update={"location": loc})})
     d = ds / seed_id
     (d / "D" / "synth" / "code").mkdir(parents=True)
     (d / "shared").mkdir()
