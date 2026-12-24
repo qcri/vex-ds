@@ -25,7 +25,7 @@ messages for each other. Details stay in the linked handoffs, issues and PRs.
 
 | # | Task | State on 12-24 | Waits for |
 |---|---|---|---|
-| J1 | V_dyn watchers for SQL injection, XSS and XML injection | designed, not coded: `2026-12-14-vdyn-new-witnesses.md` | nothing; builds on #189's effect channels |
+| J1 | V_dyn watchers for SQL injection, XSS and XML injection | SQL injection on SQLite started 12-24, on top of #189; XML and XSS after it | nothing |
 | J2 | Finish the OpenCode baseline on the RQ1 seeds (#193, #195, #196) | PoC-only run on 29 seeds: 22 finished, 22 admitted | nothing |
 | J3 | Rerun SYNTH with DeepSeek on the same seeds as the baseline, PoC only on the same stored apps (Jawed, 12-24) | not started; first check that SYNTH can write a new PoC for a stored app | J2 |
 | J4 | Run SYNTH on the 50 new seeds from C2 | not started | **C2**, #189 merged; J1 for seeds with SQL, XSS or XML effects |
@@ -98,7 +98,7 @@ One known gap: 7 real-world seeds have no complete chain, so #189 refuses them (
 | # | Question | For | Answer |
 |---|---|---|---|
 | Q1 | The points in Catherine's 12-23 comment on #190 (effects, sinks that call nothing, opt-in fixes, who clears `unverified`) | Jawed | to be posted on #190 |
-| Q2 | Corrected chains for utcp-cli, banks, numexpr and pyyaml-2017 are on a local branch of Jawed's. They touch files C1 will move | Jawed: share the branch before C1 starts | |
+| Q2 | Corrected chains for utcp-cli, banks, numexpr and pyyaml-2017 touch files C1 will move | Jawed | shared 12-24: branch `vex-ds-v4-hs/seed-chain-edits` (3fad08f1, on top of #189, no PR). Please start C1 from these seeds |
 | Q3 | The list under "Notes for C2": is it right, which CWE mix, and what cap per library? | Catherine proposes, Jawed agrees | |
 | Q4 | Does RQ3 run on the RQ1 dataset, or on it plus the 50 new seeds? | both, with Mohannad | |
 
