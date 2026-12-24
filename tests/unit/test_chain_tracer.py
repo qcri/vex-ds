@@ -586,6 +586,106 @@ def test_an_arguments_repr_runs_once_per_call(py, tmp_path):
     assert call["arg_sha"][name] == hashlib.sha256(text.encode()).hexdigest()
 
 
+_ADDRESSES = """
+import sys, io, functools, threading
+sys.path.insert(0, sys.argv[1])
+import tracer
+
+class Session(object):
+    def __init__(self, url, extra=None):
+        self.url, self.extra = url, extra
+    def __getattr__(self, name):
+        raise RuntimeError("user getattr ran: " + name)
+    @property
+    def prop(self):
+        raise RuntimeError("property ran")
+
+class Slotted(object):
+    __slots__ = ("a", "b")
+    def __init__(self, a):
+        self.a = a
+
+class SlotSub(Slotted):
+    def __init__(self, a, c):
+        self.a, self.c = a, c
+
+class Named(object):
+    def __init__(self, data):
+        self.data = data
+    def __repr__(self):
+        return "<Named at 0x%x>" % id(self)
+
+class Bag(dict):
+    def __repr__(self):
+        return "<Bag at 0x%x>" % id(self)
+
+class Lying(object):
+    __dict__ = property(lambda self: 1 / 0)
+
+class Other(Session):
+    pass
+
+def f():
+    pass
+
+r = tracer._full_repr
+keep = []                    # every object stays alive: no address is used twice
+def new(make):
+    keep.append(make())
+    return r(keep[-1])
+
+SAME = [lambda: Session("u"), lambda: Session("u", Session("v")), lambda: Slotted(1),
+        lambda: SlotSub(1, 2), lambda: Named([1]), lambda: Bag(a=Session("u")),
+        lambda: [Session("u")], lambda: {"s": Session("u")}, lambda: Lying(), lambda: object(),
+        lambda: io.BytesIO(b"x"), lambda: io.StringIO("x"), lambda: threading.Lock(),
+        lambda: Session("u", threading.RLock()), lambda: (lambda: 0), lambda: Session("u").__init__,
+        lambda: functools.partial(f, 1), lambda: memoryview(bytearray(b"x"))]
+for i, make in enumerate(SAME):
+    a, b = new(make), new(make)
+    assert a is not None and a == b, (i, a, b)
+    assert " at 0x" not in a, (i, a)
+DIFFERENT = [(lambda: Session("u"), lambda: Session("w")), (lambda: Session("u"), lambda: Other("u")),
+             (lambda: Session("u", Session("v")), lambda: Session("u", Session("w"))),
+             (lambda: Slotted(1), lambda: Slotted(2)), (lambda: SlotSub(1, 2), lambda: SlotSub(1, 3)),
+             (lambda: SlotSub(1, 2), lambda: SlotSub(2, 2)), (lambda: Named([1]), lambda: Named([2])),
+             (lambda: Bag(a=1), lambda: Bag(a=2)),
+             (lambda: io.BytesIO(b"x"), lambda: io.BytesIO(b"y")),
+             (lambda: io.StringIO("x"), lambda: io.StringIO("y")),
+             (lambda: memoryview(b"x"), lambda: memoryview(b"y")),
+             (lambda: Session("u").__init__, lambda: Session("w").__init__)]
+for i, (one, two) in enumerate(DIFFERENT):
+    a, b = new(one), new(two)
+    assert None not in (a, b) and a != b, (i, a, b)
+# A string is data: an address written in it stays.
+assert r(" at 0x1f") == "' at 0x1f'" != r(" at 0x2f")
+# Objects that hold each other, and one shared by many (a tree walk of it is exponential).
+def ring(x):
+    a, b = Session("a"), Session(x)
+    a.extra, b.extra = b, a
+    return a
+assert new(lambda: ring("b")) == new(lambda: ring("b")) != new(lambda: ring("c"))
+def shared(x):
+    s = Session(x)
+    for _ in range(40):
+        s = Session("n", [s, s])
+    return s
+assert new(lambda: shared("b")) == new(lambda: shared("b")) != new(lambda: shared("c"))
+assert new(lambda: shared("b")) is not None
+print("ok")
+"""
+
+
+def test_an_address_in_a_repr_is_replaced_by_the_objects_data(py, tmp_path):
+    """Catherine's #189 review, B, and Mohannad's 3c: a default repr carries a memory address,
+    different on every run, so a correct VCCA mutant failed Args. The address is dropped and
+    the object's own data is hashed instead, read without running any user code: the same
+    data at another address is equal, other data in the same class is not."""
+    shutil.copy(TRACER, tmp_path / "tracer.py")
+    proc = subprocess.run([py, "-I", "-c", _ADDRESSES, str(tmp_path)], capture_output=True,
+                          text=True, timeout=60)
+    assert proc.returncode == 0 and proc.stdout.strip() == "ok", proc.stderr
+
+
 _SET_HASH = """
 import sys, hashlib
 sys.path.insert(0, sys.argv[1])

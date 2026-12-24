@@ -314,6 +314,15 @@ def _c_p_args(r: RunRecord, chain: Chain) -> tuple[set, bool, bool]:
     return vectors, capped, called
 
 
+def _differing(mine: set, theirs: set) -> tuple[str, list[str]]:
+    """(function, arguments) of a call one of two unequal sets of vectors lacks: the arguments
+    that differ from the nearest call of that function in the other set, [] when it has none."""
+    only, others = (theirs - mine, mine) if theirs - mine else (mine - theirs, theirs)
+    fn, pairs = min(only, key=repr)
+    diffs = [sorted({n for n, _h in set(pairs) ^ set(q)}) for f, q in others if f == fn]
+    return fn, min(diffs, key=lambda names: (len(names), names), default=[])
+
+
 def _args_eq(r, o, c, _k):
     mine, mine_capped, _ = _c_p_args(r, c)
     theirs, theirs_capped, theirs_called = _c_p_args(o, c)
@@ -325,10 +334,9 @@ def _args_eq(r, o, c, _k):
     if not theirs_called:
         return f"c_P ({c_p}) was not called while P handled {o.run}"
     if mine != theirs:
-        fn, pairs = (sorted(theirs - mine, key=repr) or sorted(mine - theirs, key=repr))[0]
-        names = sorted(n for n, _h in pairs)
-        return (f"c_P's ({c_p}) arguments differ from {o.run}'s (a call of {fn}: whole-repr "
-                f"hashes of {names})")
+        fn, names = _differing(mine, theirs)
+        return (f"c_P's ({c_p}) arguments differ from {o.run}'s (a call of {fn}"
+                + (f": whole-repr hashes of {names})" if names else " that the other run never made)"))
     return None
 
 

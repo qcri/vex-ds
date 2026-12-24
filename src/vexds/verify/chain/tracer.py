@@ -125,11 +125,14 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
 
 import ast
 import atexit
+import io
 import itertools
 import json
 import os
+import re
 import sys
 import time
+import types
 
 try:
     import _thread
@@ -837,13 +840,59 @@ def _leaf(x, memo):
     return s
 
 
+#: A memory address in a repr (`<app.Session object at 0x7f..>`): it differs on every run.
+_ADDRESS = re.compile(r" at 0x[0-9a-fA-F]+")
+
+
+def _contents():
+    """(type, reader of its data) for the types whose data is not in their attributes."""
+    return ((dict, lambda x: dict(dict.items(x))), (list, lambda x: list(list.__iter__(x))),
+            (tuple, lambda x: tuple(tuple.__iter__(x))), (set, lambda x: set(set.__iter__(x))),
+            (frozenset, lambda x: frozenset(frozenset.__iter__(x))),
+            (io.BytesIO, io.BytesIO.getvalue), (io.StringIO, io.StringIO.getvalue),
+            (memoryview, memoryview.tobytes), (types.MethodType, lambda x: x.__self__))
+
+
+def _state(x):
+    """The data of an object whose repr holds an address: its `__dict__`, its `__slots__`, and
+    its contents (`_contents`: a container subclass's items, an in-memory stream's bytes, a
+    bound method's object), read through the types' own descriptors, so that no property and
+    no `__getattr__` of the user's runs. [] when nothing can be read (a lock, a C object)."""
+    t = type(x)
+    out, attrs, own_dict = [], {}, False
+    for k in type.__dict__["__mro__"].__get__(t):
+        d = type.__dict__["__dict__"].__get__(k)
+        get = d.get("__dict__")
+        if not own_dict and type(get) in (types.GetSetDescriptorType, types.MemberDescriptorType):
+            own_dict = True
+            attrs.update(get.__get__(x) or {})
+        if "__slots__" in d:
+            for name, slot in d.items():
+                if type(slot) is types.MemberDescriptorType:
+                    try:
+                        attrs[name] = slot.__get__(x)
+                    except AttributeError:
+                        pass                             # never set
+    if attrs:
+        out.append(attrs)
+    for base, read in _contents():
+        if issubclass(t, base):
+            try:
+                out.append(read(x))
+            except ValueError:
+                pass                                     # a closed stream
+    return out
+
+
 class _Walk(object):
     """One whole repr's state: the ids of the containers being printed, the items left,
     the leaf reprs made (`memo`), and whether the capped repr (reprlib, `chars`) would print
-    the very same text (`fits`: nothing elided, no cycle)."""
-    __slots__ = ("path", "left", "memo", "fits", "chars")
+    the very same text (`fits`: nothing elided, no cycle, no address dropped). `objects`:
+    each object whose data was printed (`_state`), id -> (its number, the object)."""
+    __slots__ = ("path", "left", "memo", "fits", "chars", "objects")
 
     def __init__(self, memo, chars):
+        self.objects = {}
         self.path, self.left, self.memo, self.fits = set(), FULL_REPR_ITEMS, memo, True
         self.chars = max(16, chars) if chars else sys.maxsize
 
@@ -856,10 +905,17 @@ def _whole(x, w, depth=0):
     the builtin repr prints it (Catherine's #189 review, point 3). Raises when a repr raises,
     on RecursionError (nesting deeper than the stack), or `_Unmade`. `w.fits` turns False
     where reprlib's caps (`_new_repr`) would elide: a string, int or other repr longer than
-    `w.chars`, a container past level 3 or holding more than 10 items, a cycle."""
+    `w.chars`, a container past level 3 or holding more than 10 items, a cycle.
+    A repr that holds a memory address is printed without it, followed by the object's own
+    data (`_by_data`)."""
     t = type(x)
     if t not in _EMPTY:
-        s = repr(x) if (t is str or t is int) else _leaf(x, w.memo)
+        if t is str or t is int:
+            s = repr(x)
+        else:
+            s = _leaf(x, w.memo)
+            if _ADDRESS.search(s):
+                return _by_data(x, s, w, depth)
         if len(s) > w.chars:
             w.fits = False
         return s
@@ -897,10 +953,26 @@ def _whole(x, w, depth=0):
         w.path.discard(i)
 
 
+def _by_data(x, s, w, depth):
+    """The text of an object whose repr `s` holds an address (the default repr, or a class's
+    own): `s` without the address (it names the type) and the object's data (`_state`), so
+    that the same data at another address is equal and other data in the same class is not
+    (Catherine's #189 review, B; Mohannad's 3c). An object met again is its number: a cycle
+    ends, and one shared by many is walked once. With nothing to read (a function, a lock, a
+    C object) `s` alone is left, and two such objects are equal whatever C state they hold."""
+    w.fits = False
+    seen = w.objects.get(id(x))
+    if seen is not None:
+        return "<#%d>" % seen[0]
+    w.objects[id(x)] = (len(w.objects), x)
+    return _ADDRESS.sub("", s) + "".join(_whole(d, w, depth) for d in _state(x))
+
+
 def _full_repr(value, memo=None):
     """The whole value's repr (`_whole`: no depth limit, cycles printed as the builtin repr
     does), or None when it cannot be made: a repr that raises, a nesting deeper than the
-    stack allows (RecursionError), or more than `FULL_REPR_ITEMS` items."""
+    stack allows (RecursionError), or more than `FULL_REPR_ITEMS` items (a flat list over
+    500k items too): its hash is then not measured, and Args rejects."""
     try:
         return _whole(value, _Walk({} if memo is None else memo, None))
     except Exception:
@@ -1174,7 +1246,8 @@ def _hit(marks):
 def _returned(act, value):
     if act.roles:
         try:
-            result = _reprs(value, {})[0]
+            chars = _CAPS["repr_chars"]          # the capped repr only: no hash is kept
+            result = _new_repr(chars, {}).repr(value)[:chars]
         except Exception:
             result = "<unreadable>"
         for r in act.roles:

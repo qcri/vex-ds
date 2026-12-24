@@ -819,6 +819,21 @@ def test_what_must_never_run_counts_the_whole_run_startup_included():
     assert R.check("VCNIEP", xa2, xh, CHAIN).causes == ["x_a:Blocked_halt_api_c"]
 
 
+def test_the_mismatch_names_only_the_argument_that_differs():
+    """Catherine's #189 review: the message listed every argument of the call."""
+    def calls(*args):
+        t = Trace()
+        for a in args:
+            t.call("entry", "yaml.load", a)
+        return t.call("root_cause", "C.construct").line("sink", SINK)
+    one, two = {"stream": "'a'", "loader": "L"}, {"stream": "'b'", "loader": "L"}
+    v = R.check("VCCA", run("x_a", calls(one)), run("x_h", calls(two)), CHAIN)
+    assert "a call of yaml.load: whole-repr hashes of ['stream']" in v.detail
+    v = R.check("VCCA", run("x_a", calls(one, {"stream": "'c'", "loader": "M"})),
+                run("x_h", calls(one)), CHAIN)
+    assert "whole-repr hashes of ['loader', 'stream']" in v.detail
+
+
 def test_a_point_capped_before_the_request_is_not_measured_after_it():
     xa, xh = affected_pair()
     cap = {"ev": "cap", "role": "entry", "fn": "yaml.load", "limit": 50}
