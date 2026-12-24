@@ -26,8 +26,8 @@ messages for each other. Details stay in the linked handoffs, issues and PRs.
 | # | Task | State on 12-24 | Waits for |
 |---|---|---|---|
 | J1 | V_dyn watchers for SQL injection, XSS and XML injection | designed, not coded: `2026-12-14-vdyn-new-witnesses.md` | nothing; builds on #189's effect channels |
-| J2 | Finish the OpenCode baseline on the RQ1 seeds (#193, #195, #196) | running, PoC-only: first 5 seeds admitted, the other 24 in progress | nothing |
-| J3 | Rerun SYNTH with DeepSeek on the same seeds as the baseline | not started | J2 |
+| J2 | Finish the OpenCode baseline on the RQ1 seeds (#193, #195, #196) | PoC-only run on 29 seeds: 22 finished, 22 admitted | nothing |
+| J3 | Rerun SYNTH with DeepSeek on the same seeds as the baseline, PoC only on the same stored apps (Jawed, 12-24) | not started; first check that SYNTH can write a new PoC for a stored app | J2 |
 | J4 | Run SYNTH on the 50 new seeds from C2 | not started | **C2**, #189 merged; J1 for seeds with SQL, XSS or XML effects |
 | J5 | Rerun the VEX tools for RQ3; Catherine may take one setup or more: `2026-12-24-rq3-tools-rerun.md` | not started | the dataset they run on: J4 if it includes the new seeds |
 
