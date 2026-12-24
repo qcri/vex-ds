@@ -36,7 +36,7 @@ except ValueError as e:
 '''
 
 
-def _trace(tmp_path, lib, tag, tops="demo", dist="", pkg=("demo",), driver=DRIVER):
+def _trace(tmp_path, lib, tag, tops="demo", dist="", pkg=("demo",), driver=DRIVER, roots=None):
     site = tmp_path / f"site-{tag}"
     (site.joinpath(*pkg)).mkdir(parents=True)
     (site.joinpath(*pkg) / "__init__.py").write_text(lib)
@@ -52,7 +52,8 @@ def _trace(tmp_path, lib, tag, tops="demo", dist="", pkg=("demo",), driver=DRIVE
     out = tmp_path / f"out-{tag}.json"
     subprocess.run([sys.executable, str(tmp_path / "t.py"), str(out), tops, str(tmp_path / "d.py"), str(work), dist],
                    check=True, cwd=work, env={"PYTHONPATH": str(site), "VEXDS_TRACER_SITE": str(site),
-                                              "PATH": "/usr/bin:/bin"})
+                                              "PATH": "/usr/bin:/bin",
+                                              **({"VEXDS_TRACER_ROOTS": json.dumps(roots)} if roots else {})})
     d = json.loads(out.read_text())
     for e in d["events"]:
         e["args"] = [a.replace(str(work.resolve()), "$W") for a in e["args"]]
@@ -73,6 +74,57 @@ def test_the_effect_only_the_affected_release_has_is_the_cve_s(tmp_path):
     assert [(e.event, e.args, e.marked, e.witness) for e in res.only_affected] == \
         [("open", ["$W/VEXMARK", "write"], True, "filesystem")]
     assert res.both >= 1                                         # ok.txt is written by both: not the CVE's
+
+
+# ---- the root cause: which root-cause function was involved in each effect ----------------------
+
+LIB_RC = '''
+import os
+def _join(root, name):                 # the root cause: no check of `name`
+    return os.path.join(root, name)
+def target(root, name):
+    return _join(root, name)
+def _write(path, data):
+    with open(path, "w") as f:
+        f.write(data)
+def save(root, name, data):            # the flaw on the stack: save -> _write
+    _write(_join(root, name), data)
+def save_nested(root, name, data):
+    def inner():
+        with open(os.path.join(root, name), "w") as f:
+            f.write(data)
+    inner()
+def other(path):                       # library code the root cause is not part of
+    with open(path, "w") as f:
+        f.write("x")
+'''
+DRIVER_RC = '''
+import os, sys
+import demo
+w = sys.argv[1]
+os.makedirs(os.path.join(w, "root"))
+demo.save(os.path.join(w, "root"), "../VEXMARK_stack", "VEXMARK")
+demo.save_nested(os.path.join(w, "root"), "../VEXMARK_nested", "VEXMARK")
+open(demo.target(os.path.join(w, "root"), "../VEXMARK_out"), "w").write("by the driver, with the flaw's output")
+demo.other(os.path.join(w, "VEXMARK_other"))
+open(os.path.join(w, "VEXMARK_driver"), "w")
+'''
+
+
+def test_each_effect_says_which_root_cause_function_caused_it(tmp_path):
+    roots = [["demo/__init__.py", "_join"], ["demo/__init__.py", "save_nested"]]
+    r = _trace(tmp_path, LIB_RC, "rc", driver=DRIVER_RC, roots=roots)
+    by = {e["args"][0].rsplit("/", 1)[-1]: (e["root_cause"], e["rc_via"]) for e in r.events if e["event"] == "open"}
+    assert by["VEXMARK_nested"] == ("demo/__init__.py: save_nested", "stack")    # a nested function of it
+    assert by["VEXMARK_other"] == (None, None)                                   # library code, not the flaw
+    assert "VEXMARK_driver" not in by and "VEXMARK_out" not in by                # no library frame: not recorded
+    # save -> _write: _join already returned, but its marked output is the path the write used
+    assert by["VEXMARK_stack"] == ("demo/__init__.py: _join", "output")
+
+
+def test_no_root_cause_given_records_none(tmp_path):
+    r = _trace(tmp_path, LIB_RC, "norc", driver=DRIVER_RC)
+    assert r.events and all(e["root_cause"] is None for e in r.events)
 
 
 def test_witness_by_effect_kind():

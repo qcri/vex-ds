@@ -10,8 +10,20 @@ def test_the_script_is_read_from_any_python_fence():
     assert D._code("no code") is None
 
 
-def _ev(path, sink="extract"):
-    return {"event": "open", "args": [path, "write"], "sink": ["p.py", sink, 1, ""], "entry": ["p.py", sink, 1, ""]}
+def _ev(path, sink="extract", rc="p.py: extract"):
+    return {"event": "open", "args": [path, "write"], "sink": ["p.py", sink, 1, ""], "entry": ["p.py", sink, 1, ""],
+            "root_cause": rc, "rc_via": "stack" if rc else None}
+
+
+def test_a_marked_effect_no_root_cause_function_caused_is_not_the_sink():
+    """Jawed's check of 28 found chains (#190, 2026-12-24): in 5 of 6 wrong sinks the driver did the
+    harm and the library got the credit. Such an effect is not taken, and the model is told why."""
+    aff = SR.Run("1.0", "ok", [_ev("$W/VEXMARK", rc=None)], "done")
+    r = SR.compare("p", aff, SR.Run("1.1", "ok", [], ""))
+    assert [e.marked for e in r.only_affected] == [True] and D.accepted(r) == []
+    assert "no root-cause function" in D.feedback(r)
+    r = SR.compare("p", SR.Run("1.0", "ok", [_ev("$W/VEXMARK")], ""), SR.Run("1.1", "ok", [], ""))
+    assert [e.root_cause for e in D.accepted(r)] == ["p.py: extract"]
 
 
 def test_feedback_says_which_marked_effects_the_fixed_release_has_too():
@@ -84,6 +96,30 @@ def test_a_second_reply_without_a_script_still_ends_the_round(tmp_path, monkeypa
     monkeypatch.setattr(D, "user_prompt", lambda ctx: "go")
     res = D.find(tmp_path / "seed", tmp_path / "out", rounds=3)
     assert not res.found and "max_tokens" in res.error and len(client.asked) == 2
+
+
+def test_replay_runs_the_earlier_drivers_again_with_no_model_call(tmp_path, monkeypatch):
+    from vexds.harvest import judge as J
+    monkeypatch.setattr(J, "_client", lambda: (_ for _ in ()).throw(AssertionError("no model call")))
+    monkeypatch.setattr(D, "context", lambda d, report=False: {"root_cause": [{"function": "p.py: extract"}],
+                                                                "roots": [["p.py", "extract"]], "fixed": "1.1",
+                                                                "dist": "p", "affected": "1.0", "python": "3.11"})
+    src = tmp_path / "old" / "seed"
+    src.mkdir(parents=True)
+    (src / "driver-1.py").write_text("print('one')\n")
+    (src / "driver-2.py").write_text("print('two')\n")
+    runs = iter([[_ev("$W/VEXMARK", rc=None)], [_ev("$W/VEXMARK")]])
+    seen = []
+    def fake(dist, tops, aff, fix, drv, py, roots=None):
+        seen.append((drv.read_text(), roots))
+        return SR.compare("p", SR.Run("1.0", "ok", next(runs), ""), SR.Run("1.1", "ok", [], ""))
+    monkeypatch.setattr(SR, "sinkrun", fake)
+    res = D.replay(tmp_path / "seed", src, tmp_path / "out" / "seed", rounds=1)
+    assert not res.found and len(res.rounds) == 1 and res.replayed_from == str(src)   # round 1 only
+    res = D.replay(tmp_path / "seed", src, tmp_path / "out2" / "seed", rounds=3)
+    assert res.found and res.root_cause == "p.py: extract" and len(res.rounds) == 1
+    assert seen[0] == ("print('one')\n", [["p.py", "extract"]])
+    assert (tmp_path / "out" / "seed" / "found.json").is_file()
 
 
 def test_a_repo_path_root_cause_is_read_from_the_installed_file():

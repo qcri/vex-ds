@@ -201,6 +201,56 @@ _IN_PKG, RET_CODES, RET_CIDS, VIA, PRODUCER = {}, {}, {}, [], {}
 ENTRIES = set()          # (path, qualname) of each package function called from outside the package
 MAX_RET = 5000
 
+# ---- the root cause: was one of its functions involved in the effect? ---------------------------
+# An effect counts only when a root-cause function is on the call stack at the effect, handed out
+# the object that made it (returned harm), or returned the marked value the effect used. Without
+# it, the driver or other library code did the harm and the library got the credit (Jawed's check
+# of 28 found chains, #190, 2026-12-24: 5 of 6 wrong sinks).
+ROOTS = [tuple(r) for r in json.loads(os.environ.get("VEXDS_TRACER_ROOTS") or "[]")]
+_RC, RC_OUT = {}, {}
+
+def _root_of(path, qn, has_qualname=True):
+    for rp, rq in ROOTS:
+        if not (path == rp or rp.endswith("/" + path) or path.endswith("/" + rp)):
+            continue
+        if qn == rq or qn.startswith(rq + ".<locals>.") or (not has_qualname and qn == rq.rsplit(".", 1)[-1]):
+            return f"{rp}: {rq}"
+    return None
+
+def _rc_code(code):
+    r = _RC.get(code, 0)
+    if r == 0:
+        r = None
+        if ROOTS and _code_in_pkg(code):
+            qn = getattr(code, "co_qualname", None)        # Python < 3.11: the bare name only
+            r = _root_of(os.path.relpath(os.path.realpath(code.co_filename), PURE), qn or code.co_name, qn is not None)
+        _RC[code] = r
+    return r
+
+def _rc_on_stack(f):
+    while f is not None:
+        r = _rc_code(f.f_code)
+        if r:
+            return r
+        f = f.f_back
+    return None
+
+def _rc_of(a, f, via):
+    """(root-cause function, how) for an effect with args `a` at frame `f`; (None, None) if none."""
+    if not ROOTS:
+        return None, None
+    r = _rc_on_stack(f)
+    if r:
+        return r, "stack"
+    for fr in (via or ()):
+        r = _root_of(fr[0], fr[1])
+        if r:
+            return r, "returned"
+    for o, r in RC_OUT.items():
+        if any(o in x for x in a):
+            return r, "output"
+    return None, None
+
 def _code_in_pkg(code):
     r = _IN_PKG.get(code)
     if r is None:
@@ -245,6 +295,13 @@ def prof(frame, event, arg):
                 VIA.pop()
             if not _code_in_pkg(frame.f_code):
                 return
+            if ROOTS and isinstance(arg, (str, bytes, os.PathLike)) and len(RC_OUT) < MAX_RET:
+                v = os.fspath(arg)
+                v = v.decode("utf-8", "replace") if isinstance(v, bytes) else v
+                if "VEXMARK" in v and _rc_code(frame.f_code):
+                    RC_OUT.setdefault(v[:300], _rc_code(frame.f_code))
+                    if os.path.isabs(v):
+                        RC_OUT.setdefault(os.path.realpath(v)[:300], _rc_code(frame.f_code))
             back = frame.f_back
             handed_out = back is None or not _code_in_pkg(back.f_code)
             if arg is not None and _outside(arg):
@@ -282,7 +339,9 @@ def record(event, a, f, via=None):
         sink, entry, how = list(via[0]), list(via[1]), "returned"
     else:
         return False
-    events.append({"event": event, "args": a, "sink": sink, "entry": entry, "via": how})
+    rc, rc_via = _rc_of(a, f, via if how == "returned" else None)
+    events.append({"event": event, "args": a, "sink": sink, "entry": entry, "via": how,
+                   "root_cause": rc, "rc_via": rc_via})
     return True
 
 def hook(event, args):
@@ -351,19 +410,20 @@ class _Canary(BaseHTTPRequestHandler):
             body = self.rfile.read(min(n, 300)) if n else b""
         except Exception:
             body = b""
-        caller = None
+        caller, cf = None, None
         for tid, f in sys._current_frames().items():
             if tid != CANARY_TID[0]:
                 fr = _pkg_frames(f)
                 if fr:
-                    caller = fr
+                    caller, cf = fr, f
                     break
         a = [self.command, _s(self.headers.get("Host", "")), _s(self.path), _s(body)]
         # A request made while no thread is in the package came from the driver itself: it is
         # answered (so the driver does not hang) but is not the package's effect.
         if caller:
+            rc, rc_via = _rc_of(a, cf, None)
             events.append({"event": "canary.request", "args": a, "sink": list(caller[0]),
-                           "entry": list(caller[-1]), "via": "canary"})
+                           "entry": list(caller[-1]), "via": "canary", "root_cause": rc, "rc_via": rc_via})
         to = parse_qs(urlsplit(self.path).query).get("to")
         if urlsplit(self.path).path == "/redirect" and to:
             self.send_response(302)
@@ -442,6 +502,11 @@ class Effect:
     # fix is opt-in and the default behaviour did not change (curl_cffi 0.15.0's
     # allow_redirects="safe"). Kept only when the fixed run went through the same entry point.
     opt_in: bool = False
+    # The root-cause function involved in the effect ("path: qualname"), and how: "stack" (on the
+    # call stack), "returned" (it handed out the object the effect was made with), "output" (it
+    # returned the marked value the effect used). None: no root-cause function was involved.
+    root_cause: str | None = None
+    rc_via: str | None = None
 
 
 @dataclass
@@ -533,7 +598,7 @@ def opt_in_driver(driver: Path) -> bool:
 
 
 def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bool = True, dist: str = "",
-            role: str = "") -> Run:
+            role: str = "", roots: list | None = None) -> Run:
     with tempfile.TemporaryDirectory(prefix="sinkrun-", dir=os.environ.get("VEXDS_SINKRUN_TMP")) as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
@@ -549,7 +614,8 @@ def run_one(venv: Path, tops: list[str], driver: Path, version: str, sandbox: bo
             proc = subprocess.run(cmd,
                            cwd=work, capture_output=True, text=True, timeout=TIMEOUT_S,
                            env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work),
-                                **({RELEASE_ENV: role} if role else {})})
+                                **({RELEASE_ENV: role} if role else {}),
+                                **({"VEXDS_TRACER_ROOTS": json.dumps(roots)} if roots else {})})
         except subprocess.TimeoutExpired:
             return Run(version, f"timeout after {TIMEOUT_S}s")
         if not out.exists():
@@ -599,7 +665,7 @@ def compare(package: str, affected: Run, fixed: Run, opt_in: bool = False) -> Re
             continue
         only.append(Effect(e["event"], e["args"], e["sink"], e["entry"],
                            any(MARKER in a for a in e["args"]), witness_of(e["event"], e["args"], "$W"),
-                           e.get("via", "frame"), opt_in))
+                           e.get("via", "frame"), opt_in, e.get("root_cause"), e.get("rc_via")))
     only.sort(key=lambda x: (not x.marked, x.witness == "other"))
     return Result(package, affected, fixed, only,
                   both=len(aff_sigs & fixed_sigs), only_fixed=len(fixed_sigs - aff_sigs),
@@ -607,14 +673,17 @@ def compare(package: str, affected: Run, fixed: Run, opt_in: bool = False) -> Re
 
 
 def sinkrun(dist: str, tops: list[str], affected: str, fixed: str, driver: Path,
-            python: str = sys.executable, extra: list[str] | None = None, sandbox: bool = True) -> Result:
+            python: str = sys.executable, extra: list[str] | None = None, sandbox: bool = True,
+            roots: list | None = None) -> Result:
+    """`roots`: the root cause as [installed path, qualname] pairs; each effect then says whether
+    one of them was involved (`Effect.root_cause`)."""
     try:
         va = _venv(dist, affected, python, extra or [])
         vf = _venv(dist, fixed, python, extra or [])
     except (RuntimeError, subprocess.SubprocessError) as e:
         return Result(dist, None, None, error=str(e))
-    return compare(dist, run_one(va, tops, driver, affected, sandbox, dist, "affected"),
-                   run_one(vf, tops, driver, fixed, sandbox, dist, "fixed"), opt_in_driver(driver))
+    return compare(dist, run_one(va, tops, driver, affected, sandbox, dist, "affected", roots),
+                   run_one(vf, tops, driver, fixed, sandbox, dist, "fixed", roots), opt_in_driver(driver))
 
 
 def main(argv: list[str] | None = None) -> int:

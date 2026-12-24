@@ -90,6 +90,9 @@ class Found:
     witness: str | None = None
     rounds: list[Round] = field(default_factory=list)
     opt_in: bool = False                 # found with the fix's setting turned on for the fixed run only
+    root_cause: str | None = None        # the root-cause function involved in the effect, and how
+    rc_via: str | None = None            # (stack | returned | output): `sinkrun.Effect.root_cause`
+    replayed_from: str | None = None     # --replay: the earlier run whose drivers were run again
     model: str | None = None
     error: str | None = None
 
@@ -119,9 +122,10 @@ def context(seed_dir: Path, report: bool = True, n_entries: int = 6) -> dict:
     aff, fix = lib["affected_version"], lib.get("fixed_version")
     rc = sink.get("vulnerable_functions") or []
     old, new = release_files(dist, aff), (release_files(dist, fix) if fix else {})
-    roots = []
+    roots, installed = [], []
     for ent in rc:
         for p, q in ent.items():
+            installed.append([installed_path(old, p), q])
             a, b = _source(old, installed_path(old, p), q), _source(new, installed_path(new, p), q)
             roots.append({"function": f"{p}: {q}", "affected_code": a[:MAX_CODE],
                           "fix_diff": _diff(a, b) if b else "(not in the fixed release)"})
@@ -141,7 +145,7 @@ def context(seed_dir: Path, report: bool = True, n_entries: int = 6) -> dict:
             "watch": [lib["import_name"]] if lib.get("import_name") else [],
             "affected": aff, "fixed": fix, "python": lib.get("python_version") or "3.11",
             "cwe": adv.get("cwe") or s.get("cwe"), "advisory": (adv.get("description") or "")[:3000],
-            "root_cause": roots, "report": poc,
+            "root_cause": roots, "roots": installed, "report": poc,
             "entries": [{"name": E.display_name(e), "kind": e["kind"], "reported": bool(e.get("reported")),
                          "path": " -> ".join(p.split(":", 1)[1] for p in e["path"])} for e in ents]}
 
@@ -167,6 +171,14 @@ def feedback(r: SR.Result) -> str:
     fixed_marked = {(e["event"], tuple(e["args"])) for e in r.fixed.events if any(SR.MARKER in a for a in e["args"])}
     both = [e for e in r.affected.events if (e["event"], tuple(e["args"])) in fixed_marked]
     note = ""
+    loose = [e for e in r.only_affected if e.marked and not e.root_cause]
+    if loose:
+        note += ("\n\nThese marked effects happened on the affected release only, but no root-cause function was "
+                 "on the call stack, handed out the object that made them, or returned the marked value they "
+                 "used, so the flaw did not cause them (for example the script did the harm itself, or other "
+                 "library code did):\n"
+                 + "\n".join(f"  {e.event} {e.args[:2]} at {e.sink[1]}" for e in loose[:8])
+                 + "\nReach the effect through the root cause.")
     if both:
         note = ("\n\nThese marked effects happened on the FIXED release too, so they do not go through the flaw "
                 "the fix closed (for example a path or option the old and the new code both allow):\n"
@@ -178,8 +190,8 @@ def feedback(r: SR.Result) -> str:
         note += (f"\n\nYour script reads VEXDS_RELEASE, and {r.opt_in_dropped} affected-only effect(s) were dropped "
                  "because on the fixed release the script never went through the same library entry point. Make "
                  "the same call with the same input on both releases; only the fix's new setting may differ.")
-    return (f"The script did not show the vulnerability: no effect carrying VEXMARK happened on the affected "
-            f"release only.\n\nAffected {r.affected.version}:\n{show(r.affected)}\n\nFixed {r.fixed.version}:\n"
+    return (f"The script did not show the vulnerability: no effect carrying VEXMARK, caused by a root-cause "
+            f"function, happened on the affected release only.\n\nAffected {r.affected.version}:\n{show(r.affected)}\n\nFixed {r.fixed.version}:\n"
             f"{show(r.fixed)}\n\nEffects only on the affected release:\n{only}{note}\n\n"
             f"Revise the script. Answer with only the script in one ```python block.")
 
@@ -191,6 +203,22 @@ def _code(text: str) -> str | None:
 
 def _python(version: str) -> str:
     return shutil.which(f"python{version}") or sys.executable
+
+
+def accepted(r: SR.Result) -> list:
+    """The effects that show the vulnerability: marked, on the affected release only, and caused by
+    a root-cause function (on the stack, handed out the object, or returned the marked value)."""
+    return [e for e in r.only_affected if e.marked and e.root_cause]
+
+
+def _take(res: Found, r: SR.Result) -> bool:
+    ok = accepted(r)
+    if ok:
+        e = ok[0]
+        res.found, res.sink, res.entry, res.witness = True, e.sink, e.entry, e.witness
+        res.effect = {"event": e.event, "args": e.args, "via": e.via}
+        res.opt_in, res.root_cause, res.rc_via = e.opt_in, e.root_cause, e.rc_via
+    return bool(ok)
 
 
 def find(seed_dir: Path, out_dir: Path, rounds: int = ROUNDS, report: bool = True) -> Found:
@@ -237,21 +265,52 @@ def find(seed_dir: Path, out_dir: Path, rounds: int = ROUNDS, report: bool = Tru
         drv = out_dir / f"driver-{n}.py"
         drv.write_text(code)
         r = SR.sinkrun(ctx["dist"], ctx.get("watch", []), ctx["affected"], ctx["fixed"], drv,
-                       _python(ctx["python"]))
+                       _python(ctx["python"]), roots=ctx.get("roots"))
         if r.error:
             res.error = f"round {n}: {r.error}"
             break
-        marked = [e for e in r.only_affected if e.marked]
         res.rounds.append(Round(n, code, r.affected.status, r.fixed.status,
-                                [asdict(e) for e in r.only_affected], bool(marked)))
+                                [asdict(e) for e in r.only_affected], bool(accepted(r))))
         (out_dir / f"result-{n}.json").write_text(json.dumps(r.to_dict(), indent=1))
-        if marked:
-            e = marked[0]
-            res.found, res.sink, res.entry, res.witness = True, e.sink, e.entry, e.witness
-            res.effect = {"event": e.event, "args": e.args, "via": e.via}
-            res.opt_in = e.opt_in
+        if _take(res, r):
             break
         msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": feedback(r)}]
+    (out_dir / "found.json").write_text(json.dumps(res.to_dict(), indent=1))
+    return res
+
+
+def replay(seed_dir: Path, src_dir: Path, out_dir: Path, rounds: int = ROUNDS) -> Found:
+    """Run the drivers an earlier run wrote (`src_dir/driver-<n>.py`, n = 1..rounds) again, with no
+    model call: what the current checks say about the same scripts."""
+    res = Found(seed_dir.name, replayed_from=str(src_dir))
+    try:
+        ctx = context(seed_dir, report=False)
+    except Exception as e:
+        res.error = f"context: {type(e).__name__}: {e}"
+        return res
+    if not ctx["root_cause"] or not ctx["fixed"]:
+        res.error = "no root cause in the seed" if not ctx["root_cause"] else "no fixed release to compare with"
+        return res
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "context.json").write_text(json.dumps(ctx, indent=1))
+    for n in range(1, rounds + 1):
+        src = src_dir / f"driver-{n}.py"
+        if not src.is_file():
+            if n == 1:
+                res.error = f"no driver-1.py in {src_dir}"
+            break
+        drv = out_dir / f"driver-{n}.py"
+        shutil.copyfile(src, drv)
+        r = SR.sinkrun(ctx["dist"], ctx.get("watch", []), ctx["affected"], ctx["fixed"], drv,
+                       _python(ctx["python"]), roots=ctx.get("roots"))
+        if r.error:
+            res.error = f"round {n}: {r.error}"
+            break
+        res.rounds.append(Round(n, drv.read_text(), r.affected.status, r.fixed.status,
+                                [asdict(e) for e in r.only_affected], bool(accepted(r))))
+        (out_dir / f"result-{n}.json").write_text(json.dumps(r.to_dict(), indent=1))
+        if _take(res, r):
+            break
     (out_dir / "found.json").write_text(json.dumps(res.to_dict(), indent=1))
     return res
 
@@ -265,17 +324,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--rounds", type=int, default=ROUNDS)
     ap.add_argument("--no-report", action="store_true")
+    ap.add_argument("--replay", type=Path, default=None,
+                    help="a folder of an earlier run (one subfolder per seed): run its drivers again, no model "
+                         "call, up to --rounds of them")
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)       # summary.json even when every seed stops early
     rows = []
     for d in a.seeds:
-        r = find(d, a.out / d.name, a.rounds, not a.no_report)
+        r = (replay(d, a.replay / d.name, a.out / d.name, a.rounds) if a.replay
+             else find(d, a.out / d.name, a.rounds, not a.no_report))
         rows.append(r.to_dict())
         print(f"{d.name}: {'FOUND' if r.found else 'not found'} after {len(r.rounds)} round(s)"
               + (f": {r.witness} via {r.effect['event']} {r.effect['args'][:1]} sink {r.sink[1]} "
                  f"[{r.sink[3] if len(r.sink) > 3 else ''}] entry {r.entry[1]}"
                  + ("" if r.effect.get("via", "frame") == "frame" else f" [via {r.effect['via']}]")
-                 + (" [opt-in fix]" if r.opt_in else "") if r.found else "")
+                 + (" [opt-in fix]" if r.opt_in else "")
+                 + f" root cause {r.root_cause} ({r.rc_via})" if r.found else "")
               + (f"  ({r.error})" if r.error else ""), flush=True)
     (a.out / "summary.json").write_text(json.dumps(rows, indent=1))
     return 0
