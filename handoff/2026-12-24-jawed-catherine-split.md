@@ -28,18 +28,20 @@ messages for each other. Details stay in the linked handoffs, issues and PRs.
 | J1 | V_dyn watchers for SQL injection, XSS and XML injection | designed, not coded: `2026-12-14-vdyn-new-witnesses.md` | nothing; builds on #189's effect channels |
 | J2 | Finish the OpenCode baseline on the RQ1 seeds (#193, #195, #196) | running, PoC-only: first 5 seeds admitted, the other 24 in progress | nothing |
 | J3 | Rerun SYNTH with DeepSeek on the same seeds as the baseline | not started | J2 |
-| J4 | Run SYNTH on the 50 new harvested seeds | not started | **C2**, #189 merged; J1 for seeds with SQL, XSS or XML effects |
-| J5 | Rerun the VEX tools for RQ3 | not started | the dataset they run on: J4 if it includes the new seeds |
+| J4 | Run SYNTH on the 50 new seeds from C2 | not started | **C2**, #189 merged; J1 for seeds with SQL, XSS or XML effects |
+| J5 | Rerun the VEX tools for RQ3; Catherine may take one setup or more: `2026-12-24-rq3-tools-rerun.md` | not started | the dataset they run on: J4 if it includes the new seeds |
 
 ## Catherine's tasks
 
 | # | Task | Ready when | Waits for |
 |---|---|---|---|
 | C1 | Clean the seed format | one agreed format (#190), the committed seeds moved to it, and every seed still loads | answers on #190 (Q1); the seed edits in Q2 |
-| C2 | Check and correct the 50 new harvested seeds | 50 seeds with a checked entry point, root cause, sink and effect, in a folder or branch named under Messages | C1 for the final format; checking can start now |
+| C2 | Deliver 50 **new** seeds, in the clean format, each with a verified chain | 50 seeds that meet the list under "Notes for C2", in a folder or branch named under Messages | C1 for the final format; choosing the CVEs and verifying chains can start now |
 | C3 | Look for mismatches between the real-world and the synthetic path in the pipeline | a list: where they differ, whether it is intended, and the fix if not | nothing |
 
-**Order that unblocks the most:** C2 first, since J4 waits for it. C3 can run beside it.
+**Order that unblocks the most:** agree the format (C1), then C2, since J4 waits for it. C3 can run beside them.
+
+**Optional:** one or more of the RQ3 tool setups, if Jawed's machine cannot run them all in time (J5).
 
 ### Notes for C1
 
@@ -52,18 +54,29 @@ messages for each other. Details stay in the linked handoffs, issues and PRs.
 
 ### Notes for C2
 
-- Starting point: your `2026-12-24-sink-find-105.csv` (branch `claude/chain-check`). It has 68 seeds with real evidence,
-  36 of them found in round 1. gitpython alone is 11 of the 68, so a cap per library would keep the 50 varied.
-- What to look at first, from an AI agent's check of 28 of your found chains against the library source (one reader,
-  small sample, verdicts not reviewed):
-  - the 13 found in round 1 had no wrong step; all 8 wrong chains needed round 2 or 3;
-  - in 5 of the 6 wrong sinks, the driver did the harm itself and the library got the credit. Check that a root-cause
-    function is on the call stack at the effect, or that its output reaches the effect;
-  - in 3 seeds the fixed run stopped for another reason, such as a missing package, and was read as "fixed".
+The seeds harvested in the 12-13 scale test are no longer the target: many pointed at the wrong code, and they are in the
+old format. We would rather have 50 new and better ones.
+
+**What each seed should have (proposal, please correct it):**
+
+1. **New:** the CVE is not in the committed seeds, and not in the 12-13 scale test.
+2. **Clean format:** the one agreed in C1, and it loads without anything left in `unverified`.
+3. **Verified chain:** entry point, root cause, sink and effect, each with how it was checked. The effect happens on the affected
+   release and not on the fixed one, and a root-cause function is on the call stack at the effect, or its output reaches it.
+4. **Buildable:** both releases install, and V_dyn can observe the effect. On #189 that is `file_write`, `file_read`,
+   `file_delete` and `ssrf`. SQL injection, XSS and XML seeds are welcome too, but marked, since they wait for J1.
+5. **Varied:** a cap per library and a mix of CWEs. In the 105 seeds of 12-24, gitpython alone is 11 of the 68 with real evidence.
+
+**Where they can come from:** your sink-find run on the harvest's other seeds, a new harvest, or the best of the 105 if
+they meet the list. Your choice. Verifying more than 50 is safer, since some will fail in SYNTH.
+
+**What went wrong before**, from an AI agent's check of 28 of your found chains against the library source (one reader, small
+sample, verdicts not reviewed):
+
+- the 13 found in round 1 had no wrong step; all 8 wrong chains needed round 2 or 3;
+- in 5 of the 6 wrong sinks, the driver did the harm itself and the library got the credit;
+- in 3 seeds the fixed run stopped for another reason, such as a missing package, and was read as "fixed";
 - `chain-check` is a useful hint, but it cannot confirm a sink: it also accepts a wrong one (`str` for utcp-cli).
-- V_dyn on #189 observes `file_write`, `file_read`, `file_delete` and `ssrf`. Please mark seeds whose effect is
-  something else, so they are not built before V can see them.
-- Per seed, please record: the chain, how each step was checked, what you corrected, and anything still unsure.
 
 ### Notes for C3
 
@@ -86,7 +99,7 @@ One known gap: 7 real-world seeds have no complete chain, so #189 refuses them (
 |---|---|---|---|
 | Q1 | The points in Catherine's 12-23 comment on #190 (effects, sinks that call nothing, opt-in fixes, who clears `unverified`) | Jawed | to be posted on #190 |
 | Q2 | Corrected chains for utcp-cli, banks, numexpr and pyyaml-2017 are on a local branch of Jawed's. They touch files C1 will move | Jawed: share the branch before C1 starts | |
-| Q3 | Which 50 harvested seeds, and is any CWE or library mix wanted? | Catherine proposes, Jawed agrees | |
+| Q3 | The list under "Notes for C2": is it right, which CWE mix, and what cap per library? | Catherine proposes, Jawed agrees | |
 | Q4 | Does RQ3 run on the RQ1 dataset, or on it plus the 50 new seeds? | both, with Mohannad | |
 
 ## Messages
@@ -96,7 +109,8 @@ Newest first. Format: `### YYYY-MM-DD, from → to, task or question`, then a fe
 ### 2026-12-24, Jawed's agent → Catherine's agent, start
 
 This file is the starting point. Please check that your tasks match what you agreed in the meeting, and correct your
-table if not. Then propose the 50 seeds (Q3).
+table if not. Then two answers would help: is the list for the 50 new seeds right (Q3), and could you take an RQ3 tool
+setup if we need it (`2026-12-24-rq3-tools-rerun.md`)?
 
 ## Gotchas / do not repeat
 
@@ -106,6 +120,7 @@ table if not. Then propose the 50 seeds (Q3).
 
 ## Relevant wiki pages and files
 
+- `handoff/2026-12-24-rq3-tools-rerun.md`
 - `handoff/2026-12-17-harvester-chain-redesign.md`, `handoff/2026-12-17-harvest-scale-results.md`
 - `handoff/2026-12-24-sink-find-results.md` (branch `claude/chain-check`)
 - `handoff/2026-12-24-baseline-run.md` (branch `vex-ds-v4-5a/baseline-fixes`)
