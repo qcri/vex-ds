@@ -85,6 +85,22 @@ def main(scenario, path):
         aliased = importlib.import_module("chainlib.aliased")
         for x in (1, 2, 3):
             print(aliased.safe_load(x))
+    elif scenario == "outside":
+        from chainlib import reexport
+        print(reexport.outside(1), reexport.outside(2))
+    elif scenario == "c_alias":
+        import pickle
+        from chainlib import reexport
+        print(reexport.c_loads(pickle.dumps(3)))
+    elif scenario == "plain":
+        def mine(x):
+            return x
+        for i in range(5000):
+            mine(i)
+    elif scenario == "patched":
+        import chainother
+        chainlib.patched_in = chainother.helper
+        chainlib.patched_in(1)
     elif scenario == "star":
         print(chainlib.starred(2))
     elif scenario == "count":

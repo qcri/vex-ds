@@ -234,9 +234,9 @@ def test_lazy_entry_resolved_at_run_time(py, tmp_path):
 
 def test_an_entry_bound_at_run_time_is_traced_from_its_first_call(py, tmp_path):
     """`safe_load = _inst.load` (Catherine's #189 review, point 2): no def is named
-    safe_load, so it resolves at run time. It resolves at the first call made once the
-    object is at fq_call, whatever the called code's name, so no call is missed; on 3.12+
-    no code is DISABLEd while an entry point is pending, and resolving restarts the events."""
+    safe_load, so it resolves at run time. It resolves once the object is at
+    fq_call when Lib's code starts or its module's body ends, whatever the called code's name, so no call is
+    missed; on 3.12+ resolving restarts the DISABLEd events."""
     r = run_app(py, tmp_path, "app_chain.py", "alias", fq="chainlib.aliased.safe_load", root=())
     assert r.proc.returncode == 0, r.proc.stderr
     first, second = r.of("resolve", role="entry")
@@ -246,6 +246,58 @@ def test_an_entry_bound_at_run_time_is_traced_from_its_first_call(py, tmp_path):
     calls = r.of("call", role="entry")
     assert [c["args"] for c in calls] == [{"x": "1"}, {"x": "2"}, {"x": "3"}]
     assert calls[0]["seq"] > second["seq"]
+
+
+def test_an_entry_bound_to_another_distributions_function_is_traced(py, tmp_path):
+    """While an entry point is pending only Lib's code is looked at, but the object may be
+    defined elsewhere: it is found when Lib's module body ends, before its first call."""
+    r = run_app(py, tmp_path, "app_chain.py", "outside", fq="chainlib.reexport.outside", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.of("resolve", role="entry")[-1]["target"] == "helper"
+    assert [c["args"] for c in r.of("call", role="entry")] == [{"x": "1"}, {"x": "2"}]
+
+
+def test_an_entry_bound_to_a_c_function_is_not_reported_as_never_called(py, tmp_path):
+    """A C function has no code to trace: the last resolve says so, without `pending`, so its
+    calls are not measured instead of never made."""
+    r = run_app(py, tmp_path, "app_chain.py", "c_alias", fq="chainlib.reexport.c_loads", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    last = r.of("resolve", role="entry")[-1]
+    assert last["found"] is False and "pending" not in last
+    assert "has no Python code" in last["reason"]
+    # A placeholder is no entry point: still pending, and never seen.
+    r = run_app(py, tmp_path / "b", "app_chain.py", "outside", fq="chainlib.reexport.later", root=())
+    last = r.of("resolve", role="entry")[-1]
+    assert last["pending"] is True and "not seen at run time" in last["reason"]
+
+
+def test_an_entry_put_there_by_the_app_is_not_reported_as_never_called(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "patched", fq="chainlib.patched_in", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    last = r.of("resolve", role="entry")[-1]
+    assert last["found"] is False and "pending" not in last
+    assert "outside Lib's code" in last["reason"]
+
+
+def test_a_pending_entry_is_looked_up_at_libs_calls_only(py, tmp_path):
+    """Catherine's #189 review, A: while an entry point was pending every Python call of the
+    process looked it up (10 times slower on 3.12), and an entry the app never calls stays
+    pending for the whole run."""
+    boot = ("import runpy, sys, tracer\n"
+            "looks = []\n"
+            "real = tracer._object_at\n"
+            "tracer._object_at = lambda fq: (looks.append(fq), real(fq))[1]\n"
+            "assert tracer.install()\n"
+            "sys.argv = sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+            "print('looks', len(looks))\n")
+    (tmp_path / "work").mkdir(parents=True)
+    (tmp_path / "work" / "boot.py").write_text(boot)
+    r = run_app(py, tmp_path, "app_chain.py", fq="chainlib.nothing_here", root=(),
+                cmd=["boot.py", "app_chain.py", "plain"])
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert 0 < int(r.proc.stdout.split()[-1]) < 100
+    assert r.of("resolve", role="entry")[-1]["pending"] is True
 
 
 def test_generator_is_one_call(py, tmp_path):
