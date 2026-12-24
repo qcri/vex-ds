@@ -71,8 +71,9 @@ NOT_RUNNABLE = "not_runnable"
 NOT_RUNNABLE_TEXT = "not runnable"
 
 #: A SYNTH attempt's blame (build/run.py `blame`: the target to regenerate) as rej_blamed.
-#: `seed`: V_dyn refused the seed before any run (`chain_incomplete`, `no_row`), or Lib has
-#: none of the points the seed names for api_c, F_c or H_c (`Pass_<step>_unlocated`); nothing is
+#: `seed`: V_dyn refused the seed before any run (`chain_incomplete`, `no_row`), or none
+#: of the points the seed names for api_c, F_c or H_c can be located in Lib (absent, or no Python
+#: code; `Pass_<step>_unlocated`); nothing is
 #: regenerated, the seed's SYNTH stops.
 BLAMED = {"app": "consumer", "poc": "poc", "seed": "seed"}
 #: A key `<cause>+effect` of BLAMED_BY_CAUSE: who `<cause>` blames when the attack run had an
@@ -99,10 +100,11 @@ BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed
                    # With an effect, P made it without the chain: the consumer's
                    **{f"x_a:{s}": "poc" for s in _CHAIN_STEPS},
                    **{f"x_a:{s}{WITH_EFFECT}": "consumer" for s in _CHAIN_STEPS},
-                   # none of the step's points is in Lib: no app and no PoC can reach it, the
-                   # seed's (Jawed, 2026-12-24, from Mohannad's #189 review). c_P has this cause
-                   # only when it is M.f, which SYNTH writes with the app: one with no Python
-                   # code to trace is the consumer's, effect or not
+                   # none of the step's points can be located in Lib (absent, or no Python
+                   # code): no app and no PoC can change that, the seed's (Jawed,
+                   # 2026-12-24, from Mohannad's #189 review). c_P has this cause only when it is
+                   # M.f, which SYNTH writes with the app: one with no Python code to trace is the
+                   # consumer's, effect or not
                    **{f"x_a:Pass_{s}_unlocated": "seed" for s in ("api_c", "F_c", "H_c")},
                    "x_h:Pass_api_c_unlocated": "seed",
                    "x_a:Pass_c_P_unlocated": "consumer", "x_h:Pass_c_P_unlocated": "consumer",

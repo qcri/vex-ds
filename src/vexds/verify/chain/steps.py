@@ -39,8 +39,8 @@ the tracer could not locate counts as never executed only where the class's muta
 it (`predicates.removed`: CNP with Lib absent, VCNP's stubbed sink); elsewhere "never
 executes" on it is not measured. Pass is not measured either at a step none of whose points
 can be located (`predicates.nowhere`; `StepNotMeasured.unlocated`): for api_c, F_c and H_c
-Lib lacks it, no app and no PoC can run it, and the seed is at fault; for a transitive seed's
-c_P, M.f has no Python code to trace, and the app is (SYNTH writes M). An entry point still pending (never bound at run time) was just
+it is absent from Lib or has no Python code, no app and no PoC can change that, and the seed
+is at fault; for a transitive seed's c_P, M.f has no Python code to trace, and the app is (SYNTH writes M). An entry point still pending (never bound at run time) was just
 never executed.
 """
 

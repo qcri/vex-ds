@@ -77,8 +77,8 @@ FORM_KEY = dict(FORMS + [IMAE])
 PATTERNS = [
     ("v_spec", "V_spec refused the app", r"$V_{\text{spec}}$ refused the app"),
     ("chain_incomplete", "the seed's chain cannot be checked", "the seed's chain cannot be checked"),
-    ("not_in_lib", "the library lacks a chain point the seed names",
-     "the library lacks a chain point the seed names"),
+    ("not_in_lib", "a chain point the seed names cannot be located in the library (absent, or no Python code)",
+     "a chain point the seed names cannot be located in the library (absent, or no Python code)"),
     ("wrapper_not_traceable", "the app's wrapper is no Python function that can be traced",
      "the app's wrapper is no Python function that can be traced"),
     ("app_not_started", "app did not start", "app did not start"),

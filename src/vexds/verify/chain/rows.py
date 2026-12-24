@@ -37,7 +37,7 @@ A failed predicate is a rejection cause `<run>:<name>` (`causes_of`) that names 
 part that failed. Pass: `Pass_<step>` (`x_a:Pass_F_c`), with `_order` when the step
 executed but never in order (`x_a:Pass_eps_order`: the first effect event not after the sink),
 and with `_unlocated` when none of the step's points can be located (not measured:
-`x_a:Pass_F_c_unlocated`, not in Lib, the seed's fault; `x_a:Pass_c_P_unlocated`, M.f has no
+`x_a:Pass_F_c_unlocated`, absent from Lib or no Python code, the seed's fault; `x_a:Pass_c_P_unlocated`, M.f has no
 Python code to trace, the app's).
 Exploit: its Pass failure, or `Client` (named right after `Pass_recv`: an effect beside a
 PoC that acted itself says nothing about P). Blocked: `Blocked_<step>[_order]` along σ_t

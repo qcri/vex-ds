@@ -868,7 +868,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                         poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v),
                         blamed=rejmod.blamed(rec["blame"]))
                 if rec["blame"] == TARGET_SEED:
-                    # V_dyn refused the seed, or Lib lacks a chain point it names: no app or
+                    # V_dyn refused the seed, or a chain point it names cannot be located in Lib: no app or
                     # PoC can change that, so no retry is paid for (recorded above with its
                     # cause).
                     log.warning("  attempt %d.%d: the seed is at fault (%s); it stops",
