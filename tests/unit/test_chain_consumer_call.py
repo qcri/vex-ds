@@ -16,6 +16,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -249,3 +250,52 @@ def test_p8_a_dict_arguments_entries_are_saved_by_key(py, tmp_path, poc_server):
     assert (rec["arg"], rec["key"], rec["source_url"]) == ("opts", "fo", url)
     (call,) = O.args(_run("x_h", events))["chainwrap.read_opts"]["calls"]
     assert call["entry_files"]["opts"]["fo"]["sha256"] == hashlib.sha256(BODY).hexdigest()
+
+
+# ---- CNP when M imports Lib inside M.f ----------------------------------------------------
+
+APP_LAZY = """\
+import sys
+
+import lazywrap
+
+
+def handle(text):
+    return lazywrap.read_config(text)
+
+
+try:
+    print(handle(sys.argv[1]))
+except NotImplementedError as e:
+    print(e)
+"""
+
+
+def test_a_cnp_mutant_whose_wrapper_imports_lib_inside_m_f_is_blocked(py, tmp_path, monkeypatch):
+    """Mohannad's #189 review, 3a: M (pandas, snorkel's model_registry) imports Lib inside
+    M.f, so without Lib P's call of M.f starts, fails there, and the site is the `except
+    ImportError` around the call. M is present: its running is no step of Lib's, so Halt
+    after a CNP site forbids only api_c, F_c and H_c. A VCNIEP site still forbids c_P."""
+    from vexds.build.mutate import _apply_uninstall_from_image
+    from vexds.spec.models import VulnLocation
+    loc = VulnLocation(module="chainlib", symbol="chainlib.entry", fq_call="chainlib.entry",
+                       reach_via=["lazywrap.read_config"], transitive=True)
+    mutant, _n = _apply_uninstall_from_image(APP_LAZY, loc)
+    assert "except ImportError:" in mutant
+    chain = replace(TRANSITIVE, consumer_call=("lazywrap.read_config",))
+    fix = tmp_path / "fix"
+    (fix / "apps").mkdir(parents=True)
+    (fix / "apps" / "app_lazy.py").write_text(mutant)
+    shutil.copytree(FIX / "no-lib" / "site-packages", fix / "site-packages")
+    monkeypatch.setattr(sys.modules[__name__], "FIX", fix)
+    runs = {}
+    for name in ("x_a", "x_h"):
+        site = str(tmp_path / name / "app_lazy.py")
+        events, _ = _trace(py, tmp_path, chain, "app_lazy.py", name, name=name, site_files=[site])
+        assert next(e for e in events if e["ev"] == "start")["lib_found"] is False
+        assert _calls(events, "consumer_call") and [e for e in events if e["ev"] == "line"]
+        runs[name] = _run(name, events)
+    v = R.check(R.CNP, runs["x_a"], runs["x_h"], chain)
+    assert v.holds, v.detail
+    v = R.check(R.VCNIEP, runs["x_a"], runs["x_h"], chain)
+    assert v.causes == ["x_a:Blocked_halt_c_P", "x_h:Blocked_halt_c_P"]

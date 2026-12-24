@@ -72,9 +72,10 @@ each with a reference run on Lib@vuln (the affected image) in the same audit run
      `effect_not_reproduced`, checked before the fixed attack is judged. CyberGym likewise runs a PoC on the pre- and the post-patch version.
      The affected attack's evidence is kept in the row wherever the audit stops.
    - Then on the fixed image:
-     - `effect_persists` (point 2's name for `invalid`): the effect appears.
+     - `effect_persists` (point 2's name for `invalid`): the effect appears, and the PoC only delivered its
+       input (Client, 2026-12-24).
      - No verdict, `no_reading` (`no_reading_image: fixed`): the effect reading is not measured
-       (the app did not run for the attack); never `blocked` or `attack_not_delivered` from it.
+       (the app did not run for the attack), or the PoC may have made the effect itself (2026-12-24); never `blocked` or `attack_not_delivered` from it.
      - No verdict, `delivery_not_recorded`: no effect, and the runner captured no sink calls or
        dropped some (past its 50-per-name cap), even when a call of api_c was captured: that call
        may be the app's startup while the attack's own was dropped.

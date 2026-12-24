@@ -58,7 +58,7 @@ branch: <git branch, if any>
 - Do not commit datasets or run outputs. `datasets/` and `results/` are ignored on purpose; a dataset is committed only on request, through a `.gitignore` exception.
 - Numbers used in `paper/` must be produced by a `vexds report` (or other `vexds`) command.
 - New entry points are `vexds` subcommands (`src/vexds/cli/commands.py`), not loose scripts.
-- After changing framework code, run `make test-slow` with fresh images (`docker rmi` every image whose tag ends in `-v<version>` or `_v<version>`, e.g. `docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-0$' | xargs -r docker rmi`), or the Docker tests run stale in-container code.
+- After changing framework code, run `make test-slow` with fresh images (`docker rmi` every image whose tag ends in `-v<version>` or `_v<version>`, e.g. `docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-1$' | xargs -r docker rmi`), or the Docker tests run stale in-container code.
 - `wiki/raw/` is immutable: add files, never edit them.
 - Restructuring proposals live in `wiki/suggestions/`. Do not move code without a decision page in `wiki/decisions/`.
 - A follow-up agreed in a PR review goes into an issue that stays open after the PR merges, either the parent issue's checklist or a new issue, and the review links it. If the PR closes the parent issue, use a new issue. Unticked boxes in a merged PR are not tracked.

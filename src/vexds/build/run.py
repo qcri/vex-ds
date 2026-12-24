@@ -58,8 +58,8 @@ from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supporte
 from vexds.build.strip_comments import CommentStripRefused, strip_comments  # noqa: E402
 from vexds.sandbox import SEED_LOCK_FILE, open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
-#: blame() of a verdict V_dyn refused before any run (the seed's chain incomplete, its class
-#: with no row): neither target can fix it, so the seed's SYNTH stops (rej_blamed `seed`).
+#: blame() of a verdict whose cause is the seed's own fault (`rejection.seed_cause`): neither
+#: target can fix it, so the seed's SYNTH stops (rej_blamed `seed`).
 TARGET_SEED = "seed"
 from vexds.build import feedback as fb  # noqa: E402
 from vexds.build.synth import (SynthResult, TargetProvenance, choose_wrapper_name,  # noqa: E402
@@ -300,14 +300,14 @@ def blame(v) -> str:
     `rejection.blamed_by` blames for V_dyn's deciding cause (`rejection.deciding_cause`, the
     attempt's rej_cause) and the attack run's effect: the consumer -> the app, the PoC ->
     the PoC. The table (`rejection.BLAMED_BY_CAUSE`) holds the decisions (12-22, 12-23): a
-    missing effect, an acting PoC, the chain stopping inside a sound P with no effect, or a
-    harmless input that misses the chain blame the PoC; an effect before the sink, the
-    chain stopping inside P with an effect, or P failing the harmless input, the app. No
-    deciding cause: the PoC. A verdict V_dyn refused before any run (`chain_incomplete`,
-    `no_row`: nothing ran) blames the seed, `TARGET_SEED`, before anything else: its cause
-    is the refusal (`rejection.synth_cause`), not V_spec, and not an app that never
-    started."""
-    if getattr(v.v_dyn, "refused", None):
+    missing effect, an acting PoC, the chain stopping inside a sound P with no effect
+    blame the PoC; an effect before the sink, the chain stopping inside P with an effect, P
+    not calling api_c on the harmless input or failing it, the app. No
+    deciding cause: the PoC. A cause that is the seed's own fault (`rejection.seed_cause`: a
+    refusal before any run, `chain_incomplete` or `no_row`, or api_c, F_c or H_c with no point
+    in Lib) blames the seed, `TARGET_SEED`, before anything else: it is the attempt's cause
+    (`rejection.synth_cause`), not V_spec, and not an app that never started."""
+    if rejmod.seed_cause(v.v_dyn.causes) is not None:
         return TARGET_SEED
     if not v.v_spec.ok:
         return TARGET_APP
@@ -868,10 +868,11 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                         poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v),
                         blamed=rejmod.blamed(rec["blame"]))
                 if rec["blame"] == TARGET_SEED:
-                    # V_dyn refused the seed before any run: no app or PoC can change
-                    # that, so no retry is paid for (recorded above with its cause).
-                    log.warning("  attempt %d.%d: V_dyn refused the seed (%s); the seed stops",
-                                a, b, v.v_dyn.refused)
+                    # V_dyn refused the seed, or Lib lacks a chain point it names: no app or
+                    # PoC can change that, so no retry is paid for (recorded above with its
+                    # cause).
+                    log.warning("  attempt %d.%d: the seed is at fault (%s); it stops",
+                                a, b, rejmod.seed_cause(v.v_dyn.causes))
                     return {"attempts": attempts, "synth": None, "aff_verdict": None,
                             "state": None}
                 why = fb.retry_feedback(v, rec["blame"], seed)
@@ -1763,7 +1764,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                    fixed_run_on=fixed_run_on)
 
         # ---- status-changing mutations + their obfuscations ----
-        # Transitive (P->M->L) seeds mutate the WRAPPER file M, not app.py. Cache
+        # Transitive (P->M->L) seeds with M in the workdir mutate the WRAPPER file M, not
+        # app.py (VCCA excepted: P's call of M.f). Cache
         # M's pristine (rel_path, content) so every mutation transforms a clean
         # copy; each mutant stages its mutated M into the shared sandbox workdir
         # for verification and RESETS it afterwards (see the finally below).

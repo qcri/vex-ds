@@ -329,9 +329,9 @@ def test_the_uninstall_image_keeps_the_version_suffix_and_runs_pip_check(monkeyp
         built["dockerfile"] = (P(cmd[4]) / "Dockerfile").read_text()
         return SimpleNamespace(returncode=0, stdout="", stderr="")
     monkeypatch.setattr(subprocess, "run", fake_run)
-    tag = dockersandbox.ensure_uninstalled_image("vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0", "PyYAML")
-    assert tag == built["tag"] == "vexds-cve:pyyaml_5_3_1_py3_11_no_pyyaml_v0-2-0"
-    assert built["dockerfile"] == ("FROM vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0\n"
+    tag = dockersandbox.ensure_uninstalled_image("vexds-cve:pyyaml_5_3_1_py3_11_v0-2-1", "PyYAML")
+    assert tag == built["tag"] == "vexds-cve:pyyaml_5_3_1_py3_11_no_pyyaml_v0-2-1"
+    assert built["dockerfile"] == ("FROM vexds-cve:pyyaml_5_3_1_py3_11_v0-2-1\n"
                                    f"RUN pip uninstall -y PyYAML && {dockersandbox.pip_check('PyYAML')}\n")
 
 
@@ -526,6 +526,6 @@ def test_the_cve_image_tag_carries_the_extra_reqs():
     from vexds.sandbox import docker as dockersandbox
     plain = dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11")
     pinned = dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11", ["mcp<2"])
-    assert plain == "vexds-cve:terminal_controller_0_1_7_py3_11_v0-2-0"
-    assert pinned != plain and pinned.endswith("_v0-2-0") and "_x" in pinned
+    assert plain == "vexds-cve:terminal_controller_0_1_7_py3_11_v0-2-1"
+    assert pinned != plain and pinned.endswith("_v0-2-1") and "_x" in pinned
     assert pinned == dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11", ["mcp<2"])

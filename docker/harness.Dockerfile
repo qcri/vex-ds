@@ -21,9 +21,9 @@
 # (sandbox/docker.py harness_base_tag); the construction sandbox and
 # store/replay.py share that tag. By hand, from the repo root:
 #   docker build --build-arg PYVER=3.11 -f docker/harness.Dockerfile \
-#       -t vexds-harness:base-py3.11-v0-2-0 .
+#       -t vexds-harness:base-py3.11-v0-2-1 .
 # Refresh after changing framework code:
-#   docker rmi vexds-harness:base-py3.11-v0-2-0
+#   docker rmi vexds-harness:base-py3.11-v0-2-1
 #
 # The interpreter is parameterized: `--build-arg PYVER=3.14` selects the base
 # python. The Docker-backed construction sandbox (sandbox/docker.py) builds one

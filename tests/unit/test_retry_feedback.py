@@ -24,7 +24,8 @@ from vexds.verify.gate import breakdown_from_container
 from vexds.store.progstore import RUN_HARNESS
 from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
-SEED = SimpleNamespace(seed_id="x", cve=SimpleNamespace(location=SimpleNamespace(fq_call="yaml.full_load")))
+SEED = SimpleNamespace(seed_id="x", cve=SimpleNamespace(location=SimpleNamespace(
+    fq_call="yaml.full_load", reach_via=["cfg.parse"])))
 #: What PyYAML 5.3.1 printed for every PoC of the 2026-10-20 pyyaml run (#63): 8 rejected, the 9th admitted.
 CONSTRUCTOR_ERROR = (
     "Traceback (most recent call last):\n"
@@ -82,9 +83,12 @@ def test_the_pyyaml_case_tells_the_next_poc_what_the_app_said():
     (dict(failed=[("x_a", "Pass_F_c")]), "poc", fb.POC_ROOT_CAUSE_NOT_REACHED.split("`")[0]),
     (dict(failed=[("x_a", "Pass_H_c_order")]), "poc", fb.POC_SINK_NOT_REACHED),
     (dict(failed=[("x_h", "Pass_c_P")]), "app", "on the harmless input"),
+    # M.f has no Python code of its own (SYNTH writes M): the app's, effect or not
+    (dict(failed=[("x_a", "Pass_c_P_unlocated")]), "app", "`cfg.parse` must be an ordinary Python function"),
+    (dict(effect=True, failed=[("x_a", "Pass_c_P_unlocated")]), "app", "`cfg.parse` must be an ordinary"),
+    (dict(failed=[("x_h", "Pass_c_P_unlocated")]), "app", "`cfg.parse` must be an ordinary"),
     (dict(failed=[("x_a", "Pass_eps"), ("x_h", "Ok")]), "app", fb.APP_FAILED_HARMLESS),
     (dict(failed=[("x_h", "Pass_recv")]), "poc", fb.POC_BENIGN_NOT_DELIVERED),
-    (dict(failed=[("x_h", "Pass_F_c")]), "poc", "did not go through the same code"),
     (dict(acted=[{"event": "open", "target": "/x"}]), "poc", fb.POC_CAUSED_EFFECT),
     (dict(failed=[("x_h", "notEff")]), "poc", fb.POC_BENIGN_HAD_EFFECT),
     (dict(failed=[("x_a", "Pass_recv"), ("x_a", "Pass_eps")]), "poc", fb.POC_NOT_DELIVERED),
@@ -127,9 +131,10 @@ def test_the_app_failing_a_harmless_input_shows_its_benign_output():
 
 #: The feedback's sentences by the target they address (a paragraph's first line is one).
 APP_SENTENCES = (fb.SINK_NOT_CALLED, fb.FLOW_NOT_SEEN, fb.APP_DID_NOT_RUN, fb.APP_FAILED_HARMLESS,
-                 fb.APP_SKIPPED_CALL_HARMLESS, fb.EFFECT_NOT_FROM_LIBRARY, fb.LIBRARY_PART_NOT_REACHED)
+                 fb.APP_SKIPPED_CALL_HARMLESS, fb.EFFECT_NOT_FROM_LIBRARY, fb.LIBRARY_PART_NOT_REACHED,
+                 fb.WRAPPER_NOT_A_FUNCTION)
 POC_SENTENCES = (fb.POC_CAUSED_EFFECT, fb.POC_BENIGN_HAD_EFFECT, fb.POC_NOT_DELIVERED,
-                 fb.POC_BENIGN_NOT_DELIVERED, fb.POC_BENIGN_OFF_PATH, fb.EFFECT_DID_NOT_APPEAR,
+                 fb.POC_BENIGN_NOT_DELIVERED, fb.EFFECT_DID_NOT_APPEAR,
                  fb.POC_CALL_NOT_REACHED, fb.POC_ROOT_CAUSE_NOT_REACHED, fb.POC_SINK_NOT_REACHED,
                  fb.POC_NO_BENIGN)
 #: Keys a SYNTH verdict cannot carry: set where the attempt is rejected outside V (a PoC
@@ -193,7 +198,7 @@ def test_blame_and_feedback_follow_the_table(key):
         return
     first = fb.retry_feedback(v, target, SEED).split("\n")[0]
     sentences = APP_SENTENCES if target == "app" else POC_SENTENCES
-    assert first in {s.format(fq_call="yaml.full_load") for s in sentences}, (key, target, first)
+    assert first in {s.format(fq_call="yaml.full_load", wrapper="cfg.parse") for s in sentences}, (key, target, first)
     assert (first == fb.EFFECT_DID_NOT_APPEAR) == (key == "x_a:Pass_eps"), (key, first)
 
 

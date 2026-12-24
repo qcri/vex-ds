@@ -487,3 +487,53 @@ def test_transitive_vcnp_vspec_counts_the_call_in_the_wrapper(tmp_path, monkeypa
                      vcnp=mut.vcnp)
     assert bd.v_spec.ok, bd.v_spec.detail
     assert "1 call(s) to `yaml.load`" in bd.v_spec.detail
+
+
+# ---- VCCA with M in the workdir --------------------------------------------
+
+
+#: What `build.run.parent_c_p_calls` gives for the parent: M.f's calls, not yaml.load's.
+C_P_CALLS = [{"qualname": "config_ingest.parse_config",
+              "args": [{"name": "raw", "repr": "b'a: 1'", "literal": True}]}]
+
+
+def _loose_m(tmp_path):
+    work = tmp_path / "work"
+    (work / "config_ingest").mkdir(parents=True)
+    (work / "config_ingest" / "__init__.py").write_text(WRAPPER_M)
+    return work
+
+
+def test_only_an_m_in_the_workdir_takes_the_wrapper_path(tmp_path):
+    """Mohannad's #189 review, 3b, said every synthesized transitive seed is hit. An M packaged
+    under shared/deps is no folder of the workdir, so its VCCA already rewrites app.py; only
+    a loose M (datasets/paper10's snorkel) goes through apply_mutation_transitive."""
+    seed = load_seed(PYYAML_TRANSITIVE)
+    assert resolve_wrapper_file(seed, _loose_m(tmp_path)) is not None
+    packaged = tmp_path / "packaged"
+    (packaged / "shared" / "deps" / "config_ingest").mkdir(parents=True)
+    (packaged / "shared" / "deps" / "config_ingest" / "__init__.py").write_text(WRAPPER_M)
+    assert resolve_wrapper_file(seed, packaged) is None
+
+
+def test_vcca_with_m_in_the_workdir_rewrites_the_apps_call_of_m_f(tmp_path, monkeypatch):
+    """VCCA's constant is read at c_P = M.f, and Args is compared there: with M in the workdir
+    the mutant still rewrote api_c inside M, found no value recorded under its name and was
+    refused. It rewrites P's call of M.f, and V_spec checks app.py."""
+    from types import SimpleNamespace
+    from vexds.verify import gate
+    seed = load_seed(PYYAML_TRANSITIVE)
+    spec = next(m for m in seed.mutations if m.target_justification
+                == VexJustification.vulnerable_code_cannot_be_controlled_by_adversary)
+    mut = apply_mutation_transitive(seed, spec, APP_P, WRAPPER_M, "config_ingest/__init__.py",
+                                    c_p_calls=C_P_CALLS)
+    assert "config_ingest.parse_config(b'a: 1')" in mut.new_source
+    assert mut.wrapper_rel_path is None and "config_ingest/__init__.py" not in mut.file_overrides
+    monkeypatch.setattr(gate, "_sandbox_site_packages", lambda sb: tmp_path)
+    monkeypatch.setattr(gate, "_v_stat_on", lambda *a, **k: SimpleNamespace(ok=True, detail="stub"))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True, detail="stub"))
+    sandbox = SimpleNamespace(workdir=_loose_m(tmp_path), backend="host")
+    just = spec.target_justification
+    bd = gate.verify(sandbox, seed, mut.new_source, expect_affected=False, justification=just)
+    assert bd.v_spec.ok, bd.v_spec.detail
+    assert not gate.verify(sandbox, seed, APP_P, expect_affected=False, justification=just).v_spec.ok

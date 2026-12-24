@@ -25,8 +25,10 @@ share a time. A greedy pass, each step at its earliest execution not before the 
 step's, decides it: an earlier choice never removes a later option. Halt(s):
 Pass(s), and no execution step of σ_c after s runs anywhere in the run (start-up included;
 12-23, Catherine's #189 point 8). eps is not one of them: ¬Eff is its own predicate in
-Table 2. After site: c_P, api_c, F_c and H_c for CNP and VCNIEP (the chain is cut at c_P);
-H_c only for VCNP (its site is inside F_c, so F_c is entered). Blocked(P,x,t) =
+Table 2. After site: c_P, api_c, F_c and H_c for VCNIEP (the chain is cut at c_P); Lib's own
+steps api_c, F_c and H_c for CNP (Lib is absent, but a transitive seed's M is there: when M
+imports Lib inside M.f, the site is the `except ImportError` around P's call of M.f, which has
+started; 12-24); H_c only for VCNP (its site is inside F_c, so F_c is entered). Blocked(P,x,t) =
 Halt(P,x,site) ∧ Err ⊆ Sites_t: a site run at start-up, before recv, does not count.
 
 "During the request" needs no rule of its own: every step comes after recv. An execution
@@ -34,7 +36,11 @@ past the tracer's cap is unrecorded (its `cap` event stands for the first of the
 whose recorded executions all come too early but that was capped is not measured. A point
 the tracer could not locate counts as never executed only where the class's mutation removes
 it (`predicates.removed`: CNP with Lib absent, VCNP's stubbed sink); elsewhere "never
-executes" on it is not measured.
+executes" on it is not measured. Pass is not measured either at a step none of whose points
+can be located (`predicates.nowhere`; `StepNotMeasured.unlocated`): for api_c, F_c and H_c
+Lib lacks it, no app and no PoC can run it, and the seed is at fault; for a transitive seed's
+c_P, M.f has no Python code to trace, and the app is (SYNTH writes M). An entry point still pending (never bound at run time) was just
+never executed.
 """
 
 from __future__ import annotations
@@ -53,6 +59,8 @@ STEPS = (RECV, C_P, API_C, F_C, H_C, EPS)
 SITE = "site"
 #: The suffix of a step's failure name when the step executed, but never in order.
 ORDER = "order"
+#: The suffix of Pass's failure name when none of the step's points can be located.
+UNLOCATED = "unlocated"
 #: cut(t): the step of σ_c each feature-off class disables (VCCA cuts nothing).
 CUT = {"CNP": C_P, "VCNIEP": C_P, "VCNP": F_C}
 
@@ -73,11 +81,12 @@ def steps_t(chain: Chain, cls: str) -> tuple[str, ...]:
 def halted(chain: Chain, step: str, cls: str | None = None) -> tuple[str, ...]:
     """The execution steps of σ_c that must never run once Halt's `step` passed (12-23): every
     step of σ_c after it, eps left out (¬Eff is its own predicate). After `SITE`: from cut(t)
-    on for CNP and VCNIEP ([c_P,] api_c, F_c, H_c), H_c for VCNP (its site is inside F_c,
-    which is entered)."""
+    on for VCNIEP ([c_P,] api_c, F_c, H_c), Lib's steps for CNP (api_c, F_c, H_c: M.f may
+    have started, 12-24), H_c for VCNP (its site is inside F_c, which is entered)."""
     sigma = steps_of(chain)
     if step == SITE:
-        rest = sigma[sigma.index(c_p_step(chain)):] if CUT[cls] == C_P else (H_C,)
+        first = {"CNP": API_C, "VCNIEP": c_p_step(chain), "VCNP": H_C}[cls]
+        rest = sigma[sigma.index(first):]
     else:
         rest = sigma[sigma.index(step) + 1:]
     return tuple(s for s in rest if s not in (RECV, EPS))
@@ -89,11 +98,13 @@ def c_p_step(chain: Chain) -> str:
 
 
 class StepNotMeasured(O.NotMeasured):
-    """A step's executions cannot be read: the step names the failure."""
+    """A step's executions cannot be read: the step names the failure. `unlocated`: because
+    none of its points can be located (`predicates.nowhere`)."""
 
-    def __init__(self, step: str, observation: str, reason: str):
+    def __init__(self, step: str, observation: str, reason: str, unlocated: bool = False):
         super().__init__(observation, reason)
         self.step = step
+        self.unlocated = unlocated
 
 
 @dataclass(frozen=True)
@@ -197,6 +208,12 @@ def _unresolved_note(r: RunRecord, chain: Chain, step: str) -> str:
     return P.unresolved_note(ex, *_roles(chain, step))
 
 
+def _nowhere(r: RunRecord, chain: Chain, step: str) -> str | None:
+    """`predicates.nowhere` of one of σ_c's steps in the code; None for recv, site and eps."""
+    roles = _roles(chain, step)
+    return P.nowhere(O.exec_(r, chain), roles[0]) if roles else None
+
+
 def passes(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Outcome:
     """Pass(P,x,step) on the run, along σ_c, or along σ_t for the feature-off class `cls`
     (where `step` may be `SITE`). eps is the run's first effect event: it must come strictly
@@ -233,6 +250,9 @@ def passes(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Out
             raise StepNotMeasured(s, "Exec", f"{s} after {prev_step} (t={prev}): the tracer's "
                                              "cap was reached: later executions were not recorded")
         if not ex.times:
+            gap = _nowhere(r, chain, s)
+            if gap:
+                raise StepNotMeasured(s, "Exec", gap, unlocated=True)
             what = {RECV: "P did not start or did not receive x"}.get(s, f"{s} never executed")
             return Outcome(False, s, False, what + _unresolved_note(r, chain, s))
         return Outcome(False, s, True,

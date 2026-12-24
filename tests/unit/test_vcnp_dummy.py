@@ -576,9 +576,9 @@ def test_vcnp_image_tag_names_the_refresh_script(monkeypatch):
     script with the files."""
     from vexds.sandbox import docker
     monkeypatch.setattr(docker, "_image_exists", lambda tag: True)
-    args = ("vexds-seed_v0-2-0", {"lib/proto.py": "x = 1\n"}, "/site", "lib")
+    args = ("vexds-seed_v0-2-1", {"lib/proto.py": "x = 1\n"}, "/site", "lib")
     before = docker.ensure_patched_image(*args)
     monkeypatch.setattr(docker, "_REFRESH_SCRIPT", docker._REFRESH_SCRIPT + "\n# changed\n")
     after = docker.ensure_patched_image(*args)
     assert before != after
-    assert before.startswith("vexds-seed_vcnp_") and before.endswith("_v0-2-0")
+    assert before.startswith("vexds-seed_vcnp_") and before.endswith("_v0-2-1")

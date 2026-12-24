@@ -40,8 +40,9 @@ How it traces
 - Python 3.8 to 3.11: `sys.settrace` (and `threading.settrace`, and a wrapped
   `_thread.start_new_thread` for a thread started without `threading`). Its global function sees every
   Python call; it returns a local tracer only for the code objects of the chain functions and of
-  the code holding a sink line or a site, and None (no further events) everywhere else. Line
-  events are switched on (`f_trace_lines`) only in code holding a sink line or a site.
+  the code holding a sink call or a site, and None (no further events) everywhere else. Opcode
+  events are switched on (`f_trace_opcodes`) only in code holding a sink call, line events
+  (`f_trace_lines`) only in code holding a site.
   settrace, not setprofile, for the calls: its global function already sees every call (one
   callback per call, where setprofile adds one per return and per C call), and only a local
   trace function gets the `exception` event that names the error a chain function is left by.
@@ -50,17 +51,32 @@ How it traces
   calls are not seen up to 3.11.
 - Python 3.12+: `sys.monitoring` with its own tool id (every thread, native ones too): PY_START (DISABLE returned for every code
   object that is not a chain function), PY_UNWIND (global by nature), and, set locally on the
-  code objects that need them, PY_RETURN and LINE (DISABLE once a watched line is past its cap). If no
-  tool id is free, the settrace path is used.
+  code objects that need them, PY_RETURN, CALL (a sink; DISABLE returned at every other call
+  instruction) and LINE (a site); DISABLE once a watched point is past its cap. If no tool id is
+  free, the settrace path is used.
+- A sink is hit when its call happens, not when its line starts (Mohannad's #189 review, 2):
+  at the call instruction itself, once the callee and the arguments are evaluated, whatever the
+  callee is (Python or C) and whether or not it raises. `f(a) if a else None`, a call after
+  `and`/`or`, a one-line `if` or a comprehension over nothing is no hit. The instruction is
+  found by compiling the source again with each sink call moved to a line of its own
+  (`_call_forms`). Limits: from 3.11 on, a sink that is itself a decorator (`@f(x)`), and from
+  3.12 on one that is a `with` item, is hit a second time when the decorator is applied or the
+  block exits (one instruction more at the same place; never without the first). A code object
+  that does not match its source compiled again falls back to the call's lines, as does the
+  settrace path on 3.12+.
 - Functions are matched by file (realpath) and first line (the first decorator's line, which
   is co_firstlineno for a decorated def, or the def line) and co_name, resolved from the
   source with `ast` at start. The entry point (`fq_call`) is followed through re-exports
   (`from .env import Template`, `import a.b as c`, star imports, `X = Y`) and base classes. When
-  that fails, it is resolved at run time, at the first call made once an object is at
-  fq_call in sys.modules (looked up through `__dict__` only, no getattr hooks run), whatever
-  the called code's name: `safe_load = _inst.load` is traced from its first call. While an
-  entry point is pending, every call looks (a few dict lookups; on 3.12+ no code object is
-  DISABLEd for PY_START meanwhile), and `sys.monitoring.restart_events()` follows a
+  that fails, it is resolved at run time, once an object is at fq_call in sys.modules
+  (looked up through `__dict__` only, no getattr hooks run), whatever its code's name:
+  `safe_load = _inst.load` is traced from its first call. While an entry point is pending, the
+  look is made whenever code of its own top package (Lib's; M's for a pending consumer call)
+  starts, and when a module body or a `__getattr__` of it ends, and at no other call
+  (Catherine's #189 review, A). So an object defined elsewhere (another distribution's function
+  Lib re-exports) is found when the Lib code that binds it ends. One with no Python code (a C function), or put there outside
+  Lib's code and never seen, resolves `found: false` without `pending`: its calls are not
+  measured, not "never made". On 3.12+ `sys.monitoring.restart_events()` follows a
   resolution. A call made before the object is at fq_call is not one of its calls.
 
 The config (JSON): `out`, `lib_top`, `lib_dist` (Lib's distribution: its RECORD says which
@@ -109,11 +125,14 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
 
 import ast
 import atexit
+import io
 import itertools
 import json
 import os
+import re
 import sys
 import time
+import types
 
 try:
     import _thread
@@ -250,6 +269,77 @@ def sink_calls(root, names):
     for st in root.body:
         visit(st, None, ())
     return sorted(out, key=lambda x: (x[0].lineno, x[0].col_offset))
+
+
+def _all_codes(code):
+    """A code object and every one nested in it."""
+    yield code
+    for k in code.co_consts:
+        if hasattr(k, "co_code"):
+            for c in _all_codes(k):
+                yield c
+
+
+def _call_ops():
+    """The opcodes that make a call. 3.11 has two per call, PRECALL then CALL: the first."""
+    import opcode
+    names = ("CALL_FUNCTION", "CALL_FUNCTION_KW", "CALL_FUNCTION_EX", "CALL_METHOD", "CALL_KW",
+             "PRECALL" if "PRECALL" in opcode.opmap else "CALL")
+    return frozenset(opcode.opmap[n] for n in names if n in opcode.opmap)
+
+
+def _call_offsets(code, ops):
+    """The offsets of a code object's call instructions, in order."""
+    co = code.co_code
+    return [i for i in range(0, len(co), 2) if co[i] in ops]
+
+
+def _form(code, offsets):
+    """What tells one code object from another of the same line and name (two lambdas on one
+    line), and is the same when its source is compiled again with other line numbers."""
+    co = code.co_code
+    return (tuple(co[i] for i in offsets), code.co_names, code.co_varnames, code.co_freevars)
+
+
+def _call_forms(tree, path, calls):
+    """Which call instructions are the sink calls: `calls` = [(ast.Call, mark)] in the module
+    `tree`. Compiles the tree with each sink call on a line of its own, past the file's end,
+    so that the call instructions on that line are that call's: exact on every version (3.8 to
+    3.10 keep no column positions, and `and`/`or`/`if` share a line). Returns
+    {(co_firstlineno, co_name): [(form, {n: [mark]})]}, n counting the code object's call
+    instructions; every code object of the module is there. {} when it does not compile."""
+    import dis
+    last = max([getattr(n, "end_lineno", None) or 0 for n in ast.walk(tree)] or [0])
+    ops, marks, lines, moved, out = _call_ops(), {}, {}, [], {}
+    try:
+        for call, mark in calls:
+            seen = id(call) in lines                  # a call in two of the sink's functions
+            own = lines.setdefault(id(call), last + 1 + len(lines))
+            marks.setdefault(own, []).append(mark)
+            if seen:
+                continue
+            # The callee too: a method call's instruction takes the attribute's last line.
+            for n in (call, call.func):
+                moved.append((n, n.lineno, n.col_offset, n.end_lineno, n.end_col_offset))
+                n.lineno = n.end_lineno = own
+                n.col_offset, n.end_col_offset = 0, 1
+        for code in _all_codes(compile(tree, path, "exec", dont_inherit=True)):
+            starts = list(dis.findlinestarts(code))
+            offsets, at, k, line = _call_offsets(code, ops), {}, 0, None
+            for n, offset in enumerate(offsets):
+                while k < len(starts) and starts[k][0] <= offset:
+                    line = starts[k][1]
+                    k += 1
+                if line in marks:
+                    at[n] = marks[line]
+            out.setdefault((code.co_firstlineno, code.co_name), []).append(
+                (_form(code, offsets), at))
+    except Exception:
+        return {}
+    finally:
+        for n, line, col, end, end_col in reversed(moved):
+            n.lineno, n.col_offset, n.end_lineno, n.end_col_offset = line, col, end, end_col
+    return out
 
 
 def _guard_test(test):
@@ -525,15 +615,25 @@ class Resolver(object):
 # --------------------------------------------------------------------------------------------
 
 class _Code(object):
-    """What the tracer does with one code object: its chain roles and its watched lines."""
-    __slots__ = ("roles", "lines", "exact", "tracer", "comp")
+    """What the tracer does with one code object: its chain roles, its watched lines (sites)
+    and the sink calls in it."""
+    __slots__ = ("roles", "lines", "exact", "sinks", "forms")
 
     def __init__(self):
         self.roles = []          # [_Role]
         self.lines = {}          # line -> [mark], mark = (role, fn, file, report_line, callee)
         self.exact = None        # the code object itself, for one resolved at run time
-        self.tracer = None       # settrace: the line-only local tracer
-        self.comp = False        # a list/set/dict comprehension's own code (up to 3.11)
+        self.sinks = []          # [(first line, last line, mark)]
+        self.forms = {}          # its file's `_call_forms`
+
+
+class _Watch(object):
+    """What is watched in one code object: `points` {offset of a call instruction: [mark]}
+    and `lines` {line: [mark]}; `tracer`: settrace's local tracer for them."""
+    __slots__ = ("code", "points", "lines", "tracer")
+
+    def __init__(self, code, points, lines):
+        self.code, self.points, self.lines, self.tracer = code, points, lines, None
 
 
 class _Role(object):
@@ -545,19 +645,18 @@ class _Role(object):
 
 class _Act(object):
     """One activation of a chain function (a generator's lasts until it finishes)."""
-    __slots__ = ("aid", "roles", "code", "gen", "exc", "exc_at", "local")
+    __slots__ = ("aid", "roles", "code", "gen", "exc", "at", "local")
 
     def __init__(self, aid, roles, code):
         self.aid, self.roles, self.code = aid, roles, code
         self.gen = bool(code.co_flags & _CO_GEN)
         self.exc = None          # settrace: the last exception seen in the frame
-        self.exc_at = -1         # and the instruction it was seen at
+        self.at = None           # and the last instruction a generator ran since then
         self.local = None
 
 
 _UNSEEN = object()
 _MISSING = object()
-_CANDIDATE = object()
 
 _FD = None
 _PID = 0
@@ -569,9 +668,9 @@ _FILES = {}              # co_filename -> table or None (cache)
 _ACTIVE = {}             # id(frame) -> _Act
 _COUNTS = {}             # (role, fn) -> calls seen
 _LINE_COUNTS = {}        # (role, file, line) -> hits seen
-_PENDING = []            # calls left to resolve at run time: [(role, fq, names, reason)]
-_PENDING_NAMES = frozenset()
-_PENDING_SEEN = {}       # fq -> the object last seen at it (resolved, or not resolvable)
+_PENDING = []            # calls left to resolve at run time: [(role, fq, reason)]
+_PENDING_SEEN = {}       # pending call -> the object with no Python code last seen at it
+_PENDING_FILES = {}      # co_filename -> `_pending_code` (cache)
 _SPLITS = {}             # fq -> [(module name, [attribute, ...]), ...], longest module first
 _NEXT_ID = itertools.count()
 _REPR = None
@@ -582,7 +681,7 @@ _INSTALLED = [False]
 _BACKEND = [None]
 _TOOL = [None]
 _MON_CODES = {}          # id(code) -> code, keeps them alive (monitoring)
-_LINE_CODES = {}         # id(code) -> _Code (monitoring LINE)
+_WATCHES = {}            # id(code) -> _Watch (which keeps the code alive)
 _ROLE_CODES = {}         # id(code) -> code (monitoring PY_RETURN / PY_UNWIND)
 _TLS = None
 _CANARY = {"paths": {}, "ids": set()}
@@ -741,13 +840,59 @@ def _leaf(x, memo):
     return s
 
 
+#: A memory address in a repr (`<app.Session object at 0x7f..>`): it differs on every run.
+_ADDRESS = re.compile(r" at 0x[0-9a-fA-F]+")
+
+
+def _contents():
+    """(type, reader of its data) for the types whose data is not in their attributes."""
+    return ((dict, lambda x: dict(dict.items(x))), (list, lambda x: list(list.__iter__(x))),
+            (tuple, lambda x: tuple(tuple.__iter__(x))), (set, lambda x: set(set.__iter__(x))),
+            (frozenset, lambda x: frozenset(frozenset.__iter__(x))),
+            (io.BytesIO, io.BytesIO.getvalue), (io.StringIO, io.StringIO.getvalue),
+            (memoryview, memoryview.tobytes), (types.MethodType, lambda x: x.__self__))
+
+
+def _state(x):
+    """The data of an object whose repr holds an address: its `__dict__`, its `__slots__`, and
+    its contents (`_contents`: a container subclass's items, an in-memory stream's bytes, a
+    bound method's object), read through the types' own descriptors, so that no property and
+    no `__getattr__` of the user's runs. [] when nothing can be read (a lock, a C object)."""
+    t = type(x)
+    out, attrs, own_dict = [], {}, False
+    for k in type.__dict__["__mro__"].__get__(t):
+        d = type.__dict__["__dict__"].__get__(k)
+        get = d.get("__dict__")
+        if not own_dict and type(get) in (types.GetSetDescriptorType, types.MemberDescriptorType):
+            own_dict = True
+            attrs.update(get.__get__(x) or {})
+        if "__slots__" in d:
+            for name, slot in d.items():
+                if type(slot) is types.MemberDescriptorType:
+                    try:
+                        attrs[name] = slot.__get__(x)
+                    except AttributeError:
+                        pass                             # never set
+    if attrs:
+        out.append(attrs)
+    for base, read in _contents():
+        if issubclass(t, base):
+            try:
+                out.append(read(x))
+            except ValueError:
+                pass                                     # a closed stream
+    return out
+
+
 class _Walk(object):
     """One whole repr's state: the ids of the containers being printed, the items left,
     the leaf reprs made (`memo`), and whether the capped repr (reprlib, `chars`) would print
-    the very same text (`fits`: nothing elided, no cycle)."""
-    __slots__ = ("path", "left", "memo", "fits", "chars")
+    the very same text (`fits`: nothing elided, no cycle, no address dropped). `objects`:
+    each object whose data was printed (`_state`), id -> (its number, the object)."""
+    __slots__ = ("path", "left", "memo", "fits", "chars", "objects")
 
     def __init__(self, memo, chars):
+        self.objects = {}
         self.path, self.left, self.memo, self.fits = set(), FULL_REPR_ITEMS, memo, True
         self.chars = max(16, chars) if chars else sys.maxsize
 
@@ -760,10 +905,17 @@ def _whole(x, w, depth=0):
     the builtin repr prints it (Catherine's #189 review, point 3). Raises when a repr raises,
     on RecursionError (nesting deeper than the stack), or `_Unmade`. `w.fits` turns False
     where reprlib's caps (`_new_repr`) would elide: a string, int or other repr longer than
-    `w.chars`, a container past level 3 or holding more than 10 items, a cycle."""
+    `w.chars`, a container past level 3 or holding more than 10 items, a cycle.
+    A repr that holds a memory address is printed without it, followed by the object's own
+    data (`_by_data`)."""
     t = type(x)
     if t not in _EMPTY:
-        s = repr(x) if (t is str or t is int) else _leaf(x, w.memo)
+        if t is str or t is int:
+            s = repr(x)
+        else:
+            s = _leaf(x, w.memo)
+            if _ADDRESS.search(s):
+                return _by_data(x, s, w, depth)
         if len(s) > w.chars:
             w.fits = False
         return s
@@ -801,10 +953,26 @@ def _whole(x, w, depth=0):
         w.path.discard(i)
 
 
+def _by_data(x, s, w, depth):
+    """The text of an object whose repr `s` holds an address (the default repr, or a class's
+    own): `s` without the address (it names the type) and the object's data (`_state`), so
+    that the same data at another address is equal and other data in the same class is not
+    (Catherine's #189 review, B; Mohannad's 3c). An object met again is its number: a cycle
+    ends, and one shared by many is walked once. With nothing to read (a function, a lock, a
+    C object) `s` alone is left, and two such objects are equal whatever C state they hold."""
+    w.fits = False
+    seen = w.objects.get(id(x))
+    if seen is not None:
+        return "<#%d>" % seen[0]
+    w.objects[id(x)] = (len(w.objects), x)
+    return _ADDRESS.sub("", s) + "".join(_whole(d, w, depth) for d in _state(x))
+
+
 def _full_repr(value, memo=None):
     """The whole value's repr (`_whole`: no depth limit, cycles printed as the builtin repr
     does), or None when it cannot be made: a repr that raises, a nesting deeper than the
-    stack allows (RecursionError), or more than `FULL_REPR_ITEMS` items."""
+    stack allows (RecursionError), or more than `FULL_REPR_ITEMS` items (a flat list over
+    500k items too): its hash is then not measured, and Args rejects."""
     try:
         return _whole(value, _Walk({} if memo is None else memo, None))
     except Exception:
@@ -1046,9 +1214,9 @@ def _enter(frame, code, c):
 
 
 def _hit(marks):
-    """A watched line ran: one `line` event per mark, for every hit up to calls_per_function
+    """A watched sink call or site line ran: one `line` event per mark, for every hit up to calls_per_function
     (a sink hit during the request must be seen after startup's), then one `cap` event per
-    point. True when every mark of the line is past its cap (monitoring: DISABLE it there, so
+    point. True when every mark of the point is past its cap (monitoring: DISABLE it there, so
     the `end` event's count of dropped hits is a lower bound on 3.12+)."""
     cap = _CAPS["calls_per_function"]
     done = True
@@ -1078,7 +1246,8 @@ def _hit(marks):
 def _returned(act, value):
     if act.roles:
         try:
-            result = _reprs(value, {})[0]
+            chars = _CAPS["repr_chars"]          # the capped repr only: no hash is kept
+            result = _new_repr(chars, {}).repr(value)[:chars]
         except Exception:
             result = "<unreadable>"
         for r in act.roles:
@@ -1103,8 +1272,7 @@ def _index_file(filename):
 
 
 def _lookup(code):
-    """The _Code of a code object; None; or _CANDIDATE (maybe the entry point, still to be
-    resolved at run time)."""
+    """The _Code of a code object, or None."""
     table = _FILES.get(code.co_filename, _UNSEEN)
     if table is _UNSEEN:
         table = _index_file(code.co_filename)
@@ -1114,9 +1282,32 @@ def _lookup(code):
             c = table.get(_MODULE_KEY)
         if c is not None and (c.exact is None or c.exact is code):
             return c
-    if _PENDING and (code.co_name in _PENDING_NAMES or _pending_appeared()):
-        return _CANDIDATE
     return None
+
+
+def _watch(c, code):
+    """The `_Watch` of a code object, made once."""
+    w = _WATCHES.get(id(code))
+    if w is not None:
+        return w
+    points, lines = {}, c.lines
+    if c.sinks:
+        offsets = _call_offsets(code, _call_ops())
+        form = _form(code, offsets)
+        same = [at for f, at in c.forms.get((code.co_firstlineno, code.co_name), ()) if f == form]
+        if _TOOL[0] is None and sys.version_info >= (3, 12):
+            same = []            # settrace there gives no reliable opcode events
+        for at in same:
+            for n, marks in at.items():
+                points.setdefault(offsets[n], []).extend(marks)
+        if not same:
+            # No call instruction to watch: the call's lines, so that it is not missed.
+            lines = {ln: list(marks) for ln, marks in c.lines.items()}
+            for first, last, mark in c.sinks:
+                for ln in range(first, last + 1):
+                    lines.setdefault(ln, []).append(mark)
+    w = _WATCHES[id(code)] = _Watch(code, points, lines)
+    return w
 
 
 def _code_for(realfile, keys, exact=None):
@@ -1187,18 +1378,22 @@ def _object_at(fq):
     return _MISSING, None, None
 
 
-def _pending_appeared():
-    """Whether the object at a pending fq_call appeared (or changed) since the last look: a
-    few dict lookups per pending entry, done at every call while one is pending, so that an
-    entry point bound at import time (`safe_load = _inst.load`) is resolved at its own first
-    call, whatever its code's name (Catherine's #189 review, point 2)."""
-    found = False
-    for p in _PENDING:
-        obj = _object_at(p[1])[0]
-        if obj is not _MISSING and _PENDING_SEEN.get(p[1], _MISSING) is not obj:
-            _PENDING_SEEN[p[1]] = obj
-            found = True
-    return found
+#: The code that binds a module's names: when it ends, a pending call's object may be there.
+_BINDERS = frozenset(["<module>", "__getattr__"])
+
+
+def _pending_code(frame):
+    """Whether the frame runs code of a pending call's own top package: by its module's name,
+    so a wrapper M staged beside app.py counts as well as an installed one."""
+    filename = frame.f_code.co_filename
+    known = _PENDING_FILES.get(filename)
+    if known is None:
+        name = frame.f_globals.get("__name__")
+        top = name.partition(".")[0] if isinstance(name, str) else None
+        known = any(top == p[1].partition(".")[0] for p in _PENDING)
+        if not filename.startswith("<"):         # `<string>` is any module's generated code
+            _PENDING_FILES[filename] = known
+    return known
 
 
 def _runtime_targets(fq):
@@ -1227,28 +1422,35 @@ def _runtime_targets(fq):
     return []
 
 
-def _runtime_resolve(code):
-    """Resolve every pending entry whose object is now at its fq_call (not only the one
-    whose name `code` bears: the object can be bound under another name), then look `code`
-    up again. On 3.12+, the events DISABLEd before are restarted once a point resolves."""
-    global _PENDING_NAMES
+def _look():
+    """Resolve every pending call whose object is now at its fq_call. On 3.12+, the events
+    DISABLEd before are restarted once a point resolves."""
     resolved = False
     for p in list(_PENDING):
-        role, fq, names, _reason = p
+        role, fq, _reason = p
+        obj = _object_at(fq)[0]
+        if obj is _MISSING or _PENDING_SEEN.get(p, _MISSING) is obj:
+            continue
         targets = _runtime_targets(fq)
         if not targets:
+            if callable(obj):                    # not a placeholder (`load = None`)
+                _PENDING_SEEN[p] = obj
+                _emit("resolve", {"role": role, "fn": fq, "found": False, "reason":
+                                  "the %s at %s has no Python code: its calls cannot be traced"
+                                  % (type(obj).__name__, fq)})
             continue
         for tcode, owner, target in targets:
             real = _realpath(tcode.co_filename)
             c = _code_for(real, [(tcode.co_firstlineno, tcode.co_name)], exact=tcode)
             c.roles.append(_Role(role, fq, owner))
+            _MON_CODES.pop(id(tcode), None)      # prepared before, without this role
             rec = {"role": role, "fn": fq, "found": True, "how": "runtime", "file": real,
                    "line": tcode.co_firstlineno, "target": target}
             if owner is not None:
                 rec["owner"] = "%s.%s" % owner
             _emit("resolve", rec)
         _PENDING.remove(p)
-        _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[2])
+        _PENDING_FILES.clear()
         _FILES.clear()
         resolved = True
     if resolved and _TOOL[0] is not None:
@@ -1258,8 +1460,6 @@ def _runtime_resolve(code):
             sys.monitoring.restart_events()
         except Exception:
             pass
-    c = _lookup(code)
-    return None if c is _CANDIDATE else c
 
 
 # ---- Python 3.8 to 3.11: settrace ------------------------------------------------------------
@@ -1277,25 +1477,37 @@ _RET_OPS, _YIELD_OPS, _YIELD_FROM = frozenset(), frozenset(), -1
 
 def _gtrace(frame, event, arg, _files_get=_FILES.get):
     # The hot path: every Python call of the process comes here. Code that is not traced (its
-    # file has nothing to trace, or not this code object) and no entry point left to resolve
-    # at run time: done, without a further call.
+    # file has nothing to trace, or not this code object), and not of a pending call's package:
+    # done.
     code = frame.f_code
     table = _files_get(code.co_filename, _UNSEEN)
     if table is None or (table is not _UNSEEN and code.co_name != "<module>"
                          and (code.co_firstlineno, code.co_name) not in table):
-        if not _PENDING_NAMES:
+        if (not _PENDING or _PENDING_FILES.get(code.co_filename) is False
+                or not _pending_code(frame)):
             return None
     try:
+        looking = _PENDING and _pending_code(frame)
+        if looking:
+            _look()
         c = _lookup(code)
-        if c is None:
-            return None
-        if c is _CANDIDATE:
-            c = _runtime_resolve(code)
-            if c is None:
-                return None
-        return _frame_tracer(frame, code, c)
+        if c is not None:
+            return _frame_tracer(frame, code, c)
+        if looking and code.co_name in _BINDERS:
+            frame.f_trace_lines = False
+            return _look_tracer
     except Exception:
         return None
+
+
+def _look_tracer(frame, event, arg):
+    """The local tracer of a `_BINDERS` code while a call is pending: looks when it ends."""
+    if event == "return":
+        try:
+            _look()
+        except Exception:
+            pass
+    return _look_tracer
 
 
 def _frame_tracer(frame, code, c):
@@ -1303,68 +1515,53 @@ def _frame_tracer(frame, code, c):
     act = _ACTIVE.get(fid)
     if act is not None and act.code is code:        # a generator resumed
         act.exc = None
+        frame.f_trace_opcodes = bool(_watch(c, code).points)
         return act.local
     act = _enter(frame, code, c) if c.roles else None
+    w = _watch(c, code)
+    if act is None and not (w.points or w.lines):
+        return None
+    frame.f_trace_opcodes = bool(w.points)
+    frame.f_trace_lines = bool(w.lines)
     if act is None:
-        if not c.lines:
-            return None
-        if c.tracer is None:
-            c.tracer = _comp_tracer(c.lines) if c.comp else _line_tracer(c.lines)
-        frame.f_trace_lines = True
-        return c.tracer
-    act.local = _act_tracer(act, c.lines)
-    frame.f_trace_lines = bool(c.lines)
+        if w.tracer is None:
+            w.tracer = _watch_tracer(w.points, w.lines)
+        return w.tracer
+    act.local = _act_tracer(act, w.points, w.lines)
     _ACTIVE[fid] = act
     return act.local
 
 
-def _line_tracer(lines):
-    def local(frame, event, arg):
-        if event == "line":
-            try:
-                m = lines.get(frame.f_lineno)
-                if m is not None:
-                    _hit(m)
-            except Exception:
-                pass
-        return local
-    return local
-
-
-def _comp_tracer(lines):
-    """A comprehension's code (up to 3.11): its first line event is the code's entry, which
-    fires over an empty iterable too; the hits are the line events after it (one at the
-    loop's head before each item)."""
-    entered = set()
-
+def _watch_tracer(points, lines):
     def local(frame, event, arg):
         try:
-            if event == "line":
-                fid = id(frame)
-                if fid not in entered:
-                    entered.add(fid)
-                    return local
-                m = lines.get(frame.f_lineno)
-                if m is not None:
-                    _hit(m)
-            elif event == "return":
-                entered.discard(id(frame))
+            m = (points.get(frame.f_lasti) if event == "opcode" else
+                 lines.get(frame.f_lineno) if event == "line" else None)
+            if m is not None:
+                _hit(m)
         except Exception:
             pass
         return local
     return local
 
 
-def _act_tracer(act, lines):
+def _act_tracer(act, points, lines):
     def local(frame, event, arg):
         try:
-            if event == "line":
+            if event == "opcode":
+                act.at = frame.f_lasti
+                m = points.get(act.at)
+                if m is not None:
+                    _hit(m)
+            elif event == "line":
                 m = lines.get(frame.f_lineno)
                 if m is not None:
                     _hit(m)
             elif event == "exception":
                 act.exc = arg[1] if arg[1] is not None else arg[0]
-                act.exc_at = frame.f_lasti
+                act.at = None
+                if act.gen:
+                    frame.f_trace_opcodes = True     # `_leave`: whether it yields after this
             elif event == "return":
                 _leave(frame, act, arg)
         except Exception:
@@ -1376,11 +1573,11 @@ def _act_tracer(act, lines):
 def _leave(frame, act, value):
     """A 'return' event: a return, a yield (a generator suspended, not ended), or an exception
     leaving the frame. The frame stopped on a return instruction for a return; on a yield for
-    a yield, and also for an exception thrown in at that yield (gen.close()): from 3.10 the
-    frame's last instruction is put back to where the exception was raised after any cleanup
-    (with, finally) ran, so the exception left the frame when it was seen at that very
-    instruction. (Limit: an exception thrown in, caught, and followed by a yield at the same
-    instruction reads as leaving the frame.)"""
+    a yield, and also for an exception thrown in at that yield (gen.close(), gen.throw()):
+    from 3.10 the frame's last instruction is put back to where the exception was raised after
+    any cleanup (with, finally) ran. So once an exception was seen, the frame is suspended only
+    when the yield itself is the last instruction that ran since (`act.at`): a generator that
+    catches a throw() and yields again is still one call (Catherine's #189 review)."""
     co = act.code.co_code
     i = frame.f_lasti
     op = co[i] if 0 <= i < len(co) else None
@@ -1390,8 +1587,9 @@ def _leave(frame, act, value):
         return
     # Up to 3.10 a frame suspended in `yield from` / `await` stops just before its YIELD_FROM
     # (it runs it again when resumed).
-    if act.gen and (op in _YIELD_OPS or (i + 2 < len(co) and co[i + 2] == _YIELD_FROM)) \
-            and not (act.exc is not None and act.exc_at == i):
+    at = i if op in _YIELD_OPS else (
+        i + 2 if i + 2 < len(co) and co[i + 2] == _YIELD_FROM else None)
+    if act.gen and at is not None and (act.exc is None or act.at == at):
         return                                       # suspended
     _ACTIVE.pop(id(frame), None)
     _raised(act, act.exc if act.exc is not None else value)
@@ -1429,24 +1627,20 @@ def _mon_prepare(code, c):
     if c.roles:
         ev |= mon.events.PY_RETURN
         _ROLE_CODES[id(code)] = code
-    if c.lines:
-        ev |= mon.events.LINE
-        _LINE_CODES[id(code)] = c
+    w = _watch(c, code)
+    ev |= (mon.events.CALL if w.points else 0) | (mon.events.LINE if w.lines else 0)
     if ev:
         mon.set_local_events(_TOOL[0], code, ev)
 
 
 def _mon_start(code, offset):
     try:
+        looking = _PENDING and _pending_code(sys._getframe(1))
+        if looking:
+            _look()
         c = _lookup(code)
-        if c is _CANDIDATE:
-            c = _runtime_resolve(code)
-            if c is None:
-                return None                          # keep looking at it
         if c is None:
-            # While an entry point is pending, every code keeps calling back (as settrace's
-            # global function sees every call): the object at fq_call may appear at any call.
-            return None if _PENDING else sys.monitoring.DISABLE
+            return None if looking else sys.monitoring.DISABLE
         _mon_prepare(code, c)
         if not c.roles:
             return sys.monitoring.DISABLE
@@ -1462,7 +1656,11 @@ def _mon_start(code, offset):
 def _mon_return(code, offset, retval):
     try:
         if id(code) not in _ROLE_CODES:
-            return sys.monitoring.DISABLE
+            if (not _PENDING or code.co_name not in _BINDERS
+                    or not _pending_code(sys._getframe(1))):
+                return sys.monitoring.DISABLE
+            _look()
+            return None
         act = _ACTIVE.pop(id(sys._getframe(1)), None)
         if act is not None and act.code is code:
             _returned(act, retval)
@@ -1481,11 +1679,23 @@ def _mon_unwind(code, offset, exc):
         pass
 
 
+def _mon_call(code, offset, callable_, arg0):
+    try:
+        w = _WATCHES.get(id(code))
+        if w is not None:
+            m = w.points.get(offset)
+            if m is not None and not _hit(m):
+                return None
+    except Exception:
+        pass
+    return sys.monitoring.DISABLE
+
+
 def _mon_line(code, line):
     try:
-        c = _LINE_CODES.get(id(code))
-        if c is not None:
-            m = c.lines.get(line)
+        w = _WATCHES.get(id(code))
+        if w is not None:
+            m = w.lines.get(line)
             if m is not None and not _hit(m):
                 return None
     except Exception:
@@ -1509,8 +1719,11 @@ def _start_monitoring():
     mon.register_callback(tool, E.PY_START, _mon_start)
     mon.register_callback(tool, E.PY_RETURN, _mon_return)
     mon.register_callback(tool, E.PY_UNWIND, _mon_unwind)
+    mon.register_callback(tool, E.CALL, _mon_call)
     mon.register_callback(tool, E.LINE, _mon_line)
-    mon.set_events(tool, E.PY_START | E.PY_UNWIND)
+    # PY_RETURN of every code only while a call is pending (`_look`); a chain function's own
+    # is set on its code (`_mon_prepare`).
+    mon.set_events(tool, E.PY_START | E.PY_UNWIND | (E.PY_RETURN if _PENDING else 0))
     return True
 
 
@@ -1773,14 +1986,12 @@ def _audit(event, args):
 def _resolve_config(cfg, lib_found):
     """Resolve the chain (root causes, sinks, entry point, consumer calls, sites) into
     _TABLES, writing one `resolve` event per configured item."""
-    global _PENDING_NAMES
     res = Resolver(installed_dirs())
     _resolve_root_causes(res, cfg, lib_found)
     if isinstance(cfg.get("sink"), dict):
         _resolve_sinks(res, cfg, lib_found)
     _resolve_calls(res, cfg, lib_found)
     _resolve_sites(res, cfg)
-    _PENDING_NAMES = frozenset(n for q in _PENDING for n in q[2])
 
 
 def _resolve_root_causes(res, cfg, lib_found):
@@ -1813,6 +2024,7 @@ def _resolve_sinks(res, cfg, lib_found):
     """The sink's own functions and the calls in them (they need not be root causes)."""
     sink = cfg["sink"]
     names = set(sink.get("calls") or ())
+    held = {}                     # realpath -> (path, [(call, mark)], [_Code])
     for sf in sink.get("functions") or []:
         qual = sf.get("function", "")
         real, node, why = _find_def(res, sf.get("file", ""), qual, lib_found, cfg.get("lib_top"))
@@ -1832,19 +2044,20 @@ def _resolve_sinks(res, cfg, lib_found):
             mark = ("sink", qual, real, call.lineno, text)
             end = getattr(call, "end_lineno", None) or call.lineno
             # A call inside a list/set/dict comprehension runs in the comprehension's own
-            # code up to 3.11, and only there: the enclosing code's line event fires when
-            # the comprehension is built, over an empty iterable too (titiler's `gens=[]`).
-            # From 3.12 comprehensions are inlined (PEP 709): the enclosing code holds the
-            # call, and a comprehension on one line is reported when it starts, whether or
-            # not it iterates (a limit of line events).
+            # code up to 3.11; from 3.12 comprehensions are inlined (PEP 709).
             inner = comps and sys.version_info < (3, 12)
             c = _code_for(real, code_keys(comps[-1] if inner else
                                           (scope if scope is not None else node)))
-            c.comp = c.comp or bool(inner)
-            for ln in range(call.lineno, end + 1):
-                c.lines.setdefault(ln, []).append(mark)
+            c.sinks.append((call.lineno, end, mark))
+            path, marked, codes = held.setdefault(real, (res.find_file(sf["file"]), [], []))
+            marked.append((call, mark))
+            codes.append(c)
             _emit("resolve", {"role": "sink", "fn": qual, "found": True, "callee": text,
                               "file": real, "line": call.lineno})
+    for path, marked, codes in held.values():
+        forms = _call_forms(res.tree(path), path, marked)
+        for c in codes:
+            c.forms = forms
 
 
 def _resolve_calls(res, cfg, lib_found):
@@ -1956,7 +2169,7 @@ def _resolve_entry(res, fq, class_ctor, role="entry"):
         else:
             why = "%s is a module" % fq
     if not targets:
-        _PENDING.append((role, fq, frozenset([fq.rpartition(".")[2], "__init__", "__new__"]), why))
+        _PENDING.append((role, fq, why))
         _emit("resolve", {"role": role, "fn": fq, "found": False, "pending": True,
                           "reason": why + "; resolved at run time when first called"})
         return
@@ -2022,15 +2235,20 @@ def _after_fork():
 
 
 def _at_exit():
-    global _PENDING_NAMES
     cap = _CAPS["calls_per_function"]
     dropped = {"%s %s" % k: n - cap for k, n in _COUNTS.items() if n > cap}
     dropped.update(("%s %s:%s" % k, n - cap) for k, n in _LINE_COUNTS.items() if n > cap)
-    for role, fq, _names, why in list(_PENDING):
-        _emit("resolve", {"role": role, "fn": fq, "found": False,
-                          "reason": why + "; not seen at run time"})
-    del _PENDING[:]                  # the last resolve decides: none after this one
-    _PENDING_NAMES = frozenset()
+    for p in list(_PENDING):             # the last resolve decides: none after these
+        role, fq, why = p
+        if callable(_object_at(fq)[0]):
+            if p not in _PENDING_SEEN:
+                _emit("resolve", {"role": role, "fn": fq, "found": False, "reason":
+                                  "the object at %s was put there outside Lib's code: its calls "
+                                  "were not traced" % fq})
+        else:
+            _emit("resolve", {"role": role, "fn": fq, "found": False, "pending": True,
+                              "reason": why + "; not seen at run time"})
+    del _PENDING[:]
     _emit("end", {"dropped": dropped})
 
 

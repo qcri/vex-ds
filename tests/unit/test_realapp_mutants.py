@@ -498,7 +498,7 @@ def test_a_refused_cnp_names_what_pip_check_found(monkeypatch):
     monkeypatch.setattr(dockersandbox, "docker_build",
                         lambda *a, **k: SimpleNamespace(returncode=1, stderr=stderr))
     with pytest.raises(RuntimeError) as exc:
-        dockersandbox.ensure_uninstalled_image("vexds-cve:x_v0-2-0", "fsspec")
+        dockersandbox.ensure_uninstalled_image("vexds-cve:x_v0-2-1", "fsspec")
     assert str(exc.value) == ("image without fsspec failed to build: pip check: "
                               "s3fs 2024.9.0 requires fsspec==2024.9.0.*, which is not installed.")
 

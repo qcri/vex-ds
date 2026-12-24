@@ -5,11 +5,17 @@ predicate of a row is required; one that cannot be evaluated (a collector gave n
 so the sample is rejected, naming it.
 
     class     x_a                  x_h
-    affected  Exploit              Pass(H_c); Ok; notEff
+    affected  Exploit              Pass(api_c); Ok; notEff
     VCCA      Pass(H_c); notEff   Pass(H_c); Ok; notEff; Args = Args(P,x_a)
     VCNP      Blocked; notEff      notEff; Blocked, or (no site, Ok, H_c not in Exec)
     VCNIEP    Blocked; notEff      Blocked; notEff
     CNP       Blocked; notEff      Blocked; notEff; Lib not in E(P)
+
+The affected harmless input is a control: it must enter Lib by the attack's own API with ordinary
+data, and show no effect (Jawed, 2026-12-24). It need not reach F_c: whether it does depends on
+the chosen input and on where F_c is drawn (plain YAML does not reach PyYAML 2020's F_c), and an
+input picked to reach it can be refused by Lib@fix, which breaks the audit. VCCA's
+constant must reach H_c on both runs.
 
 Blocked is Blocked(P,x,t), t the row's class (the paper writes Blocked_t(P,x); decision
 page, 6e1a4987).
@@ -29,11 +35,15 @@ Predicate names (ASCII, stable):
 
 A failed predicate is a rejection cause `<run>:<name>` (`causes_of`) that names the step or
 part that failed. Pass: `Pass_<step>` (`x_a:Pass_F_c`), with `_order` when the step
-executed but never in order (`x_a:Pass_eps_order`: the first effect event not after the sink).
+executed but never in order (`x_a:Pass_eps_order`: the first effect event not after the sink),
+and with `_unlocated` when none of the step's points can be located (not measured:
+`x_a:Pass_F_c_unlocated`, not in Lib, the seed's fault; `x_a:Pass_c_P_unlocated`, M.f has no
+Python code to trace, the app's).
 Exploit: its Pass failure, or `Client` (named right after `Pass_recv`: an effect beside a
 PoC that acted itself says nothing about P). Blocked: `Blocked_<step>[_order]` along σ_t
 (`Blocked_site`: no site after recv), `Blocked_halt_<step>` (a step of σ_c after the site
-ran, the first in σ_c's order: c_P, api_c, F_c or H_c for CNP and VCNIEP, H_c for VCNP),
+ran, the first in σ_c's order: c_P, api_c, F_c or H_c for VCNIEP, api_c, F_c or H_c for CNP,
+H_c for VCNP),
 `Blocked_err` (an error raised elsewhere). Its clean branch: `noSite_Ok`, `noSite_H_c`
 (the part that failed), `noSite` (Sites_t not readable). A step that cannot be
 read names the step, its reason `not measured: ...`. Any other predicate is its own name.
@@ -93,10 +103,10 @@ class Row:
     x_h: tuple[str, ...]
 
 
-#: Table 2, one row per class (the decision page's 12-22 table).
+#: Table 2, one row per class (the decision page's table; the affected x_h since 12-24).
 TABLE2: dict[str, Row] = {r.cls: r for r in (
     Row(AFFECTED, (EXPLOIT,),
-                  (pass_(S.H_C), OK, NOT_EFF)),
+                  (pass_(S.API_C), OK, NOT_EFF)),
     Row(VCCA,     (pass_(S.H_C), NOT_EFF),
                   (pass_(S.H_C), OK, NOT_EFF, ARGS_EQ)),
     Row(VCNP,     (BLOCKED, NOT_EFF),
@@ -118,22 +128,33 @@ def _step_causes(predicate: str, steps: tuple[str, ...]) -> list[str]:
 
 
 #: Blocked's causes over every class's σ_t: a step before the site, the site, a step after
-#: the site that ran (`steps.halted`: c_P, api_c, F_c or H_c for CNP/VCNIEP, H_c for VCNP;
-#: 12-23), an error elsewhere.
+#: the site that ran (`steps.halted`: c_P (VCNIEP only), api_c, F_c or H_c for CNP/VCNIEP, H_c for
+#: VCNP; 12-24), an error elsewhere.
 _BLOCKED_CAUSES = (tuple(_step_causes(BLOCKED_CAUSE, (S.RECV, S.C_P, S.API_C, S.SITE)))
                    + tuple(f"{BLOCKED_CAUSE}_halt_{s}" for s in (S.C_P, S.API_C, S.F_C, S.H_C))
                    + (f"{BLOCKED_CAUSE}_err",))
 _CLEAN_CAUSES = (f"{NO_SITE}_{OK}", f"{NO_SITE}_{S.H_C}", NO_SITE)
 
 
+def _pass_causes(steps: tuple[str, ...]) -> tuple[str, ...]:
+    """Pass's failures at each of `steps`: `_step_causes`, and `_unlocated` for a step in the
+    code."""
+    out = []
+    for s in steps:
+        out += _step_causes(PASS, (s,))
+        if s not in (S.RECV, S.EPS):
+            out.append(f"{pass_(s)}_{S.UNLOCATED}")
+    return tuple(out)
+
+
 def causes_of(name: str) -> tuple[str, ...]:
     """The names a failed predicate `name` is recorded under, in the chain's order. Pass_s:
-    each step up to s (`Pass_<t>`, `Pass_<t>_order`). Exploit: Pass_eps's, Client right
+    each step up to s (`Pass_<t>`, `Pass_<t>_order`, `Pass_<t>_unlocated`). Exploit: Pass_eps's, Client right
     after Pass_recv. Blocked: `_BLOCKED_CAUSES`; its clean branch adds `_CLEAN_CAUSES`.
     Any other predicate: its own name."""
     pred, _, step = name.partition("_")
     if pred == PASS and step in S.STEPS:
-        return tuple(_step_causes(PASS, S.STEPS[:S.STEPS.index(step) + 1]))
+        return _pass_causes(S.STEPS[:S.STEPS.index(step) + 1])
     if name == EXPLOIT:
         passed = causes_of(pass_(S.EPS))
         return passed[:1] + (CLIENT,) + passed[1:]
@@ -222,6 +243,11 @@ def _blocked_or_clean(r, o, c, k):
     return None
 
 
+def _pass_not_measured(nm: S.StepNotMeasured) -> tuple[str, str]:
+    """Pass's failure at a step that cannot be read: (name, reason)."""
+    return pass_(nm.step) + (f"_{S.UNLOCATED}" if nm.unlocated else ""), f"not measured: {nm}"
+
+
 def _exploit(r, _o, c, _k):
     """Exploit = Pass(eps) ∧ Client: an undelivered attack names recv, then an acting PoC
     names Client before the chain's later steps."""
@@ -229,7 +255,7 @@ def _exploit(r, _o, c, _k):
         got = S.passes(r, c, S.EPS)
         failure = None if got.holds else (got.name(PASS), got.reason)
     except S.StepNotMeasured as nm:
-        failure = (pass_(nm.step), f"not measured: {nm}")
+        failure = _pass_not_measured(nm)
     if failure is not None and failure[0] == pass_(S.RECV):
         return failure
     try:
@@ -245,7 +271,7 @@ def _pass(step: str) -> Pred:
         try:
             got = S.passes(r, c, step)
         except S.StepNotMeasured as nm:
-            return pass_(nm.step), f"not measured: {nm}"
+            return _pass_not_measured(nm)
         return None if got.holds else (got.name(PASS), got.reason)
     return pred
 
@@ -291,6 +317,15 @@ def _c_p_args(r: RunRecord, chain: Chain) -> tuple[set, bool, bool]:
     return vectors, capped, called
 
 
+def _differing(mine: set, theirs: set) -> tuple[str, list[str]]:
+    """(function, arguments) of a call one of two unequal sets of vectors lacks: the arguments
+    that differ from the nearest call of that function in the other set, [] when it has none."""
+    only, others = (theirs - mine, mine) if theirs - mine else (mine - theirs, theirs)
+    fn, pairs = min(only, key=repr)
+    diffs = [sorted({n for n, _h in set(pairs) ^ set(q)}) for f, q in others if f == fn]
+    return fn, min(diffs, key=lambda names: (len(names), names), default=[])
+
+
 def _args_eq(r, o, c, _k):
     mine, mine_capped, _ = _c_p_args(r, c)
     theirs, theirs_capped, theirs_called = _c_p_args(o, c)
@@ -302,10 +337,9 @@ def _args_eq(r, o, c, _k):
     if not theirs_called:
         return f"c_P ({c_p}) was not called while P handled {o.run}"
     if mine != theirs:
-        fn, pairs = (sorted(theirs - mine, key=repr) or sorted(mine - theirs, key=repr))[0]
-        names = sorted(n for n, _h in pairs)
-        return (f"c_P's ({c_p}) arguments differ from {o.run}'s (a call of {fn}: whole-repr "
-                f"hashes of {names})")
+        fn, names = _differing(mine, theirs)
+        return (f"c_P's ({c_p}) arguments differ from {o.run}'s (a call of {fn}"
+                + (f": whole-repr hashes of {names})" if names else " that the other run never made)"))
     return None
 
 

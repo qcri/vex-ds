@@ -168,7 +168,6 @@ def test_the_synth_checks_are_the_affected_row_of_table_2():
     ([("x_a", "Pass_H_c")], {"eff": ["fs_region"]}),
     ([("x_h", "Ok")], {}),
     ([("x_h", "notEff")], {}),
-    ([("x_h", "Pass_H_c")], {}),                          # the harmless input misses the sink
 ])
 def test_the_blame_of_a_cause_is_synths(failed, x_a):
     """A cause blames the target SYNTH regenerates (build.run.blame) for the same verdict."""

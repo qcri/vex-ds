@@ -64,6 +64,7 @@ from vexds.evaluate.metrics.paper import (FORMS, KINDS, _in_d_rej, _kv, app_name
                                           undisclosed_alias)
 from vexds.paths import REPO_ROOT
 from vexds.store import progstore
+from vexds.store.rejection import seed_cause
 from vexds.verify.dyn import OldVerdict, is_old_v_dyn
 
 GROUPS = [("Synthetic", ("synthetic-direct", "synthetic-transitive")),
@@ -76,6 +77,10 @@ FORM_KEY = dict(FORMS + [IMAE])
 PATTERNS = [
     ("v_spec", "V_spec refused the app", r"$V_{\text{spec}}$ refused the app"),
     ("chain_incomplete", "the seed's chain cannot be checked", "the seed's chain cannot be checked"),
+    ("not_in_lib", "the library lacks a chain point the seed names",
+     "the library lacks a chain point the seed names"),
+    ("wrapper_not_traceable", "the app's wrapper is no Python function that can be traced",
+     "the app's wrapper is no Python function that can be traced"),
     ("app_not_started", "app did not start", "app did not start"),
     ("benign_crash", "app crashes on the harmless input", "app crashes on the harmless input"),
     ("poc_attacks", "PoC carried out the attack itself", "PoC carried out the attack itself"),
@@ -89,8 +94,6 @@ PATTERNS = [
      "the harmless input never reached the app"),
     ("benign_not_reached", "the harmless input did not reach the library call",
      "the harmless input did not reach the library call"),
-    ("benign_off_path", "the harmless input missed the vulnerable code",
-     "the harmless input missed the vulnerable code"),
     ("not_measured", "a check could not be read", "a check could not be read"),
     ("no_path", "V_stat found no path in the app (hard mode)",
      r"$V_{\text{stat}}$ found no path in the app (\textsf{hard} mode)"),
@@ -101,10 +104,10 @@ PATTERN_TEXT = {k: t for k, t, _ in PATTERNS}
 #: in order), or the effect came with no sink hit before it: `not_reached`.
 _NOT_REACHED = frozenset({f"x_a:Pass_{s}{o}" for s in ("c_P", "api_c", "F_c", "H_c")
                           for o in ("", "_order")} | {"x_a:Pass_eps_order"})
-#: The harmless input missed the chain: before the library call (the consumer's), or after
-#: it, at the root cause or the sink (the PoC's: its input took another path).
+#: M.f, which SYNTH writes with the app, has no Python code to trace (the consumer's).
+_WRAPPER_NOT_TRACEABLE = frozenset({"x_a:Pass_c_P_unlocated", "x_h:Pass_c_P_unlocated"})
+#: The harmless input did not reach the library call (the consumer's).
 _BENIGN_NOT_REACHED = frozenset({f"x_h:Pass_{s}{o}" for s in ("c_P", "api_c") for o in ("", "_order")})
-_BENIGN_OFF_PATH = frozenset({f"x_h:Pass_{s}{o}" for s in ("F_c", "H_c") for o in ("", "_order")})
 
 # Refusal reasons (`skipped` of a mutant with applied: false), first match wins.
 REFUSALS = [
@@ -190,6 +193,8 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
     acted = attack.get("client") is False and any("event" in a for a in attack.get("poc_actions") or ())
     if dyn.get("refused"):
         pattern = "chain_incomplete"
+    elif seed_cause(causes):
+        pattern = "not_in_lib"
     elif vd.get("v_spec_ok") is False:
         pattern = "v_spec"
     elif (attack.get("driver") or {}).get("started") is False:
@@ -206,6 +211,8 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
         pattern = "benign_effect"
     elif attack.get("client") is False:
         pattern = "poc_client_other"
+    elif causes & _WRAPPER_NOT_TRACEABLE:
+        pattern = "wrapper_not_traceable"
     elif causes & _NOT_REACHED:
         pattern = "not_reached"
     elif "x_a:Pass_eps" in measured:
@@ -214,8 +221,6 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
         pattern = "benign_not_delivered"
     elif causes & _BENIGN_NOT_REACHED:
         pattern = "benign_not_reached"
-    elif causes & _BENIGN_OFF_PATH:
-        pattern = "benign_off_path"
     elif causes - measured:
         pattern = "not_measured"
     elif stat:

@@ -179,7 +179,9 @@ def test_the_mutants_chain_ends_at_the_site_before_the_cut():
     assert S.steps_t(TRANSITIVE, "VCNP") == ("recv", "c_P", "api_c", "site")
     # 12-23: Halt forbids every later execution step of σ_c (eps is ¬Eff's, not Halt's).
     assert S.halted(CHAIN, "site", "VCNIEP") == ("api_c", "F_c", "H_c")
-    assert S.halted(TRANSITIVE, "site", "CNP") == ("c_P", "api_c", "F_c", "H_c")
+    assert S.halted(TRANSITIVE, "site", "VCNIEP") == ("c_P", "api_c", "F_c", "H_c")
+    assert S.halted(TRANSITIVE, "site", "CNP") == ("api_c", "F_c", "H_c")     # M is there (12-24)
+    assert S.halted(CHAIN, "site", "CNP") == S.halted(CHAIN, "site", "VCNIEP")
     assert S.halted(CHAIN, "site", "VCNP") == S.halted(TRANSITIVE, "site", "VCNP") == ("H_c",)
     assert S.halted(CHAIN, "F_c") == ("H_c",) and S.halted(CHAIN, "recv") == ("api_c", "F_c", "H_c")
 
@@ -198,15 +200,24 @@ def test_blocked_t_is_halt_at_the_site_and_no_error_elsewhere():
     (CHAIN, call(12, "root_cause", "rc", 2), "F_c"),             # F_c through another entry
     (CHAIN, line(12), "H_c"),
     (CHAIN, line(1), "H_c"),                                     # start-up counts too
-    (TRANSITIVE, call(12, "consumer_call", "m.f", 3), "c_P"),
+    (TRANSITIVE, call(12, "entry", "lib.api", 1), "api_c"),
     (TRANSITIVE, call(12, "root_cause", "rc", 2), "F_c"),
 ])
 def test_halt_after_the_site_forbids_every_later_step_of_the_chain(cls, chain, later, step):
-    """12-23 (Catherine's #189 point 8): after site_t, none of c_P, api_c, F_c and H_c runs
-    anywhere in the run, for CNP and VCNIEP; each step that ran is named."""
+    """12-23 (Catherine's #189 point 8): after site_t, none of api_c, F_c and H_c runs
+    anywhere in the run, for CNP and VCNIEP; each step that ran is named. c_P: VCNIEP only
+    (12-24, below)."""
     got = S.blocked(rec(site(10), err(11), later), chain, cls)
     assert (got.holds, got.name("Blocked")) == (False, f"Blocked_halt_{step}")
     assert f"{step} executed" in got.reason
+
+
+@pytest.mark.parametrize("cls,name", [("VCNIEP", "Blocked_halt_c_P"), ("CNP", None)])
+def test_m_f_may_run_in_a_cnp_mutant_only(cls, name):
+    """CNP: Lib is absent, M is not. M.f starts and its import of Lib raises at the site
+    around P's call (Mohannad's #189 review, 3a)."""
+    got = S.blocked(rec(call(9, "consumer_call", "m.f", 3), site(10), err(11)), TRANSITIVE, cls)
+    assert (got.holds, got.step and got.name("Blocked")) == (name is None, name)
 
 
 def test_halt_names_the_first_step_that_ran_in_chain_order():

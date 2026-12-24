@@ -1602,7 +1602,7 @@ def apply_mutation_transitive(
 
     The status-changing transform is applied to `wrapper_source` (M's file
     content, where the real sink lives), NOT to app.py -- which stays
-    byte-identical (`new_source == app_source`). The wrapper is matched by the
+    byte-identical (`new_source == app_source`), VCCA excepted. The wrapper is matched by the
     direct `fq_call` with reach_via cleared, so only the real sink is rewritten.
 
     Raises the same ValueError/NotImplementedError as `apply_mutation`.
@@ -1610,7 +1610,13 @@ def apply_mutation_transitive(
     VCNP (`dummy_function`) changes neither app.py nor M: it rewrites the
     installed library (`installed`, as for a direct seed), and M's calls to
     fq_call are the ones it counts.
+
+    VCCA (`constant_arg`) rewrites P's call of M.f in app.py, not M, as when M is an
+    installed package (`apply_mutation`): its constant and the Args check are both read
+    at c_P = M.f (Mohannad's #189 review, 3b).
     """
+    if spec.target_justification == VexJustification.vulnerable_code_cannot_be_controlled_by_adversary:
+        return apply_mutation(app_source, spec, seed, manifest, c_p_calls, c_p_files, installed)
     fn = _lookup_transform(seed, spec)
     ctx = _ctx_for(seed, manifest, c_p_calls, c_p_files, installed)
     # Match only the direct sink inside M; reach_via is an app-side alias.

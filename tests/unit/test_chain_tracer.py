@@ -234,9 +234,9 @@ def test_lazy_entry_resolved_at_run_time(py, tmp_path):
 
 def test_an_entry_bound_at_run_time_is_traced_from_its_first_call(py, tmp_path):
     """`safe_load = _inst.load` (Catherine's #189 review, point 2): no def is named
-    safe_load, so it resolves at run time. It resolves at the first call made once the
-    object is at fq_call, whatever the called code's name, so no call is missed; on 3.12+
-    no code is DISABLEd while an entry point is pending, and resolving restarts the events."""
+    safe_load, so it resolves at run time. It resolves once the object is at
+    fq_call when Lib's code starts or its module's body ends, whatever the called code's name, so no call is
+    missed; on 3.12+ resolving restarts the DISABLEd events."""
     r = run_app(py, tmp_path, "app_chain.py", "alias", fq="chainlib.aliased.safe_load", root=())
     assert r.proc.returncode == 0, r.proc.stderr
     first, second = r.of("resolve", role="entry")
@@ -246,6 +246,58 @@ def test_an_entry_bound_at_run_time_is_traced_from_its_first_call(py, tmp_path):
     calls = r.of("call", role="entry")
     assert [c["args"] for c in calls] == [{"x": "1"}, {"x": "2"}, {"x": "3"}]
     assert calls[0]["seq"] > second["seq"]
+
+
+def test_an_entry_bound_to_another_distributions_function_is_traced(py, tmp_path):
+    """While an entry point is pending only Lib's code is looked at, but the object may be
+    defined elsewhere: it is found when Lib's module body ends, before its first call."""
+    r = run_app(py, tmp_path, "app_chain.py", "outside", fq="chainlib.reexport.outside", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.of("resolve", role="entry")[-1]["target"] == "helper"
+    assert [c["args"] for c in r.of("call", role="entry")] == [{"x": "1"}, {"x": "2"}]
+
+
+def test_an_entry_bound_to_a_c_function_is_not_reported_as_never_called(py, tmp_path):
+    """A C function has no code to trace: the last resolve says so, without `pending`, so its
+    calls are not measured instead of never made."""
+    r = run_app(py, tmp_path, "app_chain.py", "c_alias", fq="chainlib.reexport.c_loads", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    last = r.of("resolve", role="entry")[-1]
+    assert last["found"] is False and "pending" not in last
+    assert "has no Python code" in last["reason"]
+    # A placeholder is no entry point: still pending, and never seen.
+    r = run_app(py, tmp_path / "b", "app_chain.py", "outside", fq="chainlib.reexport.later", root=())
+    last = r.of("resolve", role="entry")[-1]
+    assert last["pending"] is True and "not seen at run time" in last["reason"]
+
+
+def test_an_entry_put_there_by_the_app_is_not_reported_as_never_called(py, tmp_path):
+    r = run_app(py, tmp_path, "app_chain.py", "patched", fq="chainlib.patched_in", root=())
+    assert r.proc.returncode == 0, r.proc.stderr
+    last = r.of("resolve", role="entry")[-1]
+    assert last["found"] is False and "pending" not in last
+    assert "outside Lib's code" in last["reason"]
+
+
+def test_a_pending_entry_is_looked_up_at_libs_calls_only(py, tmp_path):
+    """Catherine's #189 review, A: while an entry point was pending every Python call of the
+    process looked it up (10 times slower on 3.12), and an entry the app never calls stays
+    pending for the whole run."""
+    boot = ("import runpy, sys, tracer\n"
+            "looks = []\n"
+            "real = tracer._object_at\n"
+            "tracer._object_at = lambda fq: (looks.append(fq), real(fq))[1]\n"
+            "assert tracer.install()\n"
+            "sys.argv = sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+            "print('looks', len(looks))\n")
+    (tmp_path / "work").mkdir(parents=True)
+    (tmp_path / "work" / "boot.py").write_text(boot)
+    r = run_app(py, tmp_path, "app_chain.py", fq="chainlib.nothing_here", root=(),
+                cmd=["boot.py", "app_chain.py", "plain"])
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert 0 < int(r.proc.stdout.split()[-1]) < 100
+    assert r.of("resolve", role="entry")[-1]["pending"] is True
 
 
 def test_generator_is_one_call(py, tmp_path):
@@ -261,6 +313,22 @@ def test_generator_is_one_call(py, tmp_path):
     rai = r.one("raise", role="root_cause")
     assert rai["id"] == calls[1]["id"] and rai["exc"] == "GeneratorExit"
     assert r.first("line", role="sink")["line"] == 44
+
+
+def test_a_generator_that_catches_throw_is_one_call(py, tmp_path):
+    """Catherine's #189 review: up to 3.11 each throw() a generator caught, when it yielded
+    again at the same place, read as leaving the frame (extra call/raise events). A thrown
+    error that does leave it, after a finally, is still its raise."""
+    r = run_app(py, tmp_path, "app_chain.py", "throw", fq="chainlib.core.catcher",
+                root=(("chainlib/core.py", "cleaner"),), sink="entry")
+    assert r.proc.returncode == 0, r.proc.stderr
+    call = r.one("call", role="entry")
+    ret = r.one("return", role="entry")
+    assert ret["id"] == call["id"] and ret["result"] == "'caught'"
+    assert not r.of("raise", role="entry")
+    left = r.one("call", role="root_cause")
+    rai = r.one("raise", role="root_cause")
+    assert rai["id"] == left["id"] and rai["exc"] == "KeyError"
 
 
 def test_coroutine_is_one_call(py, tmp_path):
@@ -302,23 +370,94 @@ def test_sink_in_a_lambda_counts_when_the_lambda_runs(py, tmp_path, when):
 @pytest.mark.parametrize("items", ["none", "two"])
 def test_a_sink_in_a_comprehension_counts_only_when_it_iterates(py, tmp_path, items):
     """titiler: `_process_gen` entered with `gens=[]` builds its comprehension and never
-    runs the call in it. Up to 3.11 the call is registered on the comprehension's own code,
-    whose entry line event is not a hit; from 3.12 (inlined comprehensions) a one-line
-    comprehension is reported when it starts (a limit of line events)."""
+    runs the call in it, on every version (from 3.12 the comprehension is inlined)."""
     r = run_app(py, tmp_path, "app_chain.py", "comp", items, fq="chainlib.core.run_all",
                 root=(("chainlib/core.py", "run_all"),), sink=("_shell.run",))
     assert r.proc.returncode == 0, r.proc.stderr
-    hits = r.of("line", role="sink")
-    if py_version(py) >= (3, 12):
-        assert len(hits) == 1          # the limit: the line is hit once it starts, items or not
+    assert len(r.of("line", role="sink")) == {"none": 0, "two": 2}[items]
+
+
+#: chainlib/shapes.py: function -> the hits of its sink when its argument makes the call happen.
+SHAPES = {"ternary": 1, "bool_and": 1, "bool_or": 1, "one_line_if": 1, "comprehension": 1,
+          "genexp": 1, "two_line_or": 1, "c_ternary": 1, "c_and": 1, "multi_line": 1, "star": 1,
+          "keyword": 1, "argument_raises": 1, "nested": 2, "with_item": 1, "in_finally": 1,
+          "two_lambdas": 1, "decorated_inner": 1, "raising": 1, "python_raising": 1}
+
+
+@pytest.mark.parametrize("runs", ["1", "0"])
+@pytest.mark.parametrize("shape", sorted(SHAPES))
+def test_a_sink_is_hit_when_its_call_happens(py, tmp_path, shape, runs):
+    """Mohannad's #189 review, point 2: a sink was hit as soon as its line started, so a call
+    in a conditional expression, after `and`/`or` or in a one-line `if` counted though it never
+    ran. It is hit at the call itself, whether the callee is Python or C (settrace gives no call
+    event for a C one) and whether or not it raises."""
+    r = run_app(py, tmp_path, "app_chain.py", "shape", f"{shape}:{runs}",
+                fq=f"chainlib.shapes.{shape}", root=(("chainlib/shapes.py", shape),),
+                sink=("_shell.run", "_shell.ctx", "_shell.deco", "pickle.loads"))
+    assert r.proc.returncode == 0, r.proc.stderr
+    assert r.one("call", role="root_cause")
+    hits = len(r.of("line", role="sink"))
+    if runs == "0":
+        assert hits == 0
+    elif shape in ("decorated_inner", "with_item"):
+        assert hits >= SHAPES[shape]      # the documented second instruction, from 3.11 / 3.12
     else:
-        assert len(hits) == {"none": 0, "two": 2}[items]
+        assert hits == SHAPES[shape]
 
 
-def py_version(py: str) -> tuple:
-    out = subprocess.run([py, "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"],
-                         capture_output=True, text=True).stdout.split()
-    return tuple(int(x) for x in out)
+@pytest.mark.parametrize("version", ["3.12", "3.13"])
+def test_a_sink_is_still_hit_when_no_monitoring_tool_id_is_free(tmp_path, version):
+    """3.12+ with every tool id taken: settrace, which gives no reliable opcode events there,
+    watches the sink call's lines."""
+    py = _python(version)
+    if py is None:
+        pytest.skip(f"no Python {version}")
+    boot = ("import runpy, sys, tracer\n"
+            "for t in (2, 3, 4, 5):\n    sys.monitoring.use_tool_id(t, 'other')\n"
+            "assert tracer.install()\n"
+            "sys.argv = sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n")
+    (tmp_path / "work").mkdir(parents=True)
+    (tmp_path / "work" / "boot.py").write_text(boot)
+    r = run_app(py, tmp_path, "app_chain.py", cmd=["boot.py", "app_chain.py", "entry", "data.txt"])
+    assert r.of("start")[-1]["backend"] == "settrace"
+    assert r.first("line", role="sink")["line"] == 19
+
+
+def test_call_forms_leaves_the_tree_as_it_was():
+    """The sink calls are moved only while compiling, a call listed for two of the sink's
+    functions keeps both marks, and a tree that does not compile gives nothing."""
+    src = "def f(a):\n    return run(a) if a else (run\n        .x(a))\n"
+    tree = ast.parse(src)
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    before = ast.dump(tree, include_attributes=True)
+    forms = T._call_forms(tree, "f.py", [(calls[0], "m1"), (calls[0], "m2"), (calls[1], "m3")])
+    assert ast.dump(tree, include_attributes=True) == before
+    (_form, at), = forms[(1, "f")]
+    assert at == {0: ["m1", "m2"], 1: ["m3"]}
+    bad = ast.parse("def f():\n    return run()\n")
+    bad.body.append(ast.Return(value=None, lineno=3, col_offset=0, end_lineno=3, end_col_offset=1))
+    assert T._call_forms(bad, "f.py", []) == {}
+
+
+def test_code_that_does_not_match_its_source_keeps_the_calls_lines(py, tmp_path):
+    """A sink call is never missed: when the running code is not what its source compiles to
+    here (a stale .pyc, a rewritten module), the call's lines are watched, as before."""
+    script = (
+        "import sys; sys.path.insert(0, sys.argv[1])\n"
+        "import tracer as T\n"
+        "ns = {}; exec(compile('def f(a):\\n  g(); return run(a)', 'f.py', 'exec'), ns)\n"
+        "c = T._Code(); c.sinks = [(2, 2, 'm')]\n"
+        "import ast; tree = ast.parse('def f(a):\\n  return run(a)')\n"
+        "call = tree.body[0].body[0].value\n"
+        "c.forms = T._call_forms(tree, 'f.py', [(call, 'm')])\n"
+        "w = T._watch(c, ns['f'].__code__)\n"
+        "assert (w.points, w.lines) == ({}, {2: ['m']}), (w.points, w.lines)\n"
+        "print('ok')\n")
+    shutil.copy(TRACER, tmp_path / "tracer.py")
+    proc = subprocess.run([py, "-I", "-c", script, str(tmp_path)], capture_output=True, text=True,
+                          timeout=60)
+    assert proc.stdout.strip() == "ok", proc.stderr
 
 
 def test_mlflow_like_root_cause_runs_before_the_sink_in_another_call(py, tmp_path):
@@ -445,6 +584,106 @@ def test_an_arguments_repr_runs_once_per_call(py, tmp_path):
     (name, text), = call["args"].items()
     assert text == "[Counted(), Counted(), (Counted(),)]" and call["args_short"] == []
     assert call["arg_sha"][name] == hashlib.sha256(text.encode()).hexdigest()
+
+
+_ADDRESSES = """
+import sys, io, functools, threading
+sys.path.insert(0, sys.argv[1])
+import tracer
+
+class Session(object):
+    def __init__(self, url, extra=None):
+        self.url, self.extra = url, extra
+    def __getattr__(self, name):
+        raise RuntimeError("user getattr ran: " + name)
+    @property
+    def prop(self):
+        raise RuntimeError("property ran")
+
+class Slotted(object):
+    __slots__ = ("a", "b")
+    def __init__(self, a):
+        self.a = a
+
+class SlotSub(Slotted):
+    def __init__(self, a, c):
+        self.a, self.c = a, c
+
+class Named(object):
+    def __init__(self, data):
+        self.data = data
+    def __repr__(self):
+        return "<Named at 0x%x>" % id(self)
+
+class Bag(dict):
+    def __repr__(self):
+        return "<Bag at 0x%x>" % id(self)
+
+class Lying(object):
+    __dict__ = property(lambda self: 1 / 0)
+
+class Other(Session):
+    pass
+
+def f():
+    pass
+
+r = tracer._full_repr
+keep = []                    # every object stays alive: no address is used twice
+def new(make):
+    keep.append(make())
+    return r(keep[-1])
+
+SAME = [lambda: Session("u"), lambda: Session("u", Session("v")), lambda: Slotted(1),
+        lambda: SlotSub(1, 2), lambda: Named([1]), lambda: Bag(a=Session("u")),
+        lambda: [Session("u")], lambda: {"s": Session("u")}, lambda: Lying(), lambda: object(),
+        lambda: io.BytesIO(b"x"), lambda: io.StringIO("x"), lambda: threading.Lock(),
+        lambda: Session("u", threading.RLock()), lambda: (lambda: 0), lambda: Session("u").__init__,
+        lambda: functools.partial(f, 1), lambda: memoryview(bytearray(b"x"))]
+for i, make in enumerate(SAME):
+    a, b = new(make), new(make)
+    assert a is not None and a == b, (i, a, b)
+    assert " at 0x" not in a, (i, a)
+DIFFERENT = [(lambda: Session("u"), lambda: Session("w")), (lambda: Session("u"), lambda: Other("u")),
+             (lambda: Session("u", Session("v")), lambda: Session("u", Session("w"))),
+             (lambda: Slotted(1), lambda: Slotted(2)), (lambda: SlotSub(1, 2), lambda: SlotSub(1, 3)),
+             (lambda: SlotSub(1, 2), lambda: SlotSub(2, 2)), (lambda: Named([1]), lambda: Named([2])),
+             (lambda: Bag(a=1), lambda: Bag(a=2)),
+             (lambda: io.BytesIO(b"x"), lambda: io.BytesIO(b"y")),
+             (lambda: io.StringIO("x"), lambda: io.StringIO("y")),
+             (lambda: memoryview(b"x"), lambda: memoryview(b"y")),
+             (lambda: Session("u").__init__, lambda: Session("w").__init__)]
+for i, (one, two) in enumerate(DIFFERENT):
+    a, b = new(one), new(two)
+    assert None not in (a, b) and a != b, (i, a, b)
+# A string is data: an address written in it stays.
+assert r(" at 0x1f") == "' at 0x1f'" != r(" at 0x2f")
+# Objects that hold each other, and one shared by many (a tree walk of it is exponential).
+def ring(x):
+    a, b = Session("a"), Session(x)
+    a.extra, b.extra = b, a
+    return a
+assert new(lambda: ring("b")) == new(lambda: ring("b")) != new(lambda: ring("c"))
+def shared(x):
+    s = Session(x)
+    for _ in range(40):
+        s = Session("n", [s, s])
+    return s
+assert new(lambda: shared("b")) == new(lambda: shared("b")) != new(lambda: shared("c"))
+assert new(lambda: shared("b")) is not None
+print("ok")
+"""
+
+
+def test_an_address_in_a_repr_is_replaced_by_the_objects_data(py, tmp_path):
+    """Catherine's #189 review, B, and Mohannad's 3c: a default repr carries a memory address,
+    different on every run, so a correct VCCA mutant failed Args. The address is dropped and
+    the object's own data is hashed instead, read without running any user code: the same
+    data at another address is equal, other data in the same class is not."""
+    shutil.copy(TRACER, tmp_path / "tracer.py")
+    proc = subprocess.run([py, "-I", "-c", _ADDRESSES, str(tmp_path)], capture_output=True,
+                          text=True, timeout=60)
+    assert proc.returncode == 0 and proc.stdout.strip() == "ok", proc.stderr
 
 
 _SET_HASH = """
@@ -685,6 +924,18 @@ def test_install_from_a_bootstrap(py, tmp_path):
                 cmd=["boot.py", "app_chain.py", "entry", "data.txt"])
     assert r.proc.returncode == 0, r.proc.stderr
     assert r.one("call", role="entry") and r.first("line", role="sink")
+
+
+def test_an_install_that_fails_says_so_and_the_trace_is_refused(py, tmp_path):
+    from vexds.verify.chain import observe as O
+    from vexds.verify.chain.record import DriverRecord, RunRecord
+    r = run_app(py, tmp_path, "app_chain.py", "entry", "data.txt",
+                extra={"root_cause": [{"file": 3, "function": "_read"}]})
+    assert r.proc.returncode == 0, r.proc.stderr             # the app still runs
+    assert [("error" in e) for e in r.of("start")] == [False, True]
+    rec = RunRecord("x_a", "vuln", DriverRecord("http", True, True, (200,)), r.events, [], [])
+    with pytest.raises(O.NotMeasured, match="failed to install"):
+        O.err(rec)
 
 
 def test_install_without_config_does_nothing(py, tmp_path):

@@ -207,6 +207,25 @@ def test_effect_persists(tmp_path, docker):
     assert row["evidence"]["attack"]["eff"] is True
 
 
+@pytest.mark.parametrize("client", ["acted", "not measured"])
+def test_an_effect_the_poc_may_have_caused_itself_is_no_reading(tmp_path, docker, client):
+    """Mohannad's #189 review, 4: Client was applied to the affected image's attack only, so
+    an effect the PoC made itself on Lib@fix counted as one the fix let through."""
+    att = attack(True, acted=client == "acted")
+    if client == "not measured":
+        att["poc_actions"] = None
+    row = _one(tmp_path, docker, PY, harmless_run(), {**harmless_run(), "x_a": att})
+    assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "no_reading", "step 2")
+    assert row["no_reading_image"] == "fixed" and row["evidence"]["attack"]["eff"] is True
+    assert row["evidence"]["attack"]["client"] is (False if client == "acted" else None)
+    # The report still adds up: one seed, no verdict, one cause.
+    from vexds.evaluate.metrics import fixed_audit
+    counts = fixed_audit.counts([row])
+    assert (counts["seeds"], counts["with_verdict"]) == (1, 0)
+    assert sum(counts["no_verdict"].values()) == counts["no_verdict"]["no_reading"] == 1
+    assert fixed_audit.csv_row("k", row)["client"] == (False if client == "acted" else "")
+
+
 @pytest.mark.parametrize("kw", [dict(entry_t=None), dict(entry_t=50), dict(delivered=False)])
 def test_attack_not_delivered(tmp_path, docker, kw):
     """No effect, and api_c not called while P handled the attack (a call at startup does
