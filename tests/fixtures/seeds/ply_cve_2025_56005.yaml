@@ -43,12 +43,9 @@ synth:
     content_type: text/plain
 verification:
   v_dyn:
-    location_filename_substring: "app.py"
-    location_function_name: "do_POST"
     side_effect_path: "/tmp/vexds_pwned"
     timeout_seconds: 10
     witness: filesystem
-    library_reach_file: "ply"
     library_reach_function: "yacc"
   v_stat:
     engine: semgrep

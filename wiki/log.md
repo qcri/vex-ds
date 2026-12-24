@@ -987,3 +987,30 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-23] decision | a seed keeps its lock (reproducible per-CVE image) | claude (session fec4c9dd)
 - decisions/2026-12-23-seed-lock (new, draft; option A, Jawed 2026-12-23): `<seed folder>/requirements.lock` pins the per-CVE image (`--no-deps`, tag `_l<hash>`), synthetic transitive freezes reproduce it, the fixed run installs the fix over it; without one the build resolves as before and writes the admitted parent's frozen lock into the seed folder. decisions/2026-11-10-direct-replay-lock: "build-time images" under Not changed marked superseded; 2026-11-09-transitive-seeds-no-app-block notes that today's dependencies now apply to a seed's first build only. No seed lock backfilled yet.
+
+## [2026-12-21] decision | V_dyn chain trace and the paper's observations | claude (vex-ds-v4-hs)
+- Added decisions/2026-12-21-vdyn-chain-observations (Jawed's 12-20/12-21 decisions from the "V_dyn Chain Redesign" whiteboard): one function per observation of Def. run, Blocked_t kept, Exploit new, Table 2 rows in full, the #188 audit re-expressed, the stdlib tracer, the list of what is removed, the paper changes for Mohannad.
+
+## [2026-12-21] code | V_dyn chain integration (WP3) | claude (vex-ds-v4-hs)
+- V_dyn reads the paper's observations from one chain trace per run and admits by the rows of Table 2 (decisions/2026-12-21-vdyn-chain-observations); the 20 probes, probes.yaml and coverage.py are gone; the sink may lie outside F_c and a `file_delete` witness exists; handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-22] code | x_a:Exploit split by reason | claude (vex-ds-v4-hs)
+- x_a:Exploit is split by reason into Exploit_no_effect / Exploit_poc_acted (PoC) and Exploit_no_sink_before_effect (consumer); not measured keeps x_a:Exploit (Jawed's blame decision).
+
+## [2026-12-22] code | the consumer call c_P and D6/P8 in the tracer | claude (vex-ds-v4-hs)
+- Args and VCCA's constant are read at c_P (api_c, or the reach_via wrapper M.f); the tracer saves c_P's file and loopback-URL arguments on the harmless run and VCCA ships them (decisions/2026-12-21-vdyn-chain-observations, rows 12-22); handoff/2026-12-21-vdyn-chain interface updated.
+
+## [2026-12-22] code | Table 2 written over the chain | claude (vex-ds-v4-hs)
+- V_dyn's rows are Reach/Halt over σ = (recv, c_P, api_c, F_c, H_c, eps) (verify/chain/reach.py); causes name the failing step (x_a:Reach_F_c, x_a:Reach_eps_order, x_a:Halt_H_c), blame kept per old cause (decisions/2026-12-21-vdyn-chain-observations, 12-22 table); handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-22] code | Blocked_t over the mutant's chain | claude (vex-ds-v4-hs)
+- Blocked_t = Halt(site_t) ∧ Err ⊆ Sites_t along σ_t (cut(t): c_P for CNP/VCNIEP, F_c for VCNP), a start-up site no longer counts; the feature-off rows and Exploit follow the decision page's 12-22 table; causes Blocked_site, Blocked_halt_<step>, Blocked_err, noSite_*; handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-23] code | blame of the chain stopping inside P | claude (vex-ds-v4-hs)
+- x_a:Pass_c_P .. Pass_H_c(_order) with no effect blame the PoC again (Jawed, 12-23; 456aeb5a had sent them to the app), with an effect the app; x_h:Ok decides before a PoC fallback; one table `rejection.BLAMED_BY_CAUSE` with `<cause>+effect` keys, read through `blamed_by` / `deciding_cause` by blame(), retry_feedback() and synth_cause (decisions/2026-12-21-vdyn-chain-observations, 12-23 row).
+
+## [2026-12-24] code | #189 review fixes; the affected harmless run is Pass(api_c) | claude (vex-ds-v4-hs)
+- decisions/2026-12-21-vdyn-chain-observations, rows 12-24: sinks hit at their call, Halt after a CNP site, VCCA with a loose M, reprs without addresses, pending entry points, `Pass_<step>_unlocated` blames the seed (the app for c_P = M.f), failed tracer installs, Client on Lib@fix, image version v0-2-1, and Pass(api_c) on the affected harmless run (Jawed).
+
+## [2026-12-24] code | #189 approving review: VCNIEP with a loose M | claude (vex-ds-v4-hs)
+- decisions/2026-12-21-vdyn-chain-observations: new 12-24 row (after a VCNIEP site Halt forbids api_c, F_c and H_c, not c_P; `Blocked_halt_c_P` is gone), and Pass(api_c) on the affected harmless run is a new rule, not the paper's "same entry point"; handoff/2026-12-21-vdyn-chain updated.

@@ -81,11 +81,11 @@ VERIFIER_STAGES = {
         "implemented": True,
     },
     "V_dyn": {
-        "property": "dynamic exploitability (side-effect canary + coverage of L)",
-        "construction_tool": "coverage.py + in-process side-effect canary (Docker sandbox)",
+        "property": "dynamic exploitability (the chain api_c -> F_c -> H_c -> effect, in time order)",
+        "construction_tool": "stdlib chain tracer + effect channels outside P (Docker sandbox)",
         "disjoint_relabeler": "(none yet)",
         "stronger_option": "independent re-run: sys.settrace line tracer OR OS-level "
-                           "side-effect observer (file/proc audit), disjoint from coverage.py",
+                           "side-effect observer (file/proc audit), disjoint from the chain tracer",
         "independence": DYNAMIC_ONLY,
         "implemented": False,
     },

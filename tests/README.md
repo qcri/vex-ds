@@ -16,5 +16,5 @@ code, remove the images whose tag ends in `-v<version>` or `_v<version>` (the
 harness bases use `-`, the per-CVE images `_`) so the in-container code is rebuilt:
 
 ```bash
-docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-0$' | xargs -r docker rmi
+docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-1$' | xargs -r docker rmi
 ```

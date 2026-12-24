@@ -22,9 +22,7 @@ from vexds.build import run
 from vexds.sandbox import docker as dockersandbox
 from vexds.spec.models import AppSpec, Seed, load_seed, seed_paths
 from vexds.verify import gate
-from vexds.verify.dyn import VDynResult
-from vexds.verify.probes import (
-    FIXED_PROBE, ROLE_DECIDES_AFFECTED, ROLE_RECORDED, ProbeResult, fixed_probes_for, load_catalogue)
+from vdyn_fakes import run_record, v_dyn as fake_v_dyn
 
 REPO = Path(__file__).resolve().parents[2]
 SEED = Seed.model_validate(yaml.safe_load(
@@ -43,13 +41,6 @@ def _seed(fixed="6.0.1", app=None) -> Seed:
 
 def test_fixed_version_is_optional():
     assert SEED.library.fixed_version is None
-
-
-def test_the_fixed_run_probe_is_recorded_and_reuses_no_effect():
-    """#186: the fixed-release run decides nothing."""
-    (probe,) = fixed_probes_for()
-    assert (probe.name, probe.role) == (FIXED_PROBE, ROLE_RECORDED)
-    assert load_catalogue()["probes"][FIXED_PROBE]["check"] == "no_effect"
 
 
 PAPER = {
@@ -103,7 +94,7 @@ def _sandbox(tmp_path, backend="docker"):
 ])
 def test_unavailable_without_a_version_or_docker(tmp_path, seed, backend, reason):
     r = gate.fixed_run(_sandbox(tmp_path, backend), seed)
-    assert not r.measured and not r.triggered and reason in r.evidence["reason"]
+    assert r["state"] == "unavailable" and reason in r["reason"]
 
 
 def test_unavailable_when_the_fixed_image_does_not_build(tmp_path, monkeypatch):
@@ -111,7 +102,7 @@ def test_unavailable_when_the_fixed_image_does_not_build(tmp_path, monkeypatch):
         raise RuntimeError("pip failed")
     monkeypatch.setattr(dockersandbox, "ensure_cve_image", boom)
     r = gate.fixed_run(_sandbox(tmp_path), _seed())
-    assert not r.measured and "did not build" in r.evidence["reason"]
+    assert r["state"] == "unavailable" and "did not build" in r["reason"]
 
 
 def test_unavailable_when_the_container_gives_no_reading(tmp_path, monkeypatch):
@@ -119,8 +110,8 @@ def test_unavailable_when_the_container_gives_no_reading(tmp_path, monkeypatch):
     monkeypatch.setattr(dockersandbox, "run_verify_container",
                         lambda *a, **k: {"docker_error": "run timed out"})
     r = gate.fixed_run(_sandbox(tmp_path), _seed())
-    assert not r.measured and "no reading" in r.evidence["reason"]
-    assert "timed out" in r.evidence["error"]
+    assert r["state"] == "unavailable" and "no reading" in r["reason"]
+    assert "timed out" in r["error"]
 
 
 # --------------------------------------------------------------------------
@@ -128,9 +119,9 @@ def test_unavailable_when_the_container_gives_no_reading(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------
 
 
-def _reading(fires: bool) -> dict:
-    return ProbeResult(FIXED_PROBE, "control", not fires, ROLE_DECIDES_AFFECTED,
-                       evidence={"effect_seen": fires, "app_ran": True}).to_dict()
+def _reading(fires: bool, harmless_ok: bool = True) -> dict:
+    """What the fixed driver prints: the attack's and the harmless input's run records."""
+    return {"x_a": run_record("x_a", effect=fires), "x_h": run_record("x_h", ok=harmless_ok)}
 
 
 def test_the_fixed_image_and_a_copy_of_the_workdir(tmp_path, monkeypatch):
@@ -143,7 +134,7 @@ def test_the_fixed_image_and_a_copy_of_the_workdir(tmp_path, monkeypatch):
                     seed=json.loads((wd / "seed.json").read_text()),
                     files=sorted(p.name for p in wd.iterdir()))
         (wd / "poc.stdout").write_text("overwritten in the copy\n")
-        return {"fixed": _reading(fires=True)}
+        return _reading(fires=True)
 
     monkeypatch.setattr(dockersandbox, "run_verify_container", container)
     sb = _sandbox(tmp_path)
@@ -153,7 +144,7 @@ def test_the_fixed_image_and_a_copy_of_the_workdir(tmp_path, monkeypatch):
     assert seen["seed"]["library"]["version"] == "6.0.1"
     assert {"app.py", "poc.py", gate.FIXED_DRIVER_FILE} <= set(seen["files"])
     assert (sb.workdir / "poc.stdout").read_text() == "the parent's own capture\n"
-    assert r.measured and not r.triggered and r.evidence["fixed_version"] == "6.0.1"
+    assert (r["state"], r["eff"], r["fixed_version"]) == ("fires", True, "6.0.1")
 
 
 def test_a_staged_app_closure_gets_the_library_pin_flipped(tmp_path, monkeypatch):
@@ -163,15 +154,41 @@ def test_a_staged_app_closure_gets_the_library_pin_flipped(tmp_path, monkeypatch
     monkeypatch.setattr(dockersandbox, "ensure_app_image",
                         lambda spec, **k: pins.append(spec.library_pin) or "img-app")
     monkeypatch.setattr(dockersandbox, "run_verify_container",
-                        lambda *a, **k: {"fixed": _reading(fires=False)})
+                        lambda *a, **k: _reading(fires=False))
     r = gate.fixed_run(_sandbox(tmp_path), _seed(app=app))
-    assert pins == ["pyyaml==6.0.1"] and r.measured and r.triggered
+    assert pins == ["pyyaml==6.0.1"] and r["state"] == "clean"
 
 
-def test_the_driver_runs_only_vdyn_with_the_fixed_probe():
+def test_the_driver_runs_only_vdyns_two_runs_on_the_fixed_image():
     compile(gate.FIXED_DRIVER, gate.FIXED_DRIVER_FILE, "exec")
-    assert "v_dyn(" in gate.FIXED_DRIVER and "fixed_probes_for()" in gate.FIXED_DRIVER
-    assert "verify(" not in gate.FIXED_DRIVER.replace("v_dyn(", "")
+    assert "run_program(" in gate.FIXED_DRIVER and "harmless_run(" in gate.FIXED_DRIVER
+    assert 'image="fix"' in gate.FIXED_DRIVER and "verify(" not in gate.FIXED_DRIVER
+
+
+@pytest.mark.parametrize("fires,harmless_ok,delivered,state,reason", [
+    (True, True, True, "fires", None),
+    (False, True, True, "clean", None),
+    # the harmless input fails on the fixed version: no "no effect" (Jawed, 2026-12-10)
+    (False, False, True, "unavailable", gate.FIXED_APP_FAILS),
+    (True, False, True, "unavailable", gate.FIXED_APP_FAILS),
+    (False, True, False, "unavailable", "the app did not run for the attack"),
+])
+def test_the_reading_from_the_two_runs(fires, harmless_ok, delivered, state, reason):
+    from vexds.verify.chain.record import RunRecord
+    from vexds.verify.chain.seedchain import seed_chain
+    xa = RunRecord.from_dict(run_record("x_a", effect=fires, delivered=delivered))
+    xh = RunRecord.from_dict(run_record("x_h", ok=harmless_ok))
+    r = gate.fixed_reading(xa, xh, seed_chain(SEED), "6.0.1")
+    assert (r["state"], r["reason"]) == (state, reason)
+    assert gate.unavailable_kind(r["reason"]) != "unknown" or state != "unavailable"
+
+
+def test_an_effect_channel_with_no_reading_is_unavailable():
+    from vexds.verify.chain.record import RunRecord
+    from vexds.verify.chain.seedchain import seed_chain
+    xa = RunRecord.from_dict(run_record("x_a", effects_measured=False))
+    r = gate.fixed_reading(xa, RunRecord.from_dict(run_record("x_h")), seed_chain(SEED), "6.0.1")
+    assert r["state"] == "unavailable" and gate.unavailable_kind(r["reason"]) == "no reading"
 
 
 def test_the_container_runner_takes_another_driver(monkeypatch, tmp_path):
@@ -191,9 +208,7 @@ def test_the_container_runner_takes_another_driver(monkeypatch, tmp_path):
 
 class _Breakdown:
     def __init__(self):
-        self.v_dyn = VDynResult(ok=True, location_reached=True, side_effect_observed=True,
-                                runnable=True, server_exit_code=0, duration_s=0.1,
-                                detail="exploit run")
+        self.v_dyn = fake_v_dyn(ok=True, detail="exploit run")
 
     @property
     def admitted(self):
@@ -207,11 +222,10 @@ class _Breakdown:
 ])
 def test_record_and_state(fires, measured, state):
     """#186: the reading is recorded in V_dyn and never changes the verdict."""
-    reading = ProbeResult(FIXED_PROBE, "control", not fires, ROLE_RECORDED,
-                          measured=measured, evidence={"fixed_version": "6.0.1"})
+    reading = {"state": state, "fixed_version": "6.0.1", "reason": None if measured else "x"}
     v = _Breakdown()
     assert gate.record_fixed_reading(v, reading) is None
-    assert v.admitted and v.v_dyn.probe(FIXED_PROBE) is reading
+    assert v.admitted and v.v_dyn.fixed is reading
     assert run.fixed_state(reading) == state
     assert "fixed run (recorded)" in v.v_dyn.detail
     assert ("also appears with the library at 6.0.1" in v.v_dyn.detail) is fires
@@ -315,9 +329,9 @@ def test_the_uninstall_image_keeps_the_version_suffix_and_runs_pip_check(monkeyp
         built["dockerfile"] = (P(cmd[4]) / "Dockerfile").read_text()
         return SimpleNamespace(returncode=0, stdout="", stderr="")
     monkeypatch.setattr(subprocess, "run", fake_run)
-    tag = dockersandbox.ensure_uninstalled_image("vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0", "PyYAML")
-    assert tag == built["tag"] == "vexds-cve:pyyaml_5_3_1_py3_11_no_pyyaml_v0-2-0"
-    assert built["dockerfile"] == ("FROM vexds-cve:pyyaml_5_3_1_py3_11_v0-2-0\n"
+    tag = dockersandbox.ensure_uninstalled_image("vexds-cve:pyyaml_5_3_1_py3_11_v0-2-1", "PyYAML")
+    assert tag == built["tag"] == "vexds-cve:pyyaml_5_3_1_py3_11_no_pyyaml_v0-2-1"
+    assert built["dockerfile"] == ("FROM vexds-cve:pyyaml_5_3_1_py3_11_v0-2-1\n"
                                    f"RUN pip uninstall -y PyYAML && {dockersandbox.pip_check('PyYAML')}\n")
 
 
@@ -429,8 +443,7 @@ def _reused_closure_build(tmp_path, monkeypatch, by, verdict=None):
     admitted = VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=True, location_reached=True, side_effect_observed=True, runnable=True,
-                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+        v_dyn=fake_v_dyn(ok=True, detail="dyn"))
 
     @contextmanager
     def fake_open_sandbox(purl, version, **kwargs):
@@ -443,8 +456,7 @@ def _reused_closure_build(tmp_path, monkeypatch, by, verdict=None):
     monkeypatch.setattr(run, "SEEDS_DIR", seeds)
     monkeypatch.setattr(run, "open_sandbox", fake_open_sandbox)
     monkeypatch.setattr(run, "verify", lambda *a, **kw: verdict or admitted)
-    monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
-    monkeypatch.setattr(run, "fixed_state", lambda reading: "fires" if by == "fixed_run" else "clean")
+    monkeypatch.setattr(run, "fixed_run", lambda sb, seed: {"state": "fires" if by == "fixed_run" else "clean"})
     monkeypatch.setattr(run, "record_fixed_reading", lambda aff, reading: None)
     monkeypatch.setattr(run, "strip_comments", refuse)
 
@@ -501,8 +513,7 @@ def test_a_reused_closure_the_gate_rejects_takes_its_verdicts_blame(tmp_path, mo
     no_path = VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=False, detail="0 paths", rule="B506", issues_for_rule=0, raw={}),
-        v_dyn=VDynResult(ok=True, location_reached=True, side_effect_observed=True, runnable=True,
-                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+        v_dyn=fake_v_dyn(ok=True, detail="dyn"))
     m, out, rec = _reused_closure_build(tmp_path, monkeypatch, "gate", verdict=no_path)
     assert m["synth"]["attempts"][0]["blame"] == "app"
     assert _stored_record(out, rec) == {"rej_kind": "synth_rejected", "rej_cause": "v_stat",
@@ -515,6 +526,6 @@ def test_the_cve_image_tag_carries_the_extra_reqs():
     from vexds.sandbox import docker as dockersandbox
     plain = dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11")
     pinned = dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11", ["mcp<2"])
-    assert plain == "vexds-cve:terminal_controller_0_1_7_py3_11_v0-2-0"
-    assert pinned != plain and pinned.endswith("_v0-2-0") and "_x" in pinned
+    assert plain == "vexds-cve:terminal_controller_0_1_7_py3_11_v0-2-1"
+    assert pinned != plain and pinned.endswith("_v0-2-1") and "_x" in pinned
     assert pinned == dockersandbox.cve_image_tag("pkg:pypi/terminal-controller", "0.1.7", "3.11", ["mcp<2"])

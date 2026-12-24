@@ -79,11 +79,11 @@ class MutationResult:
     # content}. Generalizes the wrapper pair above (which is kept for the existing
     # callers) because `component_not_present` also rewrites the MANIFEST, and a
     # CNP mutant staged without its manifest would be a no-op claim. A VCCA
-    # mutant's shipped benign file (D6) is bytes.
+    # mutant's shipped file (D6/P8) is bytes.
     file_overrides: dict[str, str | bytes] = field(default_factory=dict)
     # VCCA: the constants put in place of the attacker's input, each with the
-    # argument it replaced and where the value came from (the parent's benign
-    # run, `benign_sink_args`), so the mutant can be rebuilt and audited.
+    # argument it replaced and where the value came from (the parent's harmless
+    # run, Args(P, x_h, c_P)), so the mutant can be rebuilt and audited.
     benign_values: list[dict] = field(default_factory=list)
     # CNP (`uninstall_from_image`): the distribution the mutant's image uninstalls,
     # and the import name V_dyn checks is absent there. None for every other form.
@@ -500,7 +500,7 @@ def _looks_like_file_path(value: object) -> bool:
 def _is_loopback_url(value: object) -> bool:
     """An http(s) URL on the run's own machine (127.0.0.0/8, localhost, ::1): a
     file the PoC serves itself, the attack's bytes at the same URL (P8, #126
-    item 7). The runner's `_loopback_url` makes the same test."""
+    item 7). The tracer's `_loopback_url` makes the same test."""
     import ipaddress
     from urllib.parse import urlsplit
     if not isinstance(value, str):
@@ -532,8 +532,8 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                  alias_to_module: dict[str, str] | None = None,
                  var_to_class: dict[str, str] | None = None,
                  tainted_names: set[str] | None = None,
-                 sink_calls: list[dict] | None = None,
-                 sink_files: dict[str, bytes] | None = None) -> None:
+                 c_p_calls: list[dict] | None = None,
+                 c_p_files: dict[str, bytes] | None = None) -> None:
         super().__init__()
         self.location = location
         self.alias_to_module = alias_to_module or {}
@@ -541,14 +541,14 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         self.tainted_names = tainted_names or set()
         self.replacements = 0
         self._shell = _is_shell_location(location)
-        # The parent's benign-run record (D5). None = the caller gave none (the
-        # old fixed constant, kept for direct callers); a list = take each value
-        # from it, or refuse.
-        self.sink_calls = sink_calls
+        # The parent's harmless-run calls of c_P (`build.run.parent_c_p_calls`).
+        # None = the caller gave none (the old fixed constant, kept for direct
+        # callers); a list = take each value from it, or refuse.
+        self.c_p_calls = c_p_calls
         self.benign_values: list[dict] = []
-        # D6: captured file bytes by their capture name, and the files this
-        # mutant ships beside app.py (name -> bytes).
-        self.sink_files = sink_files or {}
+        # D6/P8: the saved copies' bytes by their name (`build.run.parent_c_p_files`),
+        # and the files this mutant ships beside app.py (name -> bytes).
+        self.c_p_files = c_p_files or {}
         self.shipped: dict[str, bytes] = {}
         # Variables a location call is made on, with their class (`p` -> `Prompter`
         # for `p.render()` after `p = Prompter(...)`): `leave_Assign` replaces that
@@ -564,9 +564,9 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                default: cst.BaseExpression) -> cst.BaseExpression:
         """The constant for one argument: the value the parent's benign run gave
         that parameter (by position, or by keyword name), as a literal."""
-        if self.sink_calls is None:
+        if self.c_p_calls is None:
             return default
-        call = next((c for c in self.sink_calls if c.get("qualname") in quals), None)
+        call = next((c for c in self.c_p_calls if c.get("qualname") in quals), None)
         args = (call or {}).get("args") or []
         rec = (next((a for a in args if a.get("name") == keyword), None) if keyword
                else (args[position] if position is not None and position < len(args) else None))
@@ -578,9 +578,9 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
         `**` (#109): the parameter of that name, else the entry of that key in the
         `**kwargs` dict the parent's benign run recorded (fsspec's `filesystem(protocol,
         **storage_options)` takes `fo` there)."""
-        if self.sink_calls is None:
+        if self.c_p_calls is None:
             return default
-        call = next((c for c in self.sink_calls if c.get("qualname") in quals), None)
+        call = next((c for c in self.c_p_calls if c.get("qualname") in quals), None)
         args = (call or {}).get("args") or []
         rec = next((a for a in args if a.get("name") == key), None)
         if rec is None:
@@ -591,7 +591,7 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                     continue
                 if isinstance(v, dict) and key in v:
                     rec = {"name": key, "repr": repr(v[key]), "literal": True}
-                    # The file or loopback URL copy the runner saved for that entry
+                    # The copy the tracer saved of that entry's file or loopback URL
                     # (D6, P8).
                     f = (a.get("entry_files") or {}).get(key)
                     if f:
@@ -615,17 +615,17 @@ class _ReplaceLocationArgsWithConstant(cst.CSTTransformer):
                 f"vulnerable_code_cannot_be_controlled_by_adversary: the benign value of "
                 f"{which} is not a plain literal ({rec['repr'][:60]})")
         captured = rec.get("file") or {}
-        if captured.get("saved_as") in self.sink_files:
-            # D6: the sink took a file path. The mutant ships the file the parent's
-            # benign run passed, beside app.py, and the constant is its name (the
-            # app runs in its own directory). The request's bytes may still be
-            # written to a temp file; the sink never reads them. The name says nothing
-            # of the form or the label (rule 9): `vcca_benign_` was in the app's code,
-            # and NAT's leak scan refused snorkel's mutant and twins over it.
-            # P8: a loopback URL the benign run downloaded is shipped the same way,
-            # and the constant is the local file's name in the URL's place.
+        if captured.get("saved_as") in self.c_p_files:
+            # D6: c_P took a file path. The mutant ships the file the parent's harmless run
+            # passed, beside app.py, and the constant is its name (the app runs in its own
+            # directory). The request's bytes may still be written to a temp file; the sink
+            # never reads them. The name says nothing of the form or the label (rule 9):
+            # `vcca_benign_` was in the app's code, and NAT's leak scan refused snorkel's
+            # mutant and twins over it.
+            # P8: a loopback URL the harmless run downloaded is shipped the same way, and
+            # the constant is the local file's name in the URL's place.
             shipped = f"data_{captured['sha256'][:12]}{captured.get('ext', '')}"
-            self.shipped[shipped] = self.sink_files[captured["saved_as"]]
+            self.shipped[shipped] = self.c_p_files[captured["saved_as"]]
             self.benign_values.append({
                 "argument": argument, "value": repr(shipped), "call": call["qualname"],
                 "source": "parent benign run", "file_sha256": captured["sha256"],
@@ -843,8 +843,8 @@ def _apply_constant_arg(source: str, location: VulnLocation,
     alias_map, var_map = _receiver_maps(tree)
     t = _ReplaceLocationArgsWithConstant(
         location, alias_map, var_map, tainted_names=_tainted_names(tree),
-        sink_calls=ctx.sink_calls if ctx is not None else None,
-        sink_files=ctx.sink_files if ctx is not None else None)
+        c_p_calls=ctx.c_p_calls if ctx is not None else None,
+        c_p_files=ctx.c_p_files if ctx is not None else None)
     t.receiver_vars = _receiver_vars(tree, location, alias_map, var_map)
     for call in _all_location_calls(tree, location.fq_call, location.reach_via):
         for arg in call.args:
@@ -1363,11 +1363,12 @@ class MutationContext:
     library: str | None = None
     manifest: str | None = None
     manifest_rel_path: str = "requirements.lock"
-    # VCCA (D5): the sink calls the parent's benign run recorded
-    # (`benign_sink_args`); None when the caller has none (direct callers).
-    sink_calls: list[dict] | None = None
-    # D6: the bytes of the files those calls took, by their capture name.
-    sink_files: dict[str, bytes] = field(default_factory=dict)
+    # VCCA: the calls of c_P the parent's harmless run made (`build.run.
+    # parent_c_p_calls`); None when the caller has none (direct callers).
+    c_p_calls: list[dict] | None = None
+    # D6/P8: the bytes of the copies the tracer saved of those calls' file and
+    # loopback-URL arguments, by their name (`build.run.parent_c_p_files`).
+    c_p_files: dict[str, bytes] = field(default_factory=dict)
     # Filled by the transformer: the benign constants it used, and the files the
     # mutant ships beside app.py (name -> bytes).
     benign_values: list[dict] = field(default_factory=list)
@@ -1385,15 +1386,15 @@ class MutationContext:
 
 
 def _ctx_for(seed: Seed, manifest: str | None = None,
-            sink_calls: list[dict] | None = None,
-            sink_files: dict[str, bytes] | None = None,
+            c_p_calls: list[dict] | None = None,
+            c_p_files: dict[str, bytes] | None = None,
             installed: dict | None = None) -> MutationContext:
     return MutationContext(
         cwes=tuple(seed.cve.cwe),
         library=_purl_project(seed.library.purl),
         manifest=manifest,
-        sink_calls=sink_calls,
-        sink_files=dict(sink_files or {}),
+        c_p_calls=c_p_calls,
+        c_p_files=dict(c_p_files or {}),
         installed=installed,
     )
 
@@ -1509,8 +1510,8 @@ def _lookup_transform(seed: Seed, spec: MutationSpec):
 
 def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
                    manifest: str | None = None,
-                   sink_calls: list[dict] | None = None,
-                   sink_files: dict[str, bytes] | None = None,
+                   c_p_calls: list[dict] | None = None,
+                   c_p_files: dict[str, bytes] | None = None,
                    installed: dict | None = None) -> MutationResult:
     """Apply a status-changing transformation, dispatched by (profile,
     justification, form) through resources/mutation_profiles.yaml.
@@ -1524,15 +1525,16 @@ def apply_mutation(source: str, spec: MutationSpec, seed: Seed,
     `component_not_present`, which must drop L's pin as well as guard the import.
     Omitting it for CNP is an error rather than a silent half-mutation.
 
-    `sink_calls` is what the parent's benign run recorded at the sink
-    (`benign_sink_args`, D5); VCCA takes its constants from it, and `sink_files`
-    holds the bytes of the files those calls took (D6), which a VCCA mutant ships.
+    `c_p_calls` are the calls of c_P the parent's harmless run made
+    (`build.run.parent_c_p_calls`); VCCA takes its constants from them, and
+    `c_p_files` holds the bytes of the copies the tracer saved of their file and
+    loopback-URL arguments (D6/P8), which a VCCA mutant ships.
 
     `installed` is the seed's installed library (`sandbox.docker.read_installed`),
     needed only by VCNP's `dummy_function`.
     """
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest, sink_calls, sink_files, installed)
+    ctx = _ctx_for(seed, manifest, c_p_calls, c_p_files, installed)
     new_source, n = _invoke(fn, source, seed.cve.location, ctx)
     if n == 0:
         raise ValueError(
@@ -1592,15 +1594,15 @@ def apply_mutation_transitive(
     seed: Seed, spec: MutationSpec, app_source: str,
     wrapper_source: str, wrapper_rel_path: str,
     manifest: str | None = None,
-    sink_calls: list[dict] | None = None,
-    sink_files: dict[str, bytes] | None = None,
+    c_p_calls: list[dict] | None = None,
+    c_p_files: dict[str, bytes] | None = None,
     installed: dict | None = None,
 ) -> MutationResult:
     """Transitive analogue of `apply_mutation`: mutate the WRAPPER file M.
 
     The status-changing transform is applied to `wrapper_source` (M's file
     content, where the real sink lives), NOT to app.py -- which stays
-    byte-identical (`new_source == app_source`). The wrapper is matched by the
+    byte-identical (`new_source == app_source`), VCCA excepted. The wrapper is matched by the
     direct `fq_call` with reach_via cleared, so only the real sink is rewritten.
 
     Raises the same ValueError/NotImplementedError as `apply_mutation`.
@@ -1608,9 +1610,15 @@ def apply_mutation_transitive(
     VCNP (`dummy_function`) changes neither app.py nor M: it rewrites the
     installed library (`installed`, as for a direct seed), and M's calls to
     fq_call are the ones it counts.
+
+    VCCA (`constant_arg`) rewrites P's call of M.f in app.py, not M, as when M is an
+    installed package (`apply_mutation`): its constant and the Args check are both read
+    at c_P = M.f (Mohannad's #189 review, 3b).
     """
+    if spec.target_justification == VexJustification.vulnerable_code_cannot_be_controlled_by_adversary:
+        return apply_mutation(app_source, spec, seed, manifest, c_p_calls, c_p_files, installed)
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest, sink_calls, sink_files, installed)
+    ctx = _ctx_for(seed, manifest, c_p_calls, c_p_files, installed)
     # Match only the direct sink inside M; reach_via is an app-side alias.
     wrapper_location = seed.cve.location.model_copy(update={"reach_via": []})
     new_wrapper, n = _invoke(fn, wrapper_source, wrapper_location, ctx)
@@ -1646,8 +1654,8 @@ def _parses(source: str) -> bool:
 def apply_mutation_files(
     seed: Seed, spec: MutationSpec, files: dict[str, str], sites: dict[str, int],
     manifest: str | None = None,
-    sink_calls: list[dict] | None = None,
-    sink_files: dict[str, bytes] | None = None,
+    c_p_calls: list[dict] | None = None,
+    c_p_files: dict[str, bytes] | None = None,
     installed: dict | None = None,
     cnp_call_only: bool = False,
 ) -> MutationResult:
@@ -1668,7 +1676,7 @@ def apply_mutation_files(
                          + (f" or {', '.join(seed.cve.location.reach_via)}"
                             if seed.cve.location.reach_via else ""))
     fn = _lookup_transform(seed, spec)
-    ctx = _ctx_for(seed, manifest, sink_calls, sink_files, installed)
+    ctx = _ctx_for(seed, manifest, c_p_calls, c_p_files, installed)
     location = seed.cve.location
     overrides: dict[str, str | bytes] = {}
     if fn is _apply_dummy_function:

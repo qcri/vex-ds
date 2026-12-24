@@ -8,28 +8,21 @@ run under the default `make test`. They cover:
         name).           (vstat_boundary.translate_sink / boundary_query)
   * B2: a V_stat subprocess timeout is fail-CLOSED, not fail-crash.
         (verify.stat_pysa.run_pysa / _v_stat_codeql)
-  * B3: library-reach file matching is anchored to a package boundary, so a
-        local look-alike module is not credited as the CVE'd library.
-        (the _is_library_file helper inside verify._COVERAGE_RUNNER)
-  * B4: only a CLEAN SystemExit counts as "the app ran to completion"; a nonzero
-        exit before any app logic is non-runnable. (verify._COVERAGE_RUNNER)
+  (B3/B4, the coverage runner's library-file match and exit rule, went with the runner:
+  the chain tracer finds Lib with find_spec, tests/unit/test_chain_tracer.py, and the
+  bootstrap's launch wiring is tests/unit/test_chain_bootstrap.py.)
   * CR-1/CR-2: the fixture's poc.py reaches the replay context and a transitive
         program replays its full closure. (progstore.materialize/assemble_context)
 """
 
 from __future__ import annotations
 
-import json
-import os
 import subprocess
-import sys
-import textwrap
 from pathlib import Path
 
 import pytest
 
 from vexds.store import progstore as progstore
-from vexds.verify import dyn as verify_dyn
 from vexds.verify import stat as verify_stat
 from vexds.spec.models import VulnLocation, load_seed
 from vexds.store.progstore import build_harness_spec, materialize
@@ -139,105 +132,6 @@ def test_codeql_vstat_timeout_fails_closed(monkeypatch, tmp_path):
 
 
 # --------------------------------------------------------------------------
-# B3/B4: exercise the real _COVERAGE_RUNNER against crafted apps
-# --------------------------------------------------------------------------
-
-def _run_coverage_runner(
-    tmp_path: Path,
-    app_src: str,
-    *,
-    location_func: str = "main",
-    libreach_file: str = "",
-    libreach_func: str = "",
-    extra_syspath: list[Path] | None = None,
-) -> dict:
-    """Run verify._COVERAGE_RUNNER over `app_src` in a subprocess and return the
-    parsed trace dict. This exercises the REAL runner code (B3/B4 both live inside
-    that exec'd string), no Docker/venv needed -- just coverage on PATH."""
-    work = tmp_path / "work"
-    work.mkdir(exist_ok=True)
-    (work / "app.py").write_text(app_src)
-    runner = work / "_runner.py"
-    runner.write_text(verify_dyn._COVERAGE_RUNNER)
-    trace = work / "trace.json"
-    env = dict(os.environ)
-    env.update({
-        "VEXDS_APP_PATH": str(work / "app.py"),
-        "VEXDS_TRACE_PATH": str(trace),
-        "VEXDS_LOCATION_FILE_SUB": "app.py",
-        "VEXDS_LOCATION_FUNC": location_func,
-        "VEXDS_LIBREACH_FILE_SUB": libreach_file,
-        "VEXDS_LIBREACH_FUNC": libreach_func,
-    })
-    if extra_syspath:
-        env["PYTHONPATH"] = os.pathsep.join(
-            [str(p) for p in extra_syspath] + [env.get("PYTHONPATH", "")]
-        )
-    subprocess.run([sys.executable, str(runner)], cwd=str(work), env=env,
-                   capture_output=True, text=True, timeout=60)
-    assert trace.exists(), "runner did not emit a trace"
-    return json.loads(trace.read_text())
-
-
-def test_b4_clean_exit_is_runnable(tmp_path):
-    app = "import sys\n\ndef main():\n    print('ran')\n\nmain()\nsys.exit(0)\n"
-    tr = _run_coverage_runner(tmp_path, app)
-    assert tr["app_started"] is True
-
-
-def test_b4_nonzero_exit_before_app_logic_is_not_runnable(tmp_path):
-    # argparse-style death: nonzero exit at import, main() never runs -> the
-    # location function is never reached and the exit is dirty -> NOT runnable.
-    app = "import sys\nsys.exit(2)\n\ndef main():\n    print('never')\n"
-    tr = _run_coverage_runner(tmp_path, app)
-    assert tr["app_started"] is False
-
-
-def test_b4_nonzero_exit_after_reaching_app_logic_is_runnable(tmp_path):
-    # The app reached its own logic (main ran) and THEN exits nonzero -- e.g. a
-    # CLI exploit that crashes the interpreter after firing. Still runnable via
-    # the location-reached disjunct, independent of exit code.
-    app = "import sys\n\ndef main():\n    x = 1\n    sys.exit(3)\n\nmain()\n"
-    tr = _run_coverage_runner(tmp_path, app)
-    assert tr["location_reached"] is True
-    assert tr["app_started"] is True
-
-
-def test_b3_site_packages_library_is_credited(tmp_path):
-    sp = tmp_path / "site-packages"
-    (sp / "fakelib502").mkdir(parents=True)
-    (sp / "fakelib502" / "__init__.py").write_text(
-        "def vuln(x):\n    return x + 1\n")
-    app = (
-        "import fakelib502\n\n"
-        "def main():\n    fakelib502.vuln(41)\n\nmain()\n"
-    )
-    tr = _run_coverage_runner(
-        tmp_path, app, libreach_file="fakelib502", libreach_func="vuln",
-        extra_syspath=[sp])
-    assert tr["library_file_reached"] is True
-    assert tr["library_function_reached"] is True
-
-
-def test_b3_local_lookalike_is_not_credited(tmp_path):
-    # A LOCAL module whose path contains the substring but is NOT under
-    # site-packages must not be credited as the CVE'd library (the B1/B3 bare
-    # substring bug: "fakelib502" in "/local/fakelib502.py").
-    local = tmp_path / "localmod"
-    local.mkdir()
-    (local / "fakelib502.py").write_text("def vuln(x):\n    return x + 1\n")
-    app = (
-        "import fakelib502\n\n"
-        "def main():\n    fakelib502.vuln(41)\n\nmain()\n"
-    )
-    tr = _run_coverage_runner(
-        tmp_path, app, libreach_file="fakelib502", libreach_func="vuln",
-        extra_syspath=[local])
-    assert tr["library_file_reached"] is False
-    assert tr["library_function_reached"] is False
-
-
-# --------------------------------------------------------------------------
 # CR-1 / CR-2: materialize() archives poc.py + full-closure replay context
 # --------------------------------------------------------------------------
 
@@ -295,31 +189,3 @@ def test_direct_seed_keeps_single_purl_replay(tmp_path):
     assert "COPY requirements.txt" in dockerfile
 
 
-def test_a_client_hanging_up_is_not_an_unhandled_error(tmp_path):
-    """#42 review (small): BrokenPipeError / ConnectionResetError reach
-    socketserver's handle_error when the client hangs up; the app did not fail."""
-    app = ("import socketserver\n"
-           "class S(socketserver.BaseServer):\n"
-           "    def __init__(self):\n        pass\n"
-           "def main():\n"
-           "    for exc in (BrokenPipeError(), ConnectionResetError(), ValueError()):\n"
-           "        try:\n            raise exc\n"
-           "        except Exception:\n            S().handle_error(None, ('x', 0))\n"
-           "main()\n")
-    tr = _run_coverage_runner(tmp_path, app)
-    assert tr["unhandled_errors"] == ["ValueError"]
-
-
-def test_an_app_losing_its_own_upstream_is_an_unhandled_error(tmp_path):
-    """#42 review, round 2: http.client.RemoteDisconnected subclasses
-    ConnectionResetError, but it is the app (as a client) that lost a connection."""
-    app = ("import http.client, socketserver\n"
-           "class S(socketserver.BaseServer):\n"
-           "    def __init__(self):\n        pass\n"
-           "def main():\n"
-           "    for exc in (ConnectionResetError(), http.client.RemoteDisconnected('gone')):\n"
-           "        try:\n            raise exc\n"
-           "        except Exception:\n            S().handle_error(None, ('x', 0))\n"
-           "main()\n")
-    tr = _run_coverage_runner(tmp_path, app)
-    assert tr["unhandled_errors"] == ["RemoteDisconnected"]

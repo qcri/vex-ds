@@ -24,7 +24,7 @@ from vexds.spec.models import AppSpec, FixedCommit, Library
 from vexds.spec.v2 import Library as LibraryV2
 from vexds.spec.v2 import SeedBundle
 from vexds.verify import gate
-from vexds.verify.probes import FIXED_PROBE, ROLE_DECIDES_AFFECTED, ProbeResult
+from vdyn_fakes import run_record
 
 REPO = "https://github.com/xsuchy/templated-dictionary"
 SHA = "bcd90f0dafa365575c4b101e6f5d98c4ef4e4b69"
@@ -88,8 +88,8 @@ def test_the_requirement_is_unchanged_for_a_release_and_a_direct_reference_for_a
 def test_the_cve_image_tag_of_a_commit_carries_the_hash():
     release = dockersandbox.cve_image_tag("pkg:pypi/templated_dictionary", "1.2", "3.11")
     commit = dockersandbox.cve_image_tag("pkg:pypi/templated_dictionary", REF, "3.11")
-    assert release == "vexds-cve:templated_dictionary_1_2_py3_11_v0-2-0"   # as before
-    assert commit == f"vexds-cve:templated_dictionary_git_{SHA}_py3_11_v0-2-0"
+    assert release == "vexds-cve:templated_dictionary_1_2_py3_11_v0-2-1"   # as before
+    assert commit == f"vexds-cve:templated_dictionary_git_{SHA}_py3_11_v0-2-1"
     other = dockersandbox.cve_image_tag("pkg:pypi/templated_dictionary", REF.replace(SHA, "0" * 40), "3.11")
     assert other != commit and len(commit.split(":", 1)[1]) <= 128
 
@@ -154,8 +154,8 @@ def _sandbox(tmp_path):
 
 
 def _reading() -> dict:
-    return ProbeResult(FIXED_PROBE, "control", True, ROLE_DECIDES_AFFECTED,
-                       evidence={"effect_seen": False, "app_ran": True}).to_dict()
+    """The fixed driver's output: the attack (no effect) and the harmless input's records."""
+    return {"x_a": run_record("x_a"), "x_h": run_record("x_h")}
 
 
 def test_the_fixed_run_installs_the_commit_and_records_it(tmp_path, monkeypatch):
@@ -164,17 +164,17 @@ def test_the_fixed_run_installs_the_commit_and_records_it(tmp_path, monkeypatch)
                         lambda purl, version, **k: seen.update(version=version) or "img")
     monkeypatch.setattr(dockersandbox, "run_verify_container",
                         lambda image, wd, **k: seen.update(seed=json.loads((wd / "seed.json").read_text()))
-                        or {"fixed": _reading()})
+                        or _reading())
     r = gate.fixed_run(_sandbox(tmp_path), _commit_seed())
     assert seen["version"] == REF and seen["seed"]["library"]["version"] == REF
-    assert r.measured and r.triggered and r.evidence["fixed_version"] == REF
+    assert r["state"] == "clean" and r["fixed_version"] == REF
 
 
 def test_a_closure_gets_the_commit_pin_and_keeps_its_app(tmp_path, monkeypatch):
     app = AppSpec(source="apps/x", lockfile="apps/x/requirements.lock", library_pin="pyyaml==5.3.1")
     specs = []
     monkeypatch.setattr(dockersandbox, "ensure_app_image", lambda spec, **k: specs.append(spec) or "img")
-    monkeypatch.setattr(dockersandbox, "run_verify_container", lambda *a, **k: {"fixed": _reading()})
+    monkeypatch.setattr(dockersandbox, "run_verify_container", lambda *a, **k: _reading())
     gate.fixed_run(_sandbox(tmp_path), _commit_seed(app=app))
     assert specs[0].library_pin == f"pyyaml @ {REF}"
     assert (specs[0].source, specs[0].lockfile) == (app.source, app.lockfile)
@@ -185,8 +185,8 @@ def test_a_failed_commit_build_is_unavailable_and_names_the_commit(tmp_path, mon
         raise RuntimeError("git clone failed")
     monkeypatch.setattr(dockersandbox, "ensure_cve_image", boom)
     r = gate.fixed_run(_sandbox(tmp_path), _commit_seed())
-    assert not r.measured and gate.unavailable_kind(r.evidence["reason"]) == "image did not build"
-    assert r.evidence["fixed_version"] == REF
+    assert r["state"] == "unavailable" and gate.unavailable_kind(r["reason"]) == "image did not build"
+    assert r["fixed_version"] == REF
 
 
 def test_the_paper_report_shows_a_fixed_run_from_a_commit():

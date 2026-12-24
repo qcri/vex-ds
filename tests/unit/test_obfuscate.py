@@ -368,14 +368,15 @@ def test_apply_obfuscator_runs_the_check(monkeypatch):
 
 
 def _verdict(*, runnable: bool, ok: bool, infra_error: str | None = None):
-    from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+    from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
+    from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
     return VerdictBreakdown(
         infra_error=infra_error,
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=ok, location_reached=ok, side_effect_observed=ok, runnable=runnable,
-                         server_exit_code=0 if runnable else 1, duration_s=0.1,
-                         detail="dyn" if runnable else "program did not run", probes=[]))
+        v_dyn=fake_v_dyn(ok=ok, failed=() if ok else [("x_a", "Pass_eps")],
+                         x_a=run_obs("x_a", started=runnable),
+                         detail="dyn" if runnable else "program did not run"))
 
 
 def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdicts=None,
@@ -383,7 +384,7 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
     """Run _emit_obfs on an affected parent with one fake obfuscator; returns
     (metrics entries, archived program kwargs, sample.json files, verify calls).
     `verdicts`, when given, are what successive verify() calls return. `no_code`: the
-    refused rewrite carries no source. `fixed`: the fixed run's reading (ProbeResult),
+    refused rewrite carries no source. `fixed`: the fixed run's reading (gate.fixed_reading),
     and the build's `--fixed-run` on; else off (the default, #186). `justification`: the source is a
     not_affected mutant of it instead. `calls` collects each verify() call's keyword
     arguments and each fixed run."""
@@ -416,8 +417,7 @@ def _emit(tmp_path, monkeypatch, *, refuse=False, runnable=True, ok=True, verdic
     metrics: list = []
     status = VexStatus.affected if justification is None else VexStatus.not_affected
     run._emit_obfs(seed, None, "parent-id", "import yaml\n", None, status, justification,
-                   tmp_path, synth, metrics, parent_benign="parent answer",
-                   fixed_run_on=fixed is not None)
+                   tmp_path, synth, metrics, fixed_run_on=fixed is not None)
     samples = [json.loads(p.read_text()) for p in tmp_path.rglob("sample.json")]
     return metrics, archived, samples, verified
 
@@ -492,9 +492,9 @@ def test_a_twin_that_did_not_run_without_infra_error_is_verified_once(tmp_path, 
 
 
 def _fixed(triggered: bool):
-    from vexds.verify.probes.base import ProbeResult
-    return ProbeResult(name="fixed_no_effect", family="rerun", triggered=triggered,
-                       role="decides_affected", evidence={"fixed_version": "5.4"})
+    """The fixed run's reading; `triggered`: no effect there (clean)."""
+    return {"state": "clean" if triggered else "fires", "reason": None, "fixed_version": "5.4",
+            "eff": not triggered, "harmless_ok": True}
 
 
 @pytest.mark.parametrize("triggered,state,status", [
@@ -508,7 +508,7 @@ def test_an_affected_twin_gets_the_harmless_and_the_fixed_run(tmp_path, monkeypa
     calls: list = []
     metrics, _, samples, _ = _emit(tmp_path, monkeypatch, fixed=_fixed(triggered), calls=calls)
     kw, fixed = calls
-    assert kw["baseline"] is True and kw["parent_output"] == "parent answer"
+    assert "baseline" not in kw and "parent_output" not in kw      # V_dyn always takes both runs
     assert kw["expect_affected"] is True and kw["justification"] is None
     assert fixed == "fixed"
     (entry,) = metrics
@@ -538,7 +538,7 @@ def test_a_not_affected_twin_gets_the_harmless_run_in_its_justifications_roles(t
     metrics, _, _, _ = _emit(tmp_path, monkeypatch, fixed=_fixed(False), justification=cnp,
                              calls=calls)
     (kw,) = calls                                   # no "fixed" entry: the fixed run never ran
-    assert kw["baseline"] is True and kw["parent_output"] == "parent answer"
+    assert "baseline" not in kw and "parent_output" not in kw
     assert kw["expect_affected"] is False and kw["justification"] == cnp
     (entry,) = metrics
     assert entry["fixed_run"] == "n/a"

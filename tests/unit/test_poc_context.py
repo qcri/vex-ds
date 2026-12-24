@@ -245,7 +245,7 @@ def test_the_staged_poc_loop_shows_the_apps_files_and_reads_the_context(tmp_path
     sb = NS(workdir=tmp_path, docker_image=None)
     seen = {}
 
-    def synthesize(seed, target, given=None, feedback=None, context=None):
+    def synthesize(seed, target, given=None, feedback=None, context=None, **_):
         seen.update(files=dict(given.app_files), context=context)
         return SynthResult(poc_py="import sys\n", per_target={"poc": TargetProvenance("p", "m", "b", 1, 1)})
     monkeypatch.setattr(run, "synthesize", synthesize)

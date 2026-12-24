@@ -64,7 +64,7 @@ def test_a_seed_lock_is_installed_with_no_deps_instead_of_resolving(tmp_path, do
     assert b["tag"] == tag and b["lock"] == LOCK
     pip = [ln for ln in b["dockerfile"].splitlines() if "pip install" in ln]
     assert pip == [f"RUN {dockersandbox.pip_cache(LOCK)} pip install --disable-pip-version-check "
-                   "--no-deps -r /tmp/requirements.lock 'coverage>=7.4' && rm /tmp/requirements.lock"]
+                   "--no-deps -r /tmp/requirements.lock && rm /tmp/requirements.lock"]
     # nothing resolved today: neither the library nor the extras are named
     assert "ply==3.11" not in b["dockerfile"] and "setuptools<81" not in b["dockerfile"]
     assert "_l" + hashlib.sha256(LOCK.encode()).hexdigest()[:8] in tag
@@ -85,14 +85,14 @@ def test_without_a_lock_the_image_and_its_tag_are_unchanged(docker):
     assert b["dockerfile"] == (
         "FROM base-py3.11\nWORKDIR /app\n"
         f"RUN {dockersandbox.pip_cache(tag)} pip install --disable-pip-version-check "
-        "ply==3.11 'coverage>=7.4'\n")
+        "ply==3.11\n")
 
 
 def test_the_fixed_version_is_installed_over_the_lock(tmp_path, docker):
     dockersandbox.ensure_cve_image("pkg:pypi/ply", "3.12", python_version="3.11",
                                    lockfile=_lockfile(tmp_path))
     lines = docker[0]["dockerfile"].splitlines()
-    assert lines[-2].endswith("-r /tmp/requirements.lock 'coverage>=7.4' && rm /tmp/requirements.lock")
+    assert lines[-2].endswith("-r /tmp/requirements.lock && rm /tmp/requirements.lock")
     assert lines[-1] == dockersandbox.library_pin_install("ply==3.12", dockersandbox.pip_cache(LOCK))
 
 

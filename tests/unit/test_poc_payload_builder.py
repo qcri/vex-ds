@@ -27,7 +27,7 @@ def _sandbox(tmp_path: Path) -> Sandbox:
 def _build(tmp_path, source: str, *, benign=False):
     sb = _sandbox(tmp_path)
     (tmp_path / "poc.py").write_text(source)
-    return dyn._run_poc_payload(sb, STDIN_SEED, nonce="abc123", benign=benign), sb
+    return dyn._run_poc_payload(sb, STDIN_SEED, benign=benign), sb
 
 
 def test_a_clean_builder_prints_the_payload(tmp_path):
@@ -41,10 +41,11 @@ def test_the_payload_may_be_binary(tmp_path):
     assert status == "ok" and payload == bytes(range(256))
 
 
-def test_the_nonce_reaches_the_builder(tmp_path):
+def test_no_nonce_reaches_the_builder(tmp_path):
+    """The nonce was never read back (decision 2026-12-21): the builder gets none."""
     (payload, status), _ = _build(
-        tmp_path, "import os,sys; sys.stdout.buffer.write(os.environ['VEXDS_NONCE'].encode())")
-    assert status == "ok" and payload == b"abc123"
+        tmp_path, "import os,sys; sys.stdout.buffer.write(os.environ.get('VEXDS_NONCE', 'none').encode())")
+    assert status == "ok" and payload == b"none"
 
 
 def test_benign_is_passed_as_an_argument(tmp_path):
@@ -56,7 +57,7 @@ def test_benign_is_passed_as_an_argument(tmp_path):
 
 def test_no_script_is_no_script(tmp_path):
     sb = _sandbox(tmp_path)
-    (payload, status) = dyn._run_poc_payload(sb, STDIN_SEED, nonce="n")
+    (payload, status) = dyn._run_poc_payload(sb, STDIN_SEED)
     assert payload == b"" and status == "no-script"
 
 
@@ -90,20 +91,15 @@ def test_a_too_large_payload_is_rejected(tmp_path):
     assert payload == b"" and status == "too-large"
 
 
-def test_the_builder_is_judged_by_the_poc_client_probe_too(tmp_path):
-    """The builder goes through the same audit runner as the client, so a
-    builder that writes a file is caught the same way."""
-    from types import SimpleNamespace
-    from vexds.verify.probes import ROLE_DECIDES_AFFECTED, PocClientProbe
-
+def test_the_builder_is_traced_by_the_poc_tracer_too(tmp_path):
+    """The builder goes through the same PoC tracer (③) as the client, so a builder that
+    writes a file is caught the same way: Client(PoC) fails."""
     (payload, status), sb = _build(
         tmp_path, f"open({str(tmp_path / 'x')!r}, 'w').write('1')\n"
                   "import sys; sys.stdout.buffer.write(b'payload-anyway')")
     assert payload == b"payload-anyway" and status == "ok"   # the builder still "worked"
-    ctx = SimpleNamespace(workdir=tmp_path, workdir_text=lambda n: (
-        (tmp_path / n).read_text() if (tmp_path / n).exists() else ""))
-    r = PocClientProbe("poc_client", "attribution", role=ROLE_DECIDES_AFFECTED).check(ctx)
-    assert r.measured and not r.triggered   # flagged, so blame() sends it back to the PoC
+    actions = dyn._poc_actions(tmp_path / dyn.POC_TRACE_FILE)
+    assert {"event": "open", "target": str(tmp_path / "x")} in actions
 
 
 def test_stderr_is_captured(tmp_path):

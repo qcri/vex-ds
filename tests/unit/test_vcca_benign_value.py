@@ -1,11 +1,15 @@
-"""VCCA takes its constant from the parent's benign run (D5, wiki/concepts/mutation-vcca.md).
+"""VCCA takes its constant from the parent's harmless run (D5, wiki/concepts/mutation-vcca.md).
 
-The value the harmless request delivered to the sink (`benign_sink_args`) replaces
-the attacker's input, as a literal. No value, a value that is not a plain literal,
-or a file path (D6, not built) makes the mutation refuse, with the reason.
+The value the harmless request delivered to the consumer call c_P (api_c, or the wrapper
+M.f when transitive; decision page 12-22) replaces the attacker's input, as a literal. A
+file path or a loopback URL is shipped as the copy the tracer saved (D6/P8). No value, a
+value that is not a plain literal, or a path or loopback URL with no copy makes the
+mutation refuse, with the reason.
 """
 
 from __future__ import annotations
+
+from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +17,7 @@ from types import SimpleNamespace
 import pytest
 
 from vexds.build.mutate import MutationContext, _apply_constant_arg, apply_mutation
-from vexds.build.run import parent_sink_calls
+from vexds.build.run import parent_c_p_calls
 from vexds.spec.models import MutationSpec, VexJustification, VulnLocation, load_seed
 
 REPO = Path(__file__).resolve().parents[2]
@@ -29,7 +33,7 @@ def _arg(name, repr_, literal=True):
 
 
 def _mutate(src, loc, calls):
-    ctx = MutationContext(sink_calls=calls)
+    ctx = MutationContext(c_p_calls=calls)
     out, n = _apply_constant_arg(src, loc, ctx)
     return out, n, ctx.benign_values
 
@@ -180,27 +184,16 @@ def test_the_terminal_controller_paper_app_gets_its_benign_command():
     app = (PAPER / "terminal-controller-cve-2025-61492/synth/code/app.py").read_text()
     spec = MutationSpec(id="vcca_benign", description="the benign command", target_justification=VCCA)
     calls = [{"qualname": "execute_command", "args": [_arg("command", "'pwd'"), _arg("timeout", "30")]}]
-    mut = apply_mutation(app, spec, seed, sink_calls=calls)
+    mut = apply_mutation(app, spec, seed, c_p_calls=calls)
     assert "execute_command('pwd')" in mut.new_source and "execute_command(body)" not in mut.new_source
     assert mut.benign_values == [{"argument": 0, "value": "'pwd'", "call": "execute_command",
                                   "source": "parent benign run"}]
 
 
-def _verdict(reading):
-    return SimpleNamespace(v_dyn=SimpleNamespace(probe=lambda n: reading if n == "benign_sink_args" else None))
-
-
-def test_parent_sink_calls_reads_the_measured_reading_only():
-    calls = [{"qualname": "load", "args": []}]
-    assert parent_sink_calls(_verdict(SimpleNamespace(measured=True, evidence={"calls": calls}))) == calls
-    assert parent_sink_calls(_verdict(SimpleNamespace(measured=False, evidence={}))) == []
-    assert parent_sink_calls(_verdict(None)) == []
-
-
-# ---- D6: a sink that takes a file path ships the parent's benign file ----
+# ---- D6: c_P takes a file path: the mutant ships the parent's harmless-run file ----
 
 PKL = b"\x80\x04benign"
-SAVED = "_vexds_sink_0123456789abcdef.pkl"
+SAVED = "_vexds_arg_" + "0123456789abcdef" + "0" * 48 + ".pkl"
 FILE_REC = {"saved_as": SAVED, "size": len(PKL), "sha256": "0123456789abcdef" + "0" * 48, "ext": ".pkl"}
 
 
@@ -217,7 +210,7 @@ def test_the_monai_paper_app_ships_the_parents_benign_file():
     spec = MutationSpec(id="vcca_file", description="a shipped benign file", target_justification=VCCA)
     calls = [{"qualname": "algo_from_pickle",
               "args": [_arg("pkl_filename", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
-    mut = apply_mutation(app, spec, seed, sink_calls=calls, sink_files={SAVED: PKL})
+    mut = apply_mutation(app, spec, seed, c_p_calls=calls, c_p_files={SAVED: PKL})
     name = "data_0123456789ab.pkl"
     assert f"algo_from_pickle({name!r})" in mut.new_source
     assert mut.file_overrides == {name: PKL}
@@ -233,27 +226,30 @@ LABEL_WORDS = ("mut-", "obf-", "cnp_", "vcnp", "vcniep", "vccnbca", "vcca", "ben
 def test_a_shipped_files_name_does_not_give_the_label_away():
     src = "import yaml\ndef h(path):\n    return yaml.load(path)\n"
     calls = [{"qualname": "load", "args": [_arg("stream", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
-    ctx = MutationContext(sink_calls=calls, sink_files={SAVED: PKL})
+    ctx = MutationContext(c_p_calls=calls, c_p_files={SAVED: PKL})
     out, n = _apply_constant_arg(src, YAML, ctx)
     assert n == 1 and list(ctx.shipped) == ["data_0123456789ab.pkl"]
+    assert "yaml.load('data_0123456789ab.pkl')" in out
     for word in LABEL_WORDS:
         assert word not in out.lower() and not any(word in f.lower() for f in ctx.shipped)
 
 
-def test_a_path_sink_without_a_saved_file_refuses():
+@pytest.mark.parametrize("rec", [None, FILE_REC, {"size": 2 << 20, "too_big": True}])
+def test_a_path_sink_without_a_saved_file_refuses(rec):
+    """No copy recorded, a copy recorded but gone, or a file too big to copy: refused."""
     src = "import yaml\ndef h(path):\n    return yaml.load(path)\n"
-    calls = [{"qualname": "load", "args": [_arg("stream", "'/tmp/tmpx1.pkl'") | {"file": FILE_REC}]}]
+    arg = _arg("stream", "'/tmp/tmpx1.pkl'") | ({"file": rec} if rec else {})
     with pytest.raises(NotImplementedError, match="no file to ship"):
-        _mutate(src, YAML, calls)
+        _mutate(src, YAML, [{"qualname": "load", "args": [arg]}])
 
 
 def test_parent_sink_files_reads_the_saved_files(tmp_path):
-    from vexds.build.run import parent_sink_files
+    from vexds.build.run import parent_c_p_files
     (tmp_path / SAVED).write_bytes(PKL)
     calls = [{"qualname": "load", "args": [{"name": "p", "file": FILE_REC},
                                            {"name": "q", "file": {"saved_as": "../escape.pkl"}},
-                                           {"name": "r", "file": {"saved_as": "_vexds_sink_gone.pkl"}}]}]
-    assert parent_sink_files(calls, tmp_path) == {SAVED: PKL}
+                                           {"name": "r", "file": {"saved_as": "_vexds_arg_gone.pkl"}}]}]
+    assert parent_c_p_files(calls, tmp_path) == {SAVED: PKL}
 
 
 def test_progstore_archives_a_shipped_binary_file(tmp_path):
@@ -301,22 +297,22 @@ def get_filesystem(src_path: str, protocol: str, anon: bool = True):
 URL = "http://127.0.0.1:9876/reference.json"
 REF = b'{"version": 1, "refs": {".zgroup": "{\\"zarr_format\\": 2}"}}'
 REF_SHA = "3fa1c2d9e8b7" + "0" * 52
-REF_SAVED = f"_vexds_sink_{REF_SHA[:16]}.json"
+REF_SAVED = f"_vexds_arg_{REF_SHA}.json"
 URL_REC = {"url": True, "source_url": URL, "saved_as": REF_SAVED, "size": len(REF),
            "sha256": REF_SHA, "ext": ".json"}
 
 
-def _titiler_calls(entry_files):
+def _titiler_calls(entry_files=None):
     storage = _arg("storage_options", repr({"fo": URL, "remote_options": {"anon": True}}))
     if entry_files is not None:
         storage["entry_files"] = entry_files
     return [{"qualname": "filesystem", "args": [_arg("protocol", "'reference'"), storage]}]
 
 
-def test_a_loopback_url_in_a_star_entry_ships_the_file_the_benign_run_downloaded():
+def test_a_loopback_url_in_a_star_entry_ships_the_file_the_harmless_run_downloaded():
     """titiler-multidim: the harmless run passed `fo=<the PoC's own URL>`; the mutant
-    ships the bytes the runner downloaded there and `fo` names that file."""
-    ctx = MutationContext(sink_calls=_titiler_calls({"fo": URL_REC}), sink_files={REF_SAVED: REF})
+    ships the bytes the tracer downloaded there and `fo` names that file."""
+    ctx = MutationContext(c_p_calls=_titiler_calls({"fo": URL_REC}), c_p_files={REF_SAVED: REF})
     out, n = _apply_constant_arg(TITILER_APP, FSSPEC, ctx)
     name = "data_3fa1c2d9e8b7.json"
     assert n >= 1 and f'"fo": {name!r}' in out and URL not in out
@@ -332,7 +328,7 @@ def test_a_loopback_url_in_a_star_entry_ships_the_file_the_benign_run_downloaded
 def test_a_loopback_url_argument_ships_the_downloaded_file():
     src = "import yaml\ndef h(url):\n    return yaml.load(url)\n"
     calls = [{"qualname": "load", "args": [_arg("stream", repr(URL)) | {"file": URL_REC}]}]
-    ctx = MutationContext(sink_calls=calls, sink_files={REF_SAVED: REF})
+    ctx = MutationContext(c_p_calls=calls, c_p_files={REF_SAVED: REF})
     out, n = _apply_constant_arg(src, YAML, ctx)
     assert n == 1 and "yaml.load('data_3fa1c2d9e8b7.json')" in out
     assert ctx.benign_values[0]["source_url"] == URL
@@ -341,12 +337,66 @@ def test_a_loopback_url_argument_ships_the_downloaded_file():
 @pytest.mark.parametrize("entry_files,why", [
     (None, r"URL on the run's own machine .*no copy of it to ship"),
     ({"fo": {"url": True, "source_url": URL, "fetch_failed": "URLError"}}, r"\(URLError\)"),
+    ({"fo": {"url": True, "source_url": URL, "fetch_failed": "redirect_off_loopback"}},
+     r"\(redirect_off_loopback\)"),
     ({"fo": {"url": True, "source_url": URL, "size": 2 << 20, "too_big": True}}, r"\(too big\)"),
     ({"fo": URL_REC}, "no copy of it to ship"),         # recorded, but the file is gone
 ])
 def test_a_loopback_url_without_a_copy_is_refused(entry_files, why):
     with pytest.raises(NotImplementedError, match=why):
-        _apply_constant_arg(TITILER_APP, FSSPEC, MutationContext(sink_calls=_titiler_calls(entry_files)))
+        _apply_constant_arg(TITILER_APP, FSSPEC, MutationContext(c_p_calls=_titiler_calls(entry_files)))
+
+
+def test_parent_sink_files_reads_url_copies_and_entry_files(tmp_path):
+    from vexds.build.run import parent_c_p_files
+    (tmp_path / REF_SAVED).write_bytes(REF)
+    (tmp_path / SAVED).write_bytes(PKL)
+    calls = _titiler_calls({"fo": URL_REC, "x": {"saved_as": "../escape.json"}})
+    calls.append({"qualname": "load", "args": [{"name": "stream", "file": FILE_REC},
+                                               {"name": "u", "file": {"url": True, "fetch_failed": "URLError"}}]})
+    assert parent_c_p_files(calls, tmp_path) == {REF_SAVED: REF, SAVED: PKL}
+
+
+DIRECT = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml")
+TRANSITIVE = load_seed(REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343_transitive.yaml")
+
+
+def test_parent_sink_calls_are_c_ps_calls_in_the_harmless_run():
+    """Args(P, x_h, c_P) as the VCCA mutator reads it, for a direct seed c_P = api_c: under
+    the seed's fq_call, each argument with its repr and whether the repr reads back as a
+    literal, and the copy the tracer saved of a file argument (D6)."""
+    harmless = run_obs("x_h", args={
+        "yaml.load": {"role": "entry", "capped": False, "calls": [
+            {"t": 1, "args": {"stream": "'a: 1'", "Loader": "<class 'yaml.loader.Loader'>"}},
+            {"t": 2, "args": {"stream": "'/tmp/t.yml'"}, "files": {"stream": FILE_REC}}]},
+        "load_inner": {"role": "root_cause", "capped": False, "calls": [{"t": 3, "args": {"x": "1"}}]}})
+    v = SimpleNamespace(v_dyn=fake_v_dyn(x_h=harmless))
+    assert parent_c_p_calls(v, DIRECT) == [
+        {"qualname": "yaml.load", "args": [
+            {"name": "stream", "repr": "'a: 1'", "literal": True},
+            {"name": "Loader", "repr": "<class 'yaml.loader.Loader'>", "literal": False}]},
+        {"qualname": "yaml.load", "args": [
+            {"name": "stream", "repr": "'/tmp/t.yml'", "literal": True, "file": FILE_REC}]}]
+    assert parent_c_p_calls(SimpleNamespace(v_dyn=fake_v_dyn()), DIRECT) == []
+
+
+def test_a_transitive_seeds_constant_is_read_at_the_wrapper():
+    """Decision page 12-22: for P -> M.f -> api_c, VCCA's constant is what P passed M.f (role
+    `consumer_call`), under the wrapper's dotted name; api_c's own calls (M's) are not c_P."""
+    harmless = run_obs("x_h", args={
+        "config_ingest.parse_config": {"role": "consumer_call", "capped": False, "calls": [
+            {"t": 1, "args": {"text": "'name: demo'"}}]},
+        "yaml.load": {"role": "entry", "capped": False, "calls": [
+            {"t": 2, "args": {"stream": "'name: demo\\n'", "Loader": "<class 'Loader'>"}}]}})
+    (call,) = parent_c_p_calls(SimpleNamespace(v_dyn=fake_v_dyn(x_h=harmless)), TRANSITIVE)
+    assert call == {"qualname": "config_ingest.parse_config",
+                    "args": [{"name": "text", "repr": "'name: demo'", "literal": True}]}
+    # the app's call of the wrapper takes it
+    app = "import config_ingest\ndef h(body):\n    return config_ingest.parse_config(body)\n"
+    out, n, used = _mutate(app, TRANSITIVE.cve.location, [call])
+    assert n == 1 and "config_ingest.parse_config('name: demo')" in out
+    assert used == [{"argument": 0, "value": "'name: demo'", "call": "config_ingest.parse_config",
+                     "source": "parent benign run"}]
 
 
 @pytest.mark.parametrize("url", ["http://localhost:8000/a.json", "https://[::1]/a", "http://127.8.0.1/a"])
@@ -366,11 +416,15 @@ def test_a_url_on_another_host_stays_the_constant(url):
     assert n == 1 and f"yaml.load({url!r})" in out and "source_url" not in used[0]
 
 
-def test_parent_sink_files_reads_url_copies_and_entry_files(tmp_path):
-    from vexds.build.run import parent_sink_files
-    (tmp_path / REF_SAVED).write_bytes(REF)
-    (tmp_path / SAVED).write_bytes(PKL)
-    calls = _titiler_calls({"fo": URL_REC, "x": {"saved_as": "../escape.json"}})
-    calls.append({"qualname": "load", "args": [{"name": "stream", "file": FILE_REC},
-                                               {"name": "u", "file": {"url": True, "fetch_failed": "URLError"}}]})
-    assert parent_sink_files(calls, tmp_path) == {REF_SAVED: REF, SAVED: PKL}
+
+
+
+def test_a_shortened_repr_is_never_a_literal():
+    """`'aaa...'` and a list ending in `...` read back as literals of another value: the
+    tracer marks the argument shortened, and VCCA takes no constant from it (#188's rule)."""
+    harmless = run_obs("x_h", args={"yaml.load": {"role": "entry", "capped": False, "calls": [
+        {"t": 1, "args": {"stream": "'aaaa...zzzz'", "n": "[1, 2, ...]"}, "short": ["stream", "n"]}]}})
+    (call,) = parent_c_p_calls(SimpleNamespace(v_dyn=fake_v_dyn(x_h=harmless)), DIRECT)
+    assert [a["literal"] for a in call["args"]] == [False, False]
+    with pytest.raises(NotImplementedError, match="not a plain literal"):
+        _mutate("import yaml\ndef h(body):\n    return yaml.load(body)\n", YAML, [call])

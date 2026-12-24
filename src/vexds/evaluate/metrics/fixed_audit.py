@@ -5,7 +5,8 @@ evidence, and the counts.
 Reads the JSON that `vexds audit fixed` wrote for each part of a build (one outcome per
 seed: `blocked`, `effect_persists`, or no verdict with its cause, among them
 `affected_run_failed` (the app fails the harmless input on the affected image), `no_reading`
-(a container gave nothing; `no_reading_image` says which), `program_broken`
+(a container gave nothing, `no_reading_image` says which, or the PoC may have made the fixed
+image's effect itself), `program_broken`
 (it fails on the fixed image) and `effect_not_reproduced` (the attack showed no effect on
 the affected image in the same audit run)) and calls no LLM, analyzer
 or Docker. Replaces the fixed-run half of `paper-figs-tmp/count_vstat_fixed.py`, which
@@ -20,8 +21,8 @@ counted the build's own fixed-run state (`metrics.json` `fixed_run`) outside `ve
 Writes, into --out:
   fixed-audit.csv    one row per seed: kind, seed, fixed release, outcome or cause, where
                      the audit stopped, flags, and the evidence (both harmless readings,
-                     the answers compared, the attack's effect on the affected and on
-                     the fixed image, the calls of api_c)
+                     the answers compared, Exploit on the affected image, and Eff, Recv,
+                     Pass(api_c) and Client of the attack on the fixed image)
   fixed-audit.json   the rows and every count: overall and per kind, outcomes, causes of
                      no verdict, flags
 and prints the counts. A seed in two parts counts in each (the kinds differ).
@@ -38,15 +39,20 @@ from pathlib import Path
 from vexds.verify.audit import CAUSES, OUTCOMES
 
 COLUMNS = ["kind", "seed_id", "sample_id", "affected_version", "fixed_install", "outcome", "cause",
-           "no_reading_image", "stopped_at", "flags", "affected_harmless", "fixed_harmless", "fixed_errors",
+           "no_reading_image", "stopped_at", "flags", "affected_harmless", "fixed_harmless", "fixed_not_ok",
            "fixed_statuses", "same_answer", "admission_answer", "affected_answer", "fixed_answer",
-           "affected_effect_seen", "effect_seen", "api_c_calls", "sink_calls_measured", "detail"]
+           "affected_exploit", "eff", "recv", "api_c_executed", "client", "detail"]
 
 
 def _harmless(h: dict) -> str:
-    if not h or not h.get("measured"):
+    """Ok on the harmless input: `ok`, `not ok`, or `not measured (why)`."""
+    if not h or h.get("ok") is None:
         return "not measured" + (f" ({h['reason']})" if h and h.get("reason") else "")
-    return "handled" if h.get("handled") else "failed"
+    return "ok" if h["ok"] else "not ok"
+
+
+def _blank(att: dict, key: str):
+    return "" if not att.get("ran") or att.get(key) is None else att[key]
 
 
 def csv_row(kind: str, r: dict) -> dict:
@@ -60,20 +66,26 @@ def csv_row(kind: str, r: dict) -> dict:
         "no_reading_image": r.get("no_reading_image") or "",
         "stopped_at": r.get("stopped_at") or "", "flags": " ".join(r.get("flags") or []),
         "affected_harmless": _harmless(aff), "fixed_harmless": _harmless(fx),
-        "fixed_errors": " ".join(fx.get("errors") or []),
+        "fixed_not_ok": fx.get("reason") or "" if fx.get("ok") is not None else "",
         "fixed_statuses": " ".join(str(s) for s in fx.get("statuses") or []),
         "same_answer": "" if ev.get("same_answer") is None else ev["same_answer"],
         "admission_answer": (ev.get("admission_answer") or "")[:200],
         "affected_answer": (aff.get("answer") or "")[:200], "fixed_answer": (fx.get("answer") or "")[:200],
-        "affected_effect_seen": "" if not aatt.get("ran") else aatt.get("effect_seen"),
-        "effect_seen": "" if not att.get("ran") else att.get("effect_seen"),
-        "api_c_calls": "" if not att.get("ran") else att.get("api_c_calls"),
-        "sink_calls_measured": "" if not att.get("ran") else att.get("sink_calls_measured"),
+        "affected_exploit": "" if not aatt.get("ran") else aatt.get("exploit"),
+        "eff": _blank(att, "eff"), "recv": _blank(att, "recv"),
+        "api_c_executed": _blank(att, "api_c_executed"), "client": _blank(att, "client"),
         "detail": (r.get("error") or ev.get("fixed_image_error") or ev.get("affected_container_error")
                    or ev.get("fixed_container_error")
-                   or att.get("reason")
-                   or (aatt.get("reason") if r.get("cause") == "effect_not_reproduced" else None) or ""),
+                   or "; ".join(f"{k}: {v}" for k, v in (att.get("not_measured") or {}).items())
+                   or (aatt.get("exploit_failure") if r.get("cause") == "effect_not_reproduced" else None)
+                   or ""),
     }
+
+
+def _made_before_the_chain_trace(r: dict) -> bool:
+    """An audit row written by #188's audit (probe readings: `measured`/`handled`)."""
+    h = (r.get("evidence") or {}).get("affected_harmless") or {}
+    return "measured" in h and "ok" not in h
 
 
 def counts(rows: list[dict]) -> dict:
@@ -92,6 +104,9 @@ def report(parts: list[tuple[str, Path]]) -> dict:
     rows = []
     for kind, path in parts:
         data = json.loads(Path(path).read_text())
+        if any(_made_before_the_chain_trace(r) for r in data.get("rows") or []):
+            raise SystemExit(f"{path}: written by the audit before V_dyn's chain trace; built "
+                             "before the chain trace: rerun `vexds audit fixed` with this version")
         rows += [{"kind": kind, **r} for r in data.get("rows") or []]
     kinds = list(dict.fromkeys(k for k, _ in parts))
     return {"rows": rows, "counts": counts(rows),

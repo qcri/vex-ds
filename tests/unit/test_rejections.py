@@ -13,112 +13,82 @@ import pytest
 
 from vexds.evaluate.metrics import rejections as rj
 from vexds.paths import REPO_ROOT
+from vexds.verify.dyn import OldVerdict
+from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
 
-def _probe(name, triggered, role="decides_affected", measured=True, **evidence):
-    return {"name": name, "family": "x", "triggered": triggered, "role": role, "measured": measured,
-            "evidence": evidence}
-
-
-OK = [_probe("fs_region", True, "decides_both", n_files=1), _probe("library_reach", True,
-      library_reach_function="f"), _probe("poc_client", True, violations=[]),
-      _probe("benign_handled", True), _probe("runnable", True, "decides_not_affected")]
-
-
-def _with(*changed):
-    names = {p["name"] for p in changed}
-    return [p for p in OK if p["name"] not in names] + list(changed)
-
-
-def _verdict(probes=None, spec=True, detail="probes: ...; stderr: ''"):
+def _verdict(failed=(), spec=True, x_a=None, x_h=None, detail="rejected by ...; stderr: ''",
+             refused=None):
+    """A rejected attempt's verdict.json: V_dyn's stored record (`failed` [(run, predicate)]
+    or [(run, predicate, why)]; `x_a`, `x_h` change the runs' observations)."""
+    dyn = fake_v_dyn(ok=False, failed=failed, x_a=run_obs("x_a", **(x_a or {})),
+                     x_h=run_obs("x_h", **(x_h or {})), detail=detail, refused=refused).to_dict()
+    dyn.pop("app_output")
     return {"verdict": {"v_spec_ok": spec, "v_stat_ok": True, "v_dyn_ok": False,
                         "evidence": {"v_spec": {"detail": "expected presence of `f`; found 0"},
-                                     "v_dyn": {"detail": detail, "probes": probes or OK}}}}
+                                     "v_dyn": dyn}}}
+
+
+ACTED = {"client": False, "poc_actions": [{"event": "open", "target": "/tmp/x.gz"}]}
 
 
 @pytest.mark.parametrize("verdict, pattern", [
-    (_verdict(_with(_probe("fs_region", False, "decides_both")), spec=False), "v_spec"),
-    (_verdict(_with(_probe("fixed_no_effect", False, effect_seen=True, fixed_version="5.1"),
-                    _probe("benign_handled", False))), "fixed_release"),
-    (_verdict(_with(_probe("benign_handled", False, statuses=[500]), _probe("poc_client", False))),
-     "benign_crash"),
-    (_verdict(_with(_probe("poc_client", False, violations=[{"event": "open", "target": "/tmp/x.gz"}]),
-                    _probe("library_reach", False))), "poc_attacks"),
-    # Cathrine on #151: no file event of its own, and the request never reached the library
-    (_verdict(_with(_probe("poc_client", False, violations=[]), _probe("library_reach", False))),
-     "poc_not_delivered"),
-    (_verdict(_with(_probe("poc_client", False, violations=[]))), "poc_client_other"),
-    (_verdict(_with(_probe("library_reach", False), _probe("fs_region", False, "decides_both"))),
-     "not_reached"),
-    (_verdict(_with(_probe("fs_region", False, "decides_both", n_files=0))), "no_effect"),
-    (_verdict(OK), "other"),
-    # an unmeasured probe decides nothing
-    (_verdict(_with(_probe("benign_handled", False, measured=False))), "other"),
+    (_verdict([("x_a", "Pass_eps")], spec=False), "v_spec"),
+    (_verdict(spec=False, refused="chain_incomplete"), "chain_incomplete"),
+    (_verdict([("x_a", "Pass_eps"), ("x_h", "Ok")], x_a=ACTED), "benign_crash"),
+    (_verdict([("x_a", "Pass_eps")], x_a=ACTED), "poc_attacks"),
+    (_verdict([("x_a", "Pass_recv"), ("x_a", "Pass_eps")]), "poc_not_delivered"),
+    (_verdict([("x_h", "notEff")]), "benign_effect"),
+    (_verdict([("x_a", "Pass_eps")], x_a={"client": False}), "poc_client_other"),
+    (_verdict([("x_a", "Pass_F_c")]), "not_reached"),
+    (_verdict([("x_a", "Pass_eps_order")], x_a={"eff": ["fs_region"]}), "not_reached"),
+    (_verdict([("x_a", "Pass_eps")]), "no_effect"),
+    # Exploit not measured (the effect's time unknown)
+    (_verdict([("x_a", "Pass_F_c_unlocated")]), "not_in_lib"),
+    (_verdict([("x_a", "Pass_c_P_unlocated")]), "wrapper_not_traceable"),
+    (_verdict([("x_h", "Pass_c_P_unlocated")]), "wrapper_not_traceable"),
+    (_verdict([("x_a", "Pass_eps", "not measured: Eff ...")], x_a={"eff": ["file_delete"]}), "not_measured"),
+    # an app that never started fails its harmless run too: not "crashes on the harmless input"
+    (_verdict([("x_a", "Pass_recv"), ("x_h", "Pass_recv"), ("x_h", "Ok")], x_a={"started": False},
+              x_h={"started": False}), "app_not_started"),
+    (_verdict([("x_h", "Pass_recv")], x_h={"delivered": False}), "benign_not_delivered"),
+    (_verdict([("x_h", "Pass_api_c")]), "benign_not_reached"),
+    (_verdict(), "other"),
 ])
 def test_each_pattern_rule_in_precedence(verdict, pattern):
     assert rj.classify(verdict)[0] == pattern
 
 
-def test_every_failed_deciding_check_is_listed_and_an_unmeasured_one_marked():
-    v = _verdict(_with(_probe("fs_region", False, "decides_both"), _probe("poc_client", False),
-                       _probe("benign_handled", False, measured=False), _probe("app_audit", False, "recorded")))
+def test_every_failed_predicate_is_listed_and_a_not_measured_one_marked():
+    v = _verdict([("x_a", "Pass_eps", "no effect event"),
+                  ("x_h", "Ok", "not measured: Ok not measured: the driver left no record")])
     v["verdict"]["v_stat_ok"] = False
     _, checks = rj.classify(v, "hard")
-    assert checks == ["v_stat", "fs_region", "poc_client", "benign_handled?"]
+    assert checks == ["v_stat", "x_a:Pass_eps", "x_h:Ok?"]
 
 
 @pytest.mark.parametrize("mode, listed", [("hard", ["v_stat"]), ("advisory", []), (None, ["v_stat?"])])
 def test_v_stat_is_listed_only_when_it_gates(mode, listed):
-    v = _verdict(_with(_probe("fs_region", False, "decides_both")))
+    v = _verdict([("x_a", "Pass_eps")])
     v["verdict"]["v_stat_ok"] = False
-    assert rj.classify(v, mode) == ("no_effect", listed + ["fs_region"])
+    assert rj.classify(v, mode) == ("no_effect", listed + ["x_a:Pass_eps"])
 
 
-def test_only_probes_that_decide_affected_are_listed_or_pick_a_pattern():
-    v = _verdict(_with(_probe("fixed_no_effect", False, "recorded"), _probe("benign_handled", False,
-                       "decides_not_affected"), _probe("runnable", False, "decides_not_affected"),
-                       _probe("library_reach", False)))
-    assert rj.classify(v) == ("not_reached", ["library_reach"])
+def test_a_verdict_stored_before_the_chain_trace_is_refused():
+    old = {"verdict": {"v_spec_ok": True, "evidence": json.dumps({"v_dyn": {
+        "detail": "probes: fs_region=False(decides_both)", "probes": []}})}}
+    with pytest.raises(OldVerdict, match="rebuild"):
+        rj.classify(old)
 
 
-def test_probes_parsed_from_the_detail_line_when_no_list_is_stored():
-    v = {"verdict": {"v_spec_ok": True, "evidence": json.dumps({"v_dyn": {
-        "detail": "probes: fs_region=False(decides_both), library_reach=False(decides_affected), "
-                  "feature_off_reached=?(recorded)"}})}}
-    assert rj.classify(v) == ("not_reached", ["fs_region", "library_reach"])
-
-
-def test_legacy_roles_are_read_as_their_new_names():
-    stored = _verdict([_probe("fs_region", False, "required"), _probe("library_reach", True, "attribution"),
-                       _probe("runnable", False, "liveness")])
-    parsed = {"verdict": {"v_spec_ok": True, "evidence": {"v_dyn": {
-        "detail": "probes: fs_region=False(required), poc_client=True(attribution), runnable=False(liveness)"}}}}
-    assert rj.classify(stored) == rj.classify(parsed) == ("no_effect", ["fs_region"])
-
-
-def test_evidence_summary_reads_statuses_violations_and_reach():
-    v = _verdict(_with(_probe("poc_client", False, violations=[{"event": "open", "target": "/tmp/e.gz"}]),
-                       _probe("library_reach", False, library_reach_function="_load_data")),
+def test_evidence_summary_reads_statuses_actions_and_the_chain():
+    v = _verdict([("x_a", "Pass_eps")], x_a=ACTED, x_h={"statuses": [500]},
                  detail="... stderr: '127.0.0.1 - - [x] \"POST /up HTTP/1.1\" 500 -'")
     ev = rj.evidence_summary(v)
     assert ev["app_http_statuses"] == "500"
-    assert ev["poc_violations"] == "open:/tmp/e.gz"
-    assert (ev["vuln_function"], ev["vuln_function_reached"]) == ("_load_data", "no")
-    assert ev["watch_dir_files"] == "1"
-
-
-def test_an_unmeasured_reach_probe_leaves_reached_empty():
-    v = _verdict(_with(_probe("library_reach", False, measured=False, library_reach_function="f")))
-    assert rj.evidence_summary(v)["vuln_function_reached"] == ""
-
-
-def test_the_fixed_release_effect_of_a_parsed_verdict_comes_from_its_reading():
-    """A verdict with no stored probe list has no probe evidence: a measured, failed
-    fixed_no_effect means the effect was seen."""
-    v = {"verdict": {"v_spec_ok": True, "evidence": {"v_dyn": {
-        "detail": "probes: fixed_no_effect=False(decides_affected)"}}}}
-    assert rj.classify(v)[0] == "fixed_release"
-    assert rj.evidence_summary(v)["fixed_version"] == "? (effect seen)"
+    assert ev["benign_statuses"] == "500"
+    assert ev["poc_violations"] == "open:/tmp/x.gz"
+    assert (ev["vuln_function_reached"], ev["sink_reached"], ev["effect_events"]) == ("no", "no", "0")
 
 
 def test_a_record_without_a_verdict_keeps_its_error():
@@ -186,8 +156,8 @@ def dataset(tmp_path):
     empty.mkdir()
     _seed(syn, "numlib-cve-2023-1", [_attempt(0), _attempt(1, blame="app", feedback="The effect did not appear."),
                                      _attempt(2, admitted=True)],
-          {0: _verdict(_with(_probe("fs_region", False, "decides_both"))),
-           1: _verdict(_with(_probe("benign_handled", False, statuses=[500])))},
+          {0: _verdict([("x_a", "Pass_eps")]),
+           1: _verdict([("x_h", "Ok")], x_h={"statuses": [500]})},
           mutants=[_mut("component_not_present", applied=False, admitted=False,
                         skipped="component_not_present inapplicable: 1 statement(s) at module level call `f`"),
                    _mut("vulnerable_code_not_present", id_="skip_vulnerable_code_not_present", applied=False,
@@ -197,10 +167,11 @@ def dataset(tmp_path):
           library="numlib")
     # SYNTH admitted it, the fixed-release run rejected it: no sample, one rejected record.
     _seed(syn, "fixlib-cve-2017-2", [_attempt(0, admitted=True)],
-          {0: _verdict(_with(_probe("fixed_no_effect", False, effect_seen=True, fixed_version="5.1")))},
+          {0: _verdict([("x_h", "notEff")])},
           admitted=True, rejected_by="fixed_run", library="fixlib")
     _seed(real, PRIVATE, [_attempt(0), _attempt(1, admitted=True)],
-          {0: _verdict(_with(_probe("poc_client", False, violations=[{"event": "open", "target": "/tmp/x"}])))},
+          {0: _verdict([("x_a", "Pass_eps")], x_a={"client": False,
+                                                   "poc_actions": [{"event": "open", "target": "/tmp/x"}]})},
           mutants=[_mut("component_not_present", applied=False, admitted=False,
                         skipped="pip check: other 1.0 requires lib, which is not installed.")])
     return tmp_path, ["--part", f"synthetic-direct={syn}", "--part", f"realworld-transitive={real}",
@@ -214,8 +185,10 @@ def test_report_on_tiny_dataset(dataset):
     rj.main(args + ["--out", str(out)])
     numbers = json.loads((out / "rejections.json").read_text())
     assert numbers["synth_patterns"]["totals"] == {
-        "v_spec": 0, "fixed_release": 1, "benign_crash": 1, "poc_attacks": 1, "poc_not_delivered": 0,
-        "poc_client_other": 0, "not_reached": 0, "no_effect": 1, "no_path": 0, "other": 0}
+        "v_spec": 0, "chain_incomplete": 0, "not_in_lib": 0, "wrapper_not_traceable": 0, "app_not_started": 0, "benign_crash": 1, "poc_attacks": 1,
+        "poc_not_delivered": 0, "benign_effect": 1, "poc_client_other": 0, "not_reached": 0, "no_effect": 1,
+        "benign_not_delivered": 0, "benign_not_reached": 0, "not_measured": 0,
+        "no_path": 0, "other": 0}
     assert numbers["synth_blame"]["synthetic-direct"] == {"poc": 1, "app": 1, "fixed_run": 1}
     assert numbers["consistency"] == []
 
@@ -283,15 +256,15 @@ def test_a_non_file_target_stops_the_write_before_any_file_is_replaced(dataset):
 
 def test_the_seed_v_stat_mode_decides_whether_v_stat_is_listed(tmp_path):
     syn = tmp_path / "syn"
-    v = _verdict(_with(_probe("fs_region", False, "decides_both")))
+    v = _verdict([("x_a", "Pass_eps")])
     v["verdict"]["v_stat_ok"] = False
     for mode in ("hard", "advisory"):
         _seed(syn, f"{mode}lib-cve-1", [_attempt(0), _attempt(1, admitted=True)], {0: v}, v_stat_mode=mode)
     _seed(syn, "nolib-cve-1", [_attempt(0), _attempt(1, admitted=True)], {0: v})
     rj.main(["--part", f"synthetic-direct={syn}", "--out", str(tmp_path / "out")])
     rows = {r["seed"]: r["failed_checks"] for r in csv.DictReader((tmp_path / "out" / "synth-attempts.csv").open())}
-    assert rows == {"hardlib-cve-1": "v_stat fs_region", "advisorylib-cve-1": "fs_region",
-                    "nolib-cve-1": "v_stat? fs_region"}
+    assert rows == {"hardlib-cve-1": "v_stat x_a:Pass_eps", "advisorylib-cve-1": "x_a:Pass_eps",
+                    "nolib-cve-1": "v_stat? x_a:Pass_eps"}
 
 
 def test_a_failed_move_puts_the_old_output_back(dataset, monkeypatch):
@@ -319,7 +292,7 @@ def test_a_failed_move_puts_the_old_output_back(dataset, monkeypatch):
 def test_the_csv_keeps_the_v_spec_detail(tmp_path):
     syn = tmp_path / "syn"
     _seed(syn, "lib-cve-1", [_attempt(0), _attempt(1), _attempt(2, admitted=True)],
-          {0: _verdict(spec=False), 1: _verdict(_with(_probe("fs_region", False, "decides_both")))})
+          {0: _verdict(spec=False), 1: _verdict([("x_a", "Pass_eps")])})
     rj.main(["--part", f"synthetic-direct={syn}", "--out", str(tmp_path / "out")])
     rows = list(csv.DictReader((tmp_path / "out" / "synth-attempts.csv").open()))
     assert [(r["pattern"], r["detail"]) for r in rows] == [
@@ -329,7 +302,7 @@ def test_the_csv_keeps_the_v_spec_detail(tmp_path):
 def test_a_missing_rejected_record_is_reported(tmp_path):
     syn = tmp_path / "syn"
     _seed(syn, "lib-cve-1", [_attempt(0), _attempt(1), _attempt(2, admitted=True)],
-          {0: _verdict(_with(_probe("fs_region", False, "decides_both")))})
+          {0: _verdict([("x_a", "Pass_eps")])})
     rj.main(["--part", f"synthetic-direct={syn}", "--out", str(tmp_path / "out")])
     numbers = json.loads((tmp_path / "out" / "rejections.json").read_text())
     assert numbers["consistency"] == ["lib-cve-1: 2 failed attempts in metrics.json, 1 rejected/attempt-* records"]
@@ -360,7 +333,7 @@ def test_a_dangling_symlink_output_is_put_back_after_a_failed_move(dataset, monk
 
 def test_a_comment_strip_refusal_keeps_synth_error_as_detail(tmp_path):
     syn = tmp_path / "syn"
-    _seed(syn, "lib-cve-1", [_attempt(0, admitted=True)], {0: _verdict(OK)}, admitted=False,
+    _seed(syn, "lib-cve-1", [_attempt(0, admitted=True)], {0: _verdict()}, admitted=False,
           rejected_by="comment_strip", error="stripping the comments changed the program")
     rj.main(["--part", f"synthetic-direct={syn}", "--out", str(tmp_path / "out")])
     [row] = csv.DictReader((tmp_path / "out" / "synth-attempts.csv").open())
@@ -372,7 +345,7 @@ def test_a_comment_strip_refusal_keeps_synth_error_as_detail(tmp_path):
 
 RW_SPEC = REPO_ROOT / "datasets" / "realworld-transitive" / "spec" / "seeds"
 ATS = "ats-resume-analyzer-d9700a1-ghsa-wf5f-4jwr-ppcp-transitive"     # pending, alias App B
-REJECTED = {0: _verdict(_with(_probe("fs_region", False, "decides_both")))}
+REJECTED = {0: _verdict([("x_a", "Pass_eps")])}
 
 
 def _patterns(tmp_path, part, *extra) -> tuple[str, str]:
@@ -396,9 +369,9 @@ def test_a_seed_marked_pending_shows_its_alias_without_a_flag(tmp_path):
 def test_the_never_delivered_pattern_has_a_row_and_a_caption_sentence(tmp_path):
     real = tmp_path / "real"
     _seed(real, "openapp-1234567-ghsa-aaaa-bbbb-cccc", [_attempt(0), _attempt(1, admitted=True)],
-          {0: _verdict(_with(_probe("poc_client", False, violations=[]), _probe("library_reach", False)))})
+          {0: _verdict([("x_a", "Pass_recv"), ("x_a", "Pass_eps")])})
     tex, _ = _patterns(tmp_path, real)
-    assert r"\emph{PoC never delivered its input to the app}: the PoC client check failed" in tex
+    assert r"\emph{PoC never delivered its input to the app}: no connection reached the app" in tex
     assert "    PoC never delivered its input to the app & 1 & 1 & openapp (1)" in tex
 
 
@@ -432,7 +405,7 @@ def test_synth_from_takes_the_attempts_from_the_reused_build(tmp_path):
     _seed(rebuild, "lib-cve-1", [_attempt(0, admitted=True)], {},
           mutants=[_mut("vulnerable_code_not_in_execute_path", applied=True, admitted=True)])
     _seed(earlier, "lib-cve-1", [_attempt(0), _attempt(1, blame="app"), _attempt(2, admitted=True)],
-          {0: REJECTED[0], 1: _verdict(_with(_probe("benign_handled", False)))},
+          {0: REJECTED[0], 1: _verdict([("x_h", "Ok")])},
           mutants=[_mut("vulnerable_code_not_in_execute_path", applied=True, admitted=False)])
     out = tmp_path / "out"
     rj.main(["--part", f"synthetic-direct={rebuild}", "--synth-from", str(earlier), "--out", str(out)])
@@ -454,3 +427,17 @@ def test_an_attempt_only_v_stat_rejected_is_no_path_where_v_stat_gates(mode, pat
     v = _verdict()                                   # every V_dyn probe triggered
     v["verdict"]["v_stat_ok"] = False
     assert rj.classify(v, mode)[0] == pattern
+
+
+def test_every_cause_of_the_affected_row_has_a_pattern():
+    """RQ1 rerun 12-22: x_h:Pass_F_c landed in `other`. Each cause of the affected row, alone
+    and measured, gets a pattern of its own."""
+    from vexds.verify.chain import rows
+    obs = {"x_a:Pass_recv": {"x_a": {"delivered": False}}, "x_a:Client": {"x_a": {"client": False}},
+           "x_a:Pass_eps_order": {"x_a": {"eff": ["fs_region"]}},
+           "x_h:Pass_recv": {"x_h": {"delivered": False}}, "x_h:Ok": {"x_h": {"ok": False}},
+           "x_h:notEff": {"x_h": {"eff": ["fs_region"]}}}
+    for run_name, causes in rows.affected_causes().items():
+        for c in causes:
+            v = _verdict([(run_name, c)], **obs.get(f"{run_name}:{c}", {}))
+            assert rj.classify(v)[0] != "other", (run_name, c)

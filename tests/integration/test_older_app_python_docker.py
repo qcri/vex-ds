@@ -54,7 +54,6 @@ APP_SIDE_SCRIPTS = [
     ("vexds.sandbox.docker", "_RESOLVED_EMITTER"),
     ("vexds.store.progstore", "RUN_HARNESS"),
     ("vexds.store.progstore", "_VCNP_INSTALL"),
-    ("vexds.verify.dyn", "_COVERAGE_RUNNER"),
     ("vexds.verify.dyn", "_POC_AUDIT_RUNNER"),
     ("vexds.verify.gate", "FIXED_DRIVER"),
     ("vexds.verify.stat_pysa", "_RESOLVER"),
@@ -98,9 +97,19 @@ def _in_app_python(image: str, files: dict[str, str], argv: list[str], *,
     return json.loads(r.stdout)
 
 
+#: The app-side files V_dyn copies into the workdir as they are (the chain tracer and its
+#: bootstrap run in the app's interpreter).
+APP_SIDE_FILES = ["tracer.py", "bootstrap.py"]
+
+
 def _script(module: str, name: str) -> str:
     import importlib
     return textwrap.dedent(getattr(importlib.import_module(module), name))
+
+
+def _chain_file(name: str) -> str:
+    from vexds.verify import dyn
+    return (Path(dyn.__file__).resolve().parent / "chain" / name).read_text()
 
 
 def test_the_app_keeps_38_and_the_pipeline_gets_311(image):
@@ -115,6 +124,7 @@ def test_the_app_keeps_38_and_the_pipeline_gets_311(image):
 
 def test_every_app_side_script_compiles_on_38(image):
     files = {f"{m}__{n}.py": _script(m, n) for m, n in APP_SIDE_SCRIPTS}
+    files.update({f"vexds.verify.chain.{f}": _chain_file(f) for f in APP_SIDE_FILES})
     files["check.py"] = ("import glob, py_compile, sys\nbad = []\n"
                          "for f in sorted(glob.glob('vexds.*.py')):\n"
                          "    try:\n        py_compile.compile(f, doraise=True)\n"
@@ -176,7 +186,7 @@ urllib3==2.2.3
 
 def test_the_transitive_pyyaml_fixture_is_admitted_on_38(image, tmp_path):
     """The whole app side on 3.8: the per-CVE image (resolve, smoke and emit scripts),
-    a closure lock, V_dyn's coverage runner and PoC audit runner. The fixture's app,
+    a closure lock, V_dyn's chain tracer, its bootstrap and the PoC tracer. The fixture's app,
     wrapper and PoC, with a lock that installs on 3.8."""
     seed = load_seed(SEED_PYYAML_TRANSITIVE).model_copy(deep=True)
     seed.library.python_version = PYVER
@@ -187,9 +197,10 @@ def test_the_transitive_pyyaml_fixture_is_admitted_on_38(image, tmp_path):
     with open_sandbox(seed.library.purl, seed.library.version, python_version=PYVER,
                       app_spec=seed.app) as sb:
         app_py = (sb.workdir / "app.py").read_text()
-        res = verify(sb, seed, app_py, expect_affected=True, baseline=True)
-    pc = res.v_dyn.probe("poc_client")
-    assert pc is not None and pc.measured and pc.triggered, pc
-    assert res.v_dyn.location_reached, res.v_dyn.detail
+        res = verify(sb, seed, app_py, expect_affected=True)
+    x_a = res.v_dyn.run("x_a")
+    assert x_a["client"] is True, x_a
+    assert x_a["exec_request"]["entry"] is not None and x_a["exec_request"]["sink"], res.v_dyn.detail
+    assert res.v_dyn.run("x_h")["ok"] is True, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)

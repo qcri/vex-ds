@@ -16,23 +16,21 @@ import pytest
 
 from vexds.build import run
 from vexds.build.synth import SynthResult, TargetProvenance
+from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
 
 def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
-               effect=False, admitted=False, poc_client=None):
-    """`poc_client`: None = no reading, "clean", "violated" or "unmeasured"."""
-    readings = {
-        None: None,
-        "clean": SimpleNamespace(measured=True, triggered=True),
-        "violated": SimpleNamespace(measured=True, triggered=False),
-        "unmeasured": SimpleNamespace(measured=False, triggered=False),
-    }
+               effect=False, admitted=False, poc_client=None, failed=()):
+    """`poc_client`: None = no reading, "clean", "violated" (the script acted itself) or
+    "unmeasured"; `failed`: the row's failed predicates, [(run, predicate)]."""
+    client = {None: None, "clean": True, "violated": False, "unmeasured": None}[poc_client]
+    actions = [{"event": "open", "target": "/tmp/vexds_watch/x"}] if poc_client == "violated" else []
+    x_a = run_obs("x_a", started=runnable, eff=["fs_region"] if effect else [], client=client,
+                  poc_actions=actions)
     return SimpleNamespace(
         v_spec=SimpleNamespace(ok=spec), v_stat=SimpleNamespace(ok=stat),
         v_stat_required=stat_required,
-        v_dyn=SimpleNamespace(
-            runnable=runnable, side_effect_observed=effect,
-            probe=lambda name: readings[poc_client] if name == "poc_client" else None),
+        v_dyn=fake_v_dyn(ok=admitted, failed=failed, x_a=x_a),
         admitted=admitted)
 
 
@@ -47,24 +45,42 @@ def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
     (dict(stat=False), "app"),                        # static analysis never saw it
     (dict(stat=False, stat_required=False), "poc"),   # ...unless V_stat is advisory
     (dict(runnable=False), "app"),                    # never started
-    (dict(effect=True), "app"),                       # effect without the library running
-    (dict(poc_client="violated"), "poc"),             # the script broke the client rule
-    (dict(poc_client="violated", effect=True), "poc"),  # ...even though an effect was seen
-    (dict(poc_client="clean", effect=True), "app"),   # clean script, effect without the library
-    (dict(poc_client="unmeasured"), "poc"),           # no reading: falls through to the old rule
+    (dict(effect=True, failed=[("x_a", "Pass_eps_order")]), "app"),  # effect without the sink before it
+    (dict(poc_client="violated", failed=[("x_a", "Client")]), "poc"),  # the script acted itself
+    (dict(poc_client="violated", effect=True, failed=[("x_a", "Client")]), "poc"),  # ...an effect seen too
+    (dict(poc_client="clean", effect=True, failed=[("x_a", "Pass_eps_order")]), "app"),  # not from the sink
+    (dict(poc_client="unmeasured"), "poc"),           # no reading: falls through
     (dict(poc_client="violated", runnable=False), "app"),  # an app that never ran comes first
+    (dict(failed=[("x_h", "notEff")]), "poc"),        # the harmless input was an exploit
+    (dict(failed=[("x_h", "Ok")]), "app"),            # the app fails the harmless input
+    (dict(failed=[("x_h", "notEff")], effect=True), "poc"),
+    # the chain stopped inside a sound P with no effect: the PoC's input fell short (Jawed,
+    # 12-23); with an effect, P made it without the chain: the app's
+    (dict(failed=[("x_a", "Pass_H_c")]), "poc"),
+    (dict(failed=[("x_a", "Pass_c_P_order")]), "poc"),
+    (dict(failed=[("x_a", "Pass_H_c")], effect=True), "app"),
+    (dict(failed=[("x_a", "Pass_F_c")], effect=True), "app"),
+    # the app fails the harmless input: before any PoC fallback, not before the PoC's own faults
+    (dict(failed=[("x_a", "Pass_eps"), ("x_h", "Ok")]), "app"),
+    (dict(failed=[("x_a", "Pass_F_c"), ("x_h", "Ok")]), "app"),
+    (dict(failed=[("x_a", "Pass_recv"), ("x_h", "Ok")]), "app"),
+    (dict(poc_client="violated", failed=[("x_a", "Client"), ("x_h", "Ok")]), "poc"),
+    (dict(failed=[("x_h", "Ok"), ("x_h", "notEff")]), "poc"),
+    # Client not measured with an effect: nothing shows the library made it, the PoC's
+    (dict(poc_client="unmeasured", effect=True, failed=[("x_a", "Client")]), "poc"),
+    # the harmless input never arrived: the PoC's; P skipped c_P / api_c for it: the app's
+    (dict(failed=[("x_h", "Pass_recv")], effect=True), "poc"),
+    (dict(failed=[("x_h", "Pass_api_c")], effect=True), "app"),
 ])
 def test_blame(kwargs, expected):
     assert run.blame(_breakdown(**kwargs)) == expected
 
 
 def test_a_pocs_failure_to_deliver_does_not_blame_a_running_app():
-    """PR #33 review: the app started (`runnable` is the APP's liveness, `poc_delivered`
-    is not part of it) and the PoC delivered nothing, so no effect: the PoC's fault, and
+    """PR #33 review: the app started (`runnable` is the APP's liveness, Recv's delivery is
+    not part of it) and the PoC delivered nothing, so no effect: the PoC's fault, and
     the app is kept while only the PoC is regenerated."""
-    v = _breakdown(runnable=True)
-    v.v_dyn.probe = lambda name: (SimpleNamespace(measured=True, triggered=False)
-                                  if name == "poc_delivered" else None)
+    v = _breakdown(runnable=True, failed=[("x_a", "Pass_recv"), ("x_a", "Pass_eps")])
     assert run.blame(v) == "poc"
 
 
@@ -418,3 +434,89 @@ def test_a_poc_context_value_is_passed_as_is(script, monkeypatch):
     ctx = SimpleNamespace(library_source="src")
     run.two_call_loop(SEED, 5, 3, candidate=s.candidate, poc_context=ctx)
     assert seen[1] is ctx
+
+
+# --------------------------------------------------------------------------
+# a verdict V_dyn refused before any run
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("refusal", ["chain_incomplete", "no_row"])
+def test_a_refused_verdict_blames_the_seed(refusal):
+    """Nothing ran (runs=[], so `runnable` is False): not "the app did not start", and
+    not V_spec either; the table's blame for the refusal, the seed."""
+    from vexds.store import rejection
+    v = SimpleNamespace(v_spec=SimpleNamespace(ok=False), v_stat=SimpleNamespace(ok=False),
+                        v_stat_required=True, admitted=False, v_dyn=fake_v_dyn(refused=refusal))
+    assert not v.v_dyn.runnable
+    assert run.blame(v) == run.TARGET_SEED
+    assert rejection.blamed(run.blame(v)) == rejection.BLAMED_BY_CAUSE[refusal] == "seed"
+
+
+@pytest.mark.parametrize("failed", [
+    [("x_a", "Pass_F_c_unlocated")],
+    [("x_a", "Client"), ("x_h", "Pass_api_c_unlocated")],       # the PoC's own fault too
+    [("x_a", "Pass_c_P_unlocated"), ("x_h", "Ok"), ("x_h", "Pass_api_c_unlocated")],   # and the app's
+])
+@pytest.mark.parametrize("spec", [True, False])
+def test_a_chain_point_lib_lacks_stops_the_seed(script, tmp_path, monkeypatch, failed, spec):
+    """No app and no PoC can reach a point the seed names and Lib does not have, whatever
+    else failed: the first attempt stops the seed's SYNTH, blamed on it (Mohannad's #189
+    review)."""
+    import json
+    from vexds.store import rejection
+    monkeypatch.setattr(run.dbmod, "verdict_summary", lambda v: {
+        "v_spec_ok": v.v_spec.ok, "v_stat_ok": v.v_stat.ok, "v_dyn_ok": v.v_dyn.ok,
+        "admitted": v.admitted, "evidence": {"v_dyn": v.v_dyn.to_dict()}})
+    verdict = SimpleNamespace(v_spec=SimpleNamespace(ok=spec), v_stat=SimpleNamespace(ok=True),
+                              v_stat_required=True, admitted=False,
+                              v_dyn=fake_v_dyn(ok=False, failed=failed))
+    s = script([verdict, _breakdown(admitted=True)])
+    out = run.two_call_loop(SEED, 3, 3, candidate=s.candidate, seed_dir=tmp_path)
+    assert s.staged == ["app1+poc1"] and out["synth"] is None
+    assert [a["blame"] for a in out["attempts"]] == ["seed"]
+    rec = json.loads((tmp_path / "D_rej" / "synth.attempt-0" / rejection.FILE).read_text())
+    want = next(f"{r}:{n}" for r, n in failed if n.endswith("_unlocated") and "c_P" not in n)
+    assert (rec["rej_cause"], rec["rej_blamed"]) == (want, "seed")
+
+
+@pytest.mark.parametrize("failed, cause, target", [
+    ([("x_a", "Pass_c_P_unlocated"), ("x_h", "Pass_c_P_unlocated")], "x_a:Pass_c_P_unlocated", "app"),
+    ([("x_a", "Pass_c_P_unlocated"), ("x_h", "Ok")], "x_a:Pass_c_P_unlocated", "app"),
+    ([("x_a", "Client"), ("x_h", "Pass_c_P_unlocated")], "x_a:Client", "poc"),
+    ([("x_a", "Pass_eps"), ("x_h", "Ok"), ("x_h", "Pass_c_P_unlocated")], "x_h:Ok", "app"),
+])
+def test_a_wrapper_function_the_tracer_cannot_trace_is_the_apps(failed, cause, target):
+    """c_P of a transitive seed is M.f, and SYNTH writes M: with no Python code to trace (a C
+    callable, a partial) the app is regenerated, the seed goes on. It decides where the
+    app's other c_P causes do (Jawed, 2026-12-24)."""
+    from vexds.store import rejection
+    causes = [f"{r}:{n}" for r, n in failed]
+    assert rejection.seed_cause(causes) is None
+    assert rejection.deciding_cause(causes) == cause
+    assert run.blame(_breakdown(failed=failed)) == target
+    ordinary = [c.replace("_unlocated", "") for c in causes]
+    assert rejection.deciding_cause(ordinary, effect=True) == cause.replace("_unlocated", "")
+
+
+@pytest.mark.parametrize("refusal", ["chain_incomplete", "no_row"])
+def test_a_refused_verdict_stops_the_seed_and_is_recorded_with_its_cause(script, tmp_path,
+                                                                         monkeypatch, refusal):
+    """A refusal before any run cannot be fixed by a new app or PoC: the first one stops
+    the seed's SYNTH (no further model call), and the attempt goes to D_rej with the
+    refusal as its cause, blamed on the seed."""
+    import json
+    from vexds.store import rejection
+    monkeypatch.setattr(run.dbmod, "verdict_summary", lambda v: {
+        "v_spec_ok": v.v_spec.ok, "v_stat_ok": v.v_stat.ok, "v_dyn_ok": v.v_dyn.ok,
+        "admitted": v.admitted, "evidence": {"v_dyn": v.v_dyn.to_dict()}})
+    refused = SimpleNamespace(v_spec=SimpleNamespace(ok=True), v_stat=SimpleNamespace(ok=True),
+                              v_stat_required=True, admitted=False,
+                              v_dyn=fake_v_dyn(refused=refusal))
+    s = script([refused, _breakdown(admitted=True)])
+    out = run.two_call_loop(SEED, 3, 3, candidate=s.candidate, seed_dir=tmp_path)
+    assert s.calls == ["app", "poc"] and s.staged == ["app1+poc1"]
+    assert out["synth"] is None and len(out["attempts"]) == 1
+    assert out["attempts"][0]["blame"] == "seed"
+    rec = json.loads((tmp_path / "D_rej" / "synth.attempt-0" / rejection.FILE).read_text())
+    assert (rec["rej_cause"], rec["rej_blamed"]) == (refusal, "seed")

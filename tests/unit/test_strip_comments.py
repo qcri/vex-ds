@@ -12,6 +12,8 @@ through run_seed with a fake `verify` (the real mutations and obfuscators run).
 
 from __future__ import annotations
 
+from vdyn_fakes import v_dyn as fake_v_dyn
+
 import io
 import json
 import tokenize
@@ -28,7 +30,7 @@ from vexds.build.synth import SynthResult
 from vexds.build.writer import _sha
 from vexds.sandbox import docker as dockersandbox
 from vexds.spec.models import load_seed
-from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
 
 REPO = Path(__file__).resolve().parents[2]
 SEEDS = REPO / "tests" / "fixtures" / "seeds"
@@ -181,16 +183,14 @@ def _admitted():
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=True, location_reached=True, side_effect_observed=True, runnable=True,
-                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+        v_dyn=fake_v_dyn(ok=True, detail="dyn"))
 
 
 def _stub_build(monkeypatch, tmp_path, app=APP, parent_verdict=None, fixed=True):
     """A direct seed's whole build, stubbed below the pipeline: SYNTH admits `app`
     (written to the workdir, as the real loop does), the fixed run, when the build turns
     it on, is clean (`fixed`=False: it fires; recorded only, #186), every verdict admits; `parent_verdict(source)`, when
-    given, answers the parent's re-verification (expect_affected with the
-    baseline). Returns the workdir and the sources `verify` was given after the
+    given, answers the parent's re-verification (expect_affected alone). Returns the workdir and the sources `verify` was given after the
     parent; `verified.parent` lists the parent re-verifications' sources."""
     workdir = tmp_path / "workdir"
 
@@ -216,9 +216,9 @@ def _stub_build(monkeypatch, tmp_path, app=APP, parent_verdict=None, fixed=True)
              "completion_tokens": 0}]}
 
     def fake_verify(sandbox, seed, source, **kw):
-        # An affected obfuscation also gets the baseline (2026-11-25), with the
-        # parent's benign answer; the parent's own re-verification has none.
-        if kw.get("expect_affected") and kw.get("baseline") and "parent_output" not in kw:
+        # The parent's own re-verification is verify(..., expect_affected=True) alone; an
+        # affected obfuscation also passes its justification (None) and vcnp.
+        if kw.get("expect_affected") and "justification" not in kw:
             verified.parent.append(source)
             return parent_verdict(source) if parent_verdict is not None else _admitted()
         verified.append(source)
@@ -227,11 +227,11 @@ def _stub_build(monkeypatch, tmp_path, app=APP, parent_verdict=None, fixed=True)
     monkeypatch.setattr(run, "SEEDS_DIR", DIRECT_SEED.parent)
     monkeypatch.setattr(run, "open_sandbox", fake_open_sandbox)
     monkeypatch.setattr(run, "synth_with_retry", fake_synth)
-    monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
+    monkeypatch.setattr(run, "fixed_run", lambda sb, seed: {})
     monkeypatch.setattr(run, "fixed_state",
                         lambda reading: "clean" if fixed or not recorded else "fires")
     monkeypatch.setattr(run, "record_fixed_reading", lambda aff, reading: recorded.append(aff))
-    monkeypatch.setattr(run, "parent_sink_calls", lambda v: CALLS)
+    monkeypatch.setattr(run, "parent_c_p_calls", lambda v, fq_call: CALLS)
     monkeypatch.setattr(run, "verify", fake_verify)
     monkeypatch.setattr(dockersandbox, "freeze_cve_image", lambda *a, **kw: "PyYAML==5.3.1\n")
     monkeypatch.setattr(dockersandbox, "ensure_app_image",            # a direct seed has no M
@@ -454,7 +454,7 @@ def test_a_staged_app_keeps_its_comments(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "stage_affected", lambda *a, **kw: {
         "synth": SynthResult(app_files={"app.py": APP}, poc_py=POC),
         "aff_verdict": _admitted(), "attempts": []})
-    monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
+    monkeypatch.setattr(run, "fixed_run", lambda sb, seed: {})
     monkeypatch.setattr(run, "fixed_state", lambda reading: "clean")
     monkeypatch.setattr(run, "record_fixed_reading", lambda aff, reading: None)
     monkeypatch.setattr(run, "strip_synthetic_parent", lambda *a: calls.append(a))
@@ -619,7 +619,7 @@ NO_DOCS = APP.replace('"""Config service. Lines starting with # are skipped."""\
 
 def _not_admitted(source):
     v = _admitted()
-    v.v_dyn.ok = v.v_dyn.side_effect_observed = False
+    v.v_dyn = fake_v_dyn(ok=False, failed=[("x_a", "Pass_eps")])
     return v
 
 
@@ -719,7 +719,7 @@ def test_a_transitive_parent_is_re_verified_in_the_image_over_the_stripped_m(tmp
     monkeypatch.setattr(run, "SEEDS_DIR", TRANSITIVE_SEED.parent)
     monkeypatch.setattr(run, "open_sandbox", fake_open_sandbox)
     monkeypatch.setattr(run, "verify", fake_verify)
-    monkeypatch.setattr(run, "fixed_run", lambda sb, seed: None)
+    monkeypatch.setattr(run, "fixed_run", lambda sb, seed: {})
     monkeypatch.setattr(run, "fixed_state", lambda reading: "clean")
     monkeypatch.setattr(run, "record_fixed_reading", lambda aff, reading: None)
     monkeypatch.setattr(dockersandbox, "ensure_app_image", lambda *a, **kw: "app-image-stripped-m")

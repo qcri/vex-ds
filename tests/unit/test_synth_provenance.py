@@ -4,6 +4,8 @@ readers that must understand both the new and the old provenance shape
 
 from __future__ import annotations
 
+from vdyn_fakes import v_dyn as fake_v_dyn
+
 import json
 from pathlib import Path
 
@@ -14,7 +16,6 @@ from vexds.build.writer import fresh_sample_id, make_sample, write_sample
 from vexds.evaluate.metrics import rq1
 from vexds.spec.models import Seed, VexStatus
 from vexds.store import progstore
-from vexds.verify.dyn import VDynResult
 from vexds.verify.gate import VerdictBreakdown
 from vexds.verify.spec import VSpecResult
 from vexds.verify.stat import VStatResult
@@ -28,8 +29,7 @@ def _breakdown() -> VerdictBreakdown:
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=True, location_reached=True, side_effect_observed=True,
-                         runnable=True, server_exit_code=0, duration_s=0.1, detail="dyn"),
+        v_dyn=fake_v_dyn(ok=True, detail="dyn"),
     )
 
 

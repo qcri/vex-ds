@@ -42,12 +42,9 @@ synth:
     argv_template: ["--config", "{payload_path}"]
 verification:
   v_dyn:
-    location_filename_substring: "app.py"
-    location_function_name: "main"
     side_effect_path: "/tmp/vexds_cli_file_pwned"
     timeout_seconds: 10
     witness: filesystem
-    library_reach_file: "yaml/__init__.py"
     library_reach_function: "load"
   v_stat:
     bandit_rule: B506          # yaml.load without explicit Loader
