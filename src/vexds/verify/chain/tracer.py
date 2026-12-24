@@ -638,13 +638,13 @@ class _Role(object):
 
 class _Act(object):
     """One activation of a chain function (a generator's lasts until it finishes)."""
-    __slots__ = ("aid", "roles", "code", "gen", "exc", "exc_at", "local")
+    __slots__ = ("aid", "roles", "code", "gen", "exc", "at", "local")
 
     def __init__(self, aid, roles, code):
         self.aid, self.roles, self.code = aid, roles, code
         self.gen = bool(code.co_flags & _CO_GEN)
         self.exc = None          # settrace: the last exception seen in the frame
-        self.exc_at = -1         # and the instruction it was seen at
+        self.at = None           # and the last instruction a generator ran since then
         self.local = None
 
 
@@ -1421,6 +1421,7 @@ def _frame_tracer(frame, code, c):
     act = _ACTIVE.get(fid)
     if act is not None and act.code is code:        # a generator resumed
         act.exc = None
+        frame.f_trace_opcodes = bool(_watch(c, code).points)
         return act.local
     act = _enter(frame, code, c) if c.roles else None
     w = _watch(c, code)
@@ -1454,7 +1455,8 @@ def _act_tracer(act, points, lines):
     def local(frame, event, arg):
         try:
             if event == "opcode":
-                m = points.get(frame.f_lasti)
+                act.at = frame.f_lasti
+                m = points.get(act.at)
                 if m is not None:
                     _hit(m)
             elif event == "line":
@@ -1463,7 +1465,9 @@ def _act_tracer(act, points, lines):
                     _hit(m)
             elif event == "exception":
                 act.exc = arg[1] if arg[1] is not None else arg[0]
-                act.exc_at = frame.f_lasti
+                act.at = None
+                if act.gen:
+                    frame.f_trace_opcodes = True     # `_leave`: whether it yields after this
             elif event == "return":
                 _leave(frame, act, arg)
         except Exception:
@@ -1475,11 +1479,11 @@ def _act_tracer(act, points, lines):
 def _leave(frame, act, value):
     """A 'return' event: a return, a yield (a generator suspended, not ended), or an exception
     leaving the frame. The frame stopped on a return instruction for a return; on a yield for
-    a yield, and also for an exception thrown in at that yield (gen.close()): from 3.10 the
-    frame's last instruction is put back to where the exception was raised after any cleanup
-    (with, finally) ran, so the exception left the frame when it was seen at that very
-    instruction. (Limit: an exception thrown in, caught, and followed by a yield at the same
-    instruction reads as leaving the frame.)"""
+    a yield, and also for an exception thrown in at that yield (gen.close(), gen.throw()):
+    from 3.10 the frame's last instruction is put back to where the exception was raised after
+    any cleanup (with, finally) ran. So once an exception was seen, the frame is suspended only
+    when the yield itself is the last instruction that ran since (`act.at`): a generator that
+    catches a throw() and yields again is still one call (Catherine's #189 review)."""
     co = act.code.co_code
     i = frame.f_lasti
     op = co[i] if 0 <= i < len(co) else None
@@ -1489,8 +1493,9 @@ def _leave(frame, act, value):
         return
     # Up to 3.10 a frame suspended in `yield from` / `await` stops just before its YIELD_FROM
     # (it runs it again when resumed).
-    if act.gen and (op in _YIELD_OPS or (i + 2 < len(co) and co[i + 2] == _YIELD_FROM)) \
-            and not (act.exc is not None and act.exc_at == i):
+    at = i if op in _YIELD_OPS else (
+        i + 2 if i + 2 < len(co) and co[i + 2] == _YIELD_FROM else None)
+    if act.gen and at is not None and (act.exc is None or act.at == at):
         return                                       # suspended
     _ACTIVE.pop(id(frame), None)
     _raised(act, act.exc if act.exc is not None else value)

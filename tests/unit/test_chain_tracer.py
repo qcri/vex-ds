@@ -263,6 +263,22 @@ def test_generator_is_one_call(py, tmp_path):
     assert r.first("line", role="sink")["line"] == 44
 
 
+def test_a_generator_that_catches_throw_is_one_call(py, tmp_path):
+    """Catherine's #189 review: up to 3.11 each throw() a generator caught, when it yielded
+    again at the same place, read as leaving the frame (extra call/raise events). A thrown
+    error that does leave it, after a finally, is still its raise."""
+    r = run_app(py, tmp_path, "app_chain.py", "throw", fq="chainlib.core.catcher",
+                root=(("chainlib/core.py", "cleaner"),), sink="entry")
+    assert r.proc.returncode == 0, r.proc.stderr
+    call = r.one("call", role="entry")
+    ret = r.one("return", role="entry")
+    assert ret["id"] == call["id"] and ret["result"] == "'caught'"
+    assert not r.of("raise", role="entry")
+    left = r.one("call", role="root_cause")
+    rai = r.one("raise", role="root_cause")
+    assert rai["id"] == left["id"] and rai["exc"] == "KeyError"
+
+
 def test_coroutine_is_one_call(py, tmp_path):
     r = run_app(py, tmp_path, "app_chain.py", "async", "data.txt",
                 root=(("chainlib/core.py", "aread"),))

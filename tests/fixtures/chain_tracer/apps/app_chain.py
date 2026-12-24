@@ -36,6 +36,20 @@ def main(scenario, path):
         g = chainlib.gen_lines(path)
         next(g)
         g.close()
+    elif scenario == "throw":
+        g = chainlib.core.catcher(3)
+        next(g)
+        for _ in range(3):
+            try:
+                g.throw(KeyError("x"))
+            except StopIteration as e:
+                print(e.value)
+        c = chainlib.core.cleaner()
+        next(c)
+        try:
+            c.throw(KeyError("y"))
+        except KeyError:
+            print("left")
     elif scenario == "thread":
         t = threading.Thread(target=chainlib.entry, args=(path,))
         t.start()
