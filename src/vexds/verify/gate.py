@@ -282,12 +282,13 @@ def verify(
     # is checked on app.py with `reach_via` (the wrapper call is the location).
     # Only when M sits in the workdir (a closure staged without `app.deps`, the old
     # layout) does a mutant edit M's file, checked by the direct fq_call (reach_via
-    # cleared). Affected samples and direct seeds check app.py.
+    # cleared); VCCA rewrites app.py's call to M there too. Affected samples and direct seeds check app.py.
     provided = is_provided_app(seed)
     spec_source, spec_reach_via = source, reach_via
     # A real app's M is always a pip package (wrapper_package), never a folder of the
     # app's to mutate: titiler-eopf's own `titiler/` is not M.
-    if is_transitive(seed) and not expect_affected and not provided:
+    vcca = justification == VexJustification.vulnerable_code_cannot_be_controlled_by_adversary
+    if is_transitive(seed) and not expect_affected and not provided and not vcca:
         wrapper = resolve_wrapper_file(seed, sandbox.workdir)
         if wrapper is not None:
             spec_source, spec_reach_via = wrapper[1], ()
@@ -319,7 +320,7 @@ def verify(
     #                           the product: V_dyn shows L is reached
     #                           (handoff/2026-11-05-transitive-m-as-dependency).
     # Mutants are checked on app.py (A, and T with M installed: app.py's call to M), or
-    # on M's mutated file when M sits in the workdir (old layout). A real app's call
+    # on M's mutated file when M sits in the workdir (old layout; VCCA: app.py). A real app's call
     # need not be in app.py (#63 point 5): its mutants (#109), direct or transitive, are
     # checked over all of its files, which the caller staged in the workdir mutated,
     # all or nothing (`v_spec_mutant_files`); V_stat reads the same files.

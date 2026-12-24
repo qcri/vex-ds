@@ -1764,7 +1764,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                    fixed_run_on=fixed_run_on)
 
         # ---- status-changing mutations + their obfuscations ----
-        # Transitive (P->M->L) seeds mutate the WRAPPER file M, not app.py. Cache
+        # Transitive (P->M->L) seeds with M in the workdir mutate the WRAPPER file M, not
+        # app.py (VCCA excepted: P's call of M.f). Cache
         # M's pristine (rel_path, content) so every mutation transforms a clean
         # copy; each mutant stages its mutated M into the shared sandbox workdir
         # for verification and RESETS it afterwards (see the finally below).
