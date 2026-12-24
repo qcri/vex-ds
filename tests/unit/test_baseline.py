@@ -128,7 +128,7 @@ def test_session_tokens_sum_the_assistant_messages():
         {"info": {"role": "assistant", "tokens": {"input": 10, "output": 3, "reasoning": 1,
                                                   "cache": {"read": 5, "write": 0}}}},
         {"info": {"role": "assistant", "tokens": {"input": 7, "output": 2}}}]}
-    assert B.session_tokens(ex) == {"in": 17, "out": 5, "reasoning": 1, "cache_read": 5, "cache_write": 0}
+    assert B.session_tokens(ex) == {"in": 22, "out": 6, "reasoning": 1, "cache_read": 5, "cache_write": 0}
 
 
 # ------------------------------------------------------------------ the loop, end to end
@@ -222,6 +222,7 @@ def test_a_failed_check_uses_a_try_without_v_and_the_next_session_is_told_why(ha
     m = json.loads((out / "metrics.json").read_text())
     assert m["generator"] == "baseline-opencode" and m["flow"] == "poc-only"
     assert m["totals"] == {"sessions": 2, "v_judgments": 1, "tokens_in": 200, "tokens_out": 20,
+                           "tokens_reasoning": 0, "tokens_cache_read": 0, "tokens_cache_write": 0,
                            "seconds": 2.0, "cost_usd": None}
     assert m["synth"]["attempts"][0]["error"].startswith("check: ") and m["synth"]["admitted"]
     assert (out / "D" / "synth" / "code" / "app.py").read_text() == APP
@@ -384,6 +385,86 @@ def test_session_problem(tmp_path, events, bad):
     assert got is None if bad is None else bad in got
 
 
+def _record(error=None, parts=(), earlier=()):
+    return {"messages": [{"info": {"role": "user"}}, *earlier,
+                         {"info": {"role": "assistant", "error": error}, "parts": list(parts)}]}
+
+
+ANSWER = {"type": "text", "text": "hi"}
+
+
+@pytest.mark.parametrize("error,service", [
+    ({"name": "ProviderAuthError", "data": {"message": "no key"}}, True),
+    ({"name": "APIError", "data": {"message": "Connection reset by server"}}, True),
+    ({"name": "APIError", "data": {"message": "bad key", "statusCode": 401}}, True),
+    ({"name": "APIError", "data": {"message": "slow down", "statusCode": 429}}, True),
+    ({"name": "APIError", "data": {"message": "oops", "statusCode": 503}}, True),
+    ({"name": "APIError", "data": {"message": "Budget has been exceeded!", "statusCode": 400}}, True),
+    ({"name": "UnknownError", "data": {"message": "The socket connection was closed"}}, True),
+    ({"name": "ContextOverflowError", "data": {"message": "too long"}}, False),
+    ({"name": "MessageOutputLengthError", "data": {}}, False),
+    ({"name": "APIError", "data": {"message": "invalid request", "statusCode": 400}}, False),
+    ({"name": "UnknownError", "data": {"message": "bad tool call"}}, False),
+])
+def test_only_the_services_errors_end_the_seed(tmp_path, error, service):
+    """Read from the session's record: the event log lost its last events (here, all)."""
+    got = B.session_problem(tmp_path / "none.jsonl", _record(error, [ANSWER]))
+    assert (got is not None and error["name"] in got) if service else got is None
+
+
+def test_a_session_that_recovered_or_never_answered(tmp_path):
+    log = tmp_path / "none.jsonl"
+    down = {"name": "APIError", "data": {"statusCode": 503}}
+    earlier = [{"info": {"role": "assistant", "error": down}, "parts": []}]
+    assert B.session_problem(log, _record(None, [ANSWER], earlier)) is None
+    assert "never answered" in B.session_problem(log, _record())
+    refused = {"name": "APIError", "data": {"message": "no such model", "statusCode": 400}}
+    assert "no such model" in B.session_problem(log, _record(refused))    # and never answered
+
+
+def test_a_recorded_error_never_shows_the_key(monkeypatch):
+    monkeypatch.setenv(B.ENV_API_KEY, "sk-secret")
+    got = B.error_text({"name": "APIError", "data": {
+        "message": "key sk-secret refused", "statusCode": 401, "responseBody": "BODY"}})
+    assert got == "APIError 401: key *** refused"
+
+
+def test_the_runner_reads_errors_and_tokens_from_the_export(tmp_path, monkeypatch):
+    record = _record({"name": "APIError", "data": {"message": "down", "statusCode": 502}}, [ANSWER])
+    record["messages"][-1]["info"]["tokens"] = {"input": 100, "output": 8, "reasoning": 2,
+                                                "cache": {"read": 50, "write": 0}}
+
+    class Proc:
+        returncode = 0
+
+        def __init__(self, cmd, stdout, **kw):
+            stdout.write(json.dumps({"type": "text", "sessionID": "ses_1"}) + "\n")
+
+        def communicate(self, timeout=None):
+            return None, ""
+    monkeypatch.setattr(B.subprocess, "Popen", Proc)
+    monkeypatch.setattr(B.OpenCodeRunner, "export", lambda self, sid: record)
+    (tmp_path / "h").mkdir()
+    r = B.OpenCodeRunner("img", tmp_path / "w", tmp_path / "h", model="m1")
+    s = r.run(0, "go")
+    assert (s.tokens_in, s.tokens_out, s.tokens_cache_read, s.tokens_reasoning) == (150, 10, 50, 2)
+    assert s.error == "APIError 502: down" and "502" in r.log_problem(0)
+
+
+@pytest.mark.parametrize("cache,cost", [(None, 0.00022), (0.1, 0.000175)], ids=["upper-bound", "cache-price"])
+def test_one_token_count_and_one_cost_in_the_metrics(harness, monkeypatch, cache, cost):
+    monkeypatch.setattr(FakeRunner, "run", lambda self, n, prompt: (
+        self.actions.pop(0)(self.work),
+        B.Session(n, tokens_in=200, tokens_out=10, tokens_cache_read=50))[1])
+    o, *_ = harness([write_poc(GOOD_POC)], [_verdict(admitted=True)], cost_in=1.0, cost_out=2.0,
+                    cost_cache=cache)
+    synth, tot = o.metrics["synth"], o.metrics["totals"]
+    assert synth["prompt_tokens"] == tot["tokens_in"] == 200 and tot["tokens_cache_read"] == 50
+    assert synth["completion_tokens"] == tot["tokens_out"] == 10
+    assert synth["cost_usd"] == synth["by_target"]["poc"]["cost_usd"] == tot["cost_usd"] == pytest.approx(cost)
+    assert o.metrics["cost_rate"]["usd_per_mtok_cache_read"] == cache
+
+
 def test_proxy_problem_never_shows_the_key(monkeypatch):
     monkeypatch.setenv(B.ENV_BASE_URL, "http://127.0.0.1:9/v1")
     monkeypatch.setenv(B.ENV_API_KEY, "sk-secret")
@@ -415,7 +496,8 @@ def test_the_runner_mounts_absolute_paths(tmp_path, monkeypatch):
     assert f"{tmp_path}/out/w:/work" in r._docker("n", "run")
 
 
-@pytest.mark.parametrize("extra,uid", [(["--cost-in", "1"], 1000), ([], 0)], ids=["one-price", "root"])
+@pytest.mark.parametrize("extra,uid", [(["--cost-in", "1"], 1000), (["--cost-cache", "1"], 1000), ([], 0)],
+                         ids=["one-price", "cache-price-alone", "root"])
 def test_the_cli_refuses(monkeypatch, tmp_path, extra, uid):
     for k in (B.ENV_BASE_URL, B.ENV_API_KEY, B.ENV_MODEL):
         monkeypatch.setenv(k, "x")

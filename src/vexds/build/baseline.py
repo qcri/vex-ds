@@ -36,8 +36,8 @@ under `D_rej/synth.attempt-<n>/`, the dataset's vexds.db and rq1_metrics.json. T
 is `baseline-opencode` in metrics.json and in the sample's PoC provenance. metrics.json also
 has tokens, time and cost per session (sessions.json holds the same records).
 
-A session the model service failed (the proxy is down, an API error ended it, or the model
-never answered) is not the agent's failure: the seed stops as `error`, with error.json and no
+A session the model service failed (the proxy is down, a login, connection, quota or server
+error ended it, or the model never answered) is not the agent's failure: the seed stops as `error`, with error.json and no
 metrics.json, which the reports count as a crashed build. Rerun it into a fresh --out.
 
 Model access: the QCRI LiteLLM proxy (OpenAI-compatible, plain HTTP over the VPN), from
@@ -53,6 +53,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -420,18 +421,22 @@ class Session:
     session_id: str | None = None
     status: str = "ok"                 # ok | timeout | token_cap | failed
     seconds: float = 0.0
-    tokens_in: int = 0
-    tokens_out: int = 0
+    tokens_in: int = 0                 # all input, cached or not (`session_tokens`)
+    tokens_out: int = 0                # all output, reasoning included
     tokens_reasoning: int = 0
     tokens_cache_read: int = 0
     tokens_cache_write: int = 0
     cost_usd: float | None = None
     exit_code: int | None = None
+    error: str | None = None           # the error OpenCode recorded on its last answer
     detail: str = ""
 
 
 def session_tokens(export: dict) -> dict:
-    """Token totals of an `opencode export` record: the sum over its assistant messages."""
+    """Token totals of an `opencode export` record: the sum over its assistant messages.
+    `in` is all input and `out` all output, as the API counts them for SYNTH: OpenCode
+    records the cached part of the input and the reasoning part of the output apart, so
+    they are added back. `cache_read`, `cache_write` and `reasoning` say how much they are."""
     tot = {"in": 0, "out": 0, "reasoning": 0, "cache_read": 0, "cache_write": 0}
     for m in export.get("messages", []):
         t = (m.get("info") or {}).get("tokens") or {}
@@ -442,7 +447,17 @@ def session_tokens(export: dict) -> dict:
         tot["reasoning"] += t.get("reasoning") or 0
         tot["cache_read"] += (t.get("cache") or {}).get("read") or 0
         tot["cache_write"] += (t.get("cache") or {}).get("write") or 0
+    tot["in"] += tot["cache_read"] + tot["cache_write"]
+    tot["out"] += tot["reasoning"]
     return tot
+
+
+def session_cost(s: Session, cost_in: float, cost_out: float, cost_cache: float | None = None) -> float:
+    """USD for one session. Input read from the cache costs `cost_cache`; without that price
+    it is charged as other input, so the cost is then an upper bound."""
+    cached = s.tokens_cache_read if cost_cache is not None else 0
+    return round(((s.tokens_in - cached) * cost_in + cached * (cost_cache or 0)
+                  + s.tokens_out * cost_out) / 1e6, 6)
 
 
 #: Run in the session's container once OpenCode exits: what the agent left of the pin, read
@@ -497,9 +512,55 @@ class SessionError(Exception):
     RuntimeError, which `two_call_loop` takes for a used-up try: it ends the seed."""
 
 
-def session_problem(log_path: Path) -> str | None:
-    """What a session's event log (`opencode run --format json`) says went wrong with the
-    model service: it ended on an error event, or the model never answered. None if neither."""
+#: HTTP statuses that refuse this request, not the service: a prompt the agent made too long
+#: or malformed. Any other status (login, quota, unknown model, 5xx) is the service's.
+_REQUEST_STATUS = (400, 413, 422)
+_CONNECTION = re.compile(r"connect|socket|network|time[d-]? ?out|terminated|fetch failed|ECONN|EAI_AGAIN", re.I)
+
+
+def service_error(err: dict) -> bool:
+    """Whether an error OpenCode recorded (`{name, data}`, its message-v2.ts) is the model
+    service's: login, no connection, quota or a server error. A context overflow, an answer
+    over the length limit or a refused request is the agent's own."""
+    name, data = err.get("name"), err.get("data") or {}
+    text = f"{data.get('message') or ''} {data.get('responseBody') or ''}"
+    if name == "ProviderAuthError":
+        return True
+    if name == "APIError":                      # no status: the connection or the stream broke
+        # LiteLLM answers 400 when the key's budget is spent.
+        return data.get("statusCode") not in _REQUEST_STATUS or "budget" in text.lower()
+    if name == "UnknownError":                  # any other exception, by its message only
+        return bool(_CONNECTION.search(str(data.get("message") or "")))
+    return False
+
+
+def error_text(err: dict) -> str:
+    """One line for the records: no response headers or body, and never the key."""
+    data = err.get("data") or {}
+    status = f" {data['statusCode']}" if data.get("statusCode") else ""
+    text = f"{err.get('name')}{status}: {data.get('message') or ''}"
+    key = os.environ.get(ENV_API_KEY)
+    return (text.replace(key, "***") if key else text)[:300]
+
+
+def last_error(export: dict) -> dict | None:
+    """The error on the session's last assistant message; None when it recovered or had none."""
+    infos = [m.get("info") or {} for m in export.get("messages", [])]
+    last = next((i for i in reversed(infos) if i.get("role") == "assistant"), {})
+    return last.get("error") or None
+
+
+def _answered(export: dict) -> bool:
+    return any(p.get("type") == "tool" or (p.get("type") in ("text", "reasoning") and p.get("text"))
+               for m in export.get("messages", []) if (m.get("info") or {}).get("role") == "assistant"
+               for p in m.get("parts") or [])
+
+
+def session_problem(log_path: Path, export: dict | None = None) -> str | None:
+    """What went wrong with the model service in a session: it ended on one of the service's
+    errors (`service_error`), or the model never answered. None if neither. Read from the
+    session's record (`opencode export`); the event log (`opencode run --format json`), which
+    loses the events printed just before OpenCode exits, stands in when there is no record."""
     kinds, last = set(), {}
     try:
         lines = log_path.read_text().splitlines()
@@ -513,10 +574,14 @@ def session_problem(log_path: Path) -> str | None:
         if isinstance(ev, dict) and ev.get("type"):
             kinds.add(ev["type"])
             last = ev
-    if last.get("type") == "error":
-        return "the session ended on an error: " + json.dumps(last.get("error"))[:200]
-    if not kinds & {"text", "tool_use", "step_finish", "reasoning"}:
-        return "the model never answered"
+    if export is not None:
+        err = last_error(export)
+    else:
+        err = (last.get("error") or {}) if last.get("type") == "error" else None
+    if err is not None and service_error(err):
+        return "the session ended on an error: " + error_text(err)
+    if not kinds & {"text", "tool_use", "step_finish", "reasoning"} and not _answered(export or {}):
+        return "the model never answered" + (f" ({error_text(err)})" if err else "")
     return None
 
 
@@ -545,6 +610,7 @@ class OpenCodeRunner:
         self.image, self.work, self.home, self.model = image, work.resolve(), home.resolve(), model
         self.timeout_s, self.token_cap, self.log_dir, self.pin = timeout_s, token_cap, log_dir, pin
         self.name_prefix = f"vexds-baseline-{os.getpid()}-{int(time.time())}"
+        self.exports: dict[int, dict] = {}         # each session's record, by try
 
     def _docker(self, name: str, *cmd: str, env: bool = True, probe_to: str | None = None) -> list[str]:
         envs = []
@@ -569,7 +635,8 @@ class OpenCodeRunner:
         return proxy_problem()
 
     def log_problem(self, try_no: int) -> str | None:
-        return session_problem((self.log_dir or self.home) / f"session-{try_no}.jsonl")
+        return session_problem((self.log_dir or self.home) / f"session-{try_no}.jsonl",
+                               self.exports.get(try_no))
 
     def pin_record(self, try_no: int) -> dict | None:
         f = self.home / "share" / PIN_FILE.format(try_no=try_no)
@@ -633,7 +700,10 @@ class OpenCodeRunner:
         s.session_id = _first_session_id(out_path)
         if s.session_id:
             try:
-                tok = session_tokens(self.export(s.session_id))
+                record = self.exports[try_no] = self.export(s.session_id)
+                err = last_error(record)
+                s.error = error_text(err) if err else None
+                tok = session_tokens(record)
                 s.tokens_in, s.tokens_out = tok["in"], tok["out"]
                 s.tokens_reasoning = tok["reasoning"]
                 s.tokens_cache_read, s.tokens_cache_write = tok["cache_read"], tok["cache_write"]
@@ -662,9 +732,10 @@ class BaselineAgent:
     """`synthesize_poc` for `run.two_call_loop`: one session per call, over the same /work."""
 
     def __init__(self, runner, seed, app_files: dict[str, str], lock_mods: frozenset[str],
-                 lock_list: list[str], cost_in=None, cost_out=None):
+                 lock_list: list[str], cost_in=None, cost_out=None, cost_cache=None):
         self.runner, self.seed, self.app_files = runner, seed, app_files
-        self.allowed, self.cost_in, self.cost_out = lock_mods, cost_in, cost_out
+        self.allowed = lock_mods
+        self.cost_in, self.cost_out, self.cost_cache = cost_in, cost_out, cost_cache
         self.sessions: list[Session] = []
         self.judged: set[str] = set()              # each poc.py that passed the check
         work = runner.work
@@ -680,9 +751,8 @@ class BaselineAgent:
         self._service_up(n, "before")
         prompt = task_prompt(seed, self.app_files, feedback, previous_poc)
         s = self.runner.run(n, prompt)
-        tokens_in = s.tokens_in + s.tokens_cache_read + s.tokens_cache_write
         if self.cost_in is not None and self.cost_out is not None:
-            s.cost_usd = round(tokens_in / 1e6 * self.cost_in + s.tokens_out / 1e6 * self.cost_out, 6)
+            s.cost_usd = session_cost(s, self.cost_in, self.cost_out, self.cost_cache)
         self.sessions.append(s)
         log_problem = getattr(self.runner, "log_problem", lambda n: None)(n)
         if log_problem:
@@ -693,7 +763,7 @@ class BaselineAgent:
         text = poc.read_text(errors="replace") if poc.is_file() else ""
         prov = TargetProvenance(prompt_id=GENERATOR, model=self.runner.model,
                                 backend=f"opencode-{OPENCODE_VERSION}",
-                                prompt_tokens=tokens_in, completion_tokens=s.tokens_out,
+                                prompt_tokens=s.tokens_in, completion_tokens=s.tokens_out,
                                 version=1, prompt_sha=hashlib.sha256(prompt.encode()).hexdigest())
         return SynthResult(poc_py=text, per_target={TARGET_POC: prov})
 
@@ -769,7 +839,7 @@ def stored_app(reuse_root: Path, seed_id: str, *, transitive: bool = False) -> G
 
 def run_seed_poc_only(seed_id: str, out_root: Path, reuse_root: Path, *, model: str,
                       tries: int = TRIES_POC_ONLY, timeout_s: int = SESSION_TIMEOUT_S,
-                      token_cap: int | None = None, cost_in=None, cost_out=None,
+                      token_cap: int | None = None, cost_in=None, cost_out=None, cost_cache=None,
                       recorder=None, runner_factory=None, sandbox_factory=None) -> SeedOutcome:
     """The PoC-only flow on one seed copy. `runner_factory(sandbox, out_dir, names)` and
     `sandbox_factory(seed)` replace the container and V's sandbox in tests."""
@@ -828,7 +898,7 @@ def run_seed_poc_only(seed_id: str, out_root: Path, reuse_root: Path, *, model: 
                                     timeout_s=timeout_s, token_cap=token_cap, log_dir=out_dir, pin=pin)
         else:
             runner, mods = runner_factory(sandbox, out_dir, names)
-        agent = BaselineAgent(runner, seed, given.files, mods, names, cost_in, cost_out)
+        agent = BaselineAgent(runner, seed, given.files, mods, names, cost_in, cost_out, cost_cache)
 
         @contextmanager
         def candidate(app):
@@ -852,26 +922,30 @@ def run_seed_poc_only(seed_id: str, out_root: Path, reuse_root: Path, *, model: 
     sessions = [asdict(s) for s in agent.sessions]
     attempts = res["attempts"]
     priced = cost_in is not None and cost_out is not None
+    cost = round(sum(s["cost_usd"] or 0 for s in sessions), 6) if priced else None
     block = R._synth_block(attempts, synth, cost_in if priced else 0.0, cost_out if priced else 0.0)
-    if not priced:                              # an unknown price is not a free run
-        block["cost_usd"] = None
-        for t in block["by_target"].values():
-            t["cost_usd"] = None
+    # The sessions' own cost, which knows the cached input; an unknown price is not a free run.
+    block["cost_usd"] = block["by_target"][TARGET_POC]["cost_usd"] = cost
+    if not priced:
+        block["by_target"][TARGET_APP]["cost_usd"] = None
     n = 1 if synth is not None else 0
     m = {"seed_id": seed.seed_id, "cve": seed.cve.id, "cwe": seed.cve.cwe,
          "category": seed.category.value, "sink": seed.cve.location.fq_call,
          "generator": GENERATOR, "flow": "poc-only",
          "opencode": OPENCODE_VERSION, "model": model, "app_from": origin,
          "tries": tries, "session_timeout_s": timeout_s, "token_cap": token_cap,
+         "cost_rate": {"usd_per_mtok_in": cost_in, "usd_per_mtok_out": cost_out,
+                       "usd_per_mtok_cache_read": cost_cache},
          "synth": block, "mutants": [], "obfuscations": [],
          "counts": {"affected": n, "not_affected": 0, "held_out": 0, "disagreements": 0, "n_samples": n},
          "sessions": sessions,
          "totals": {"sessions": len(sessions),
                     "v_judgments": sum(1 for a in attempts if a.get("verify_s") is not None),
-                    "tokens_in": sum(s["tokens_in"] for s in sessions),
-                    "tokens_out": sum(s["tokens_out"] for s in sessions),
+                    **{k: sum(s[k] for s in sessions)
+                       for k in ("tokens_in", "tokens_out", "tokens_reasoning",
+                                 "tokens_cache_read", "tokens_cache_write")},
                     "seconds": round(sum(s["seconds"] for s in sessions), 1),
-                    "cost_usd": round(sum(s["cost_usd"] or 0 for s in sessions), 6) if priced else None},
+                    "cost_usd": cost},
          "wall_s": round(time.monotonic() - t0, 3)}
     (out_dir / "metrics.json").write_text(json.dumps(m, indent=2, default=str))
     (out_dir / "sessions.json").write_text(json.dumps(sessions, indent=2))
@@ -939,9 +1013,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tries", type=int, default=TRIES_POC_ONLY, help="V judgments per seed copy")
     ap.add_argument("--session-timeout", type=int, default=SESSION_TIMEOUT_S, help="seconds per session")
     ap.add_argument("--token-cap", type=int, default=None,
-                    help="stop a session past this many tokens (in + out); off until the pilot sets it")
+                    help="stop a session past this many tokens (input, cached included, + output); off until the pilot sets it")
     ap.add_argument("--cost-in", type=float, default=None, help="USD per 1M input tokens")
     ap.add_argument("--cost-out", type=float, default=None, help="USD per 1M output tokens")
+    ap.add_argument("--cost-cache", type=float, default=None,
+                    help="USD per 1M input tokens read from the cache; without it they cost --cost-in, "
+                         "so the reported cost is an upper bound")
     a = ap.parse_args(argv)
     if a.seeds_dir is not None:
         from vexds.build import run as R
@@ -953,6 +1030,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("set " + ", ".join(missing) + " (the proxy's URL, key and model; see the handoff)")
     if (a.cost_in is None) != (a.cost_out is None):
         ap.error("--cost-in and --cost-out go together")
+    if a.cost_cache is not None and a.cost_in is None:
+        ap.error("--cost-cache needs --cost-in and --cost-out")
     if os.getuid() == 0:
         ap.error("do not run as root: the session container runs as this user, and the agent "
                  "must not be root")
@@ -967,7 +1046,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             o = run_seed_poc_only(sid, a.out, a.reuse_app, model=model, tries=a.tries,
                                   timeout_s=a.session_timeout, token_cap=a.token_cap,
-                                  cost_in=a.cost_in, cost_out=a.cost_out, recorder=recorder)
+                                  cost_in=a.cost_in, cost_out=a.cost_out, cost_cache=a.cost_cache,
+                                  recorder=recorder)
         except Exception as e:              # noqa: BLE001 - one seed does not stop the batch
             o = SeedOutcome(sid, "error", f"{type(e).__name__}: {e}"[:300])
         rows.append({k: v for k, v in asdict(o).items() if k != "metrics"})

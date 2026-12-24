@@ -89,6 +89,7 @@ def test_the_session_image_and_one_session(tmp_path, monkeypatch):
     assert "export failed" not in s.detail
     assert (tmp_path / "session-0.jsonl").read_text().strip()
     assert B.session_problem(tmp_path / "session-0.jsonl") is None   # the model's answer is in the log
+    assert runner.exports[0]["messages"] and s.error is None and runner.log_problem(0) is None
     rec = runner.pin_record(0)                        # read back in the session's own container
     assert rec and rec["version"] == lib.version and B.pin_problem(rec, pin) is None
     json.dumps(s.__dict__)                            # the record is JSON as written to sessions.json
@@ -140,8 +141,9 @@ def test_a_transitive_seed_over_its_stored_closure(tmp_path, monkeypatch):
             self.work = work
 
         def run(self, try_no, prompt):
-            seen["files"] = sorted(p.relative_to(self.work).as_posix()
-                                   for p in self.work.rglob("*") if p.is_file())
+            seen["files"] = {p.relative_to(self.work).as_posix(): p.read_text(errors="replace")
+                             for p in self.work.rglob("*") if p.is_file()}
+            seen["prompt"] = prompt
             (self.work / B.POC).write_text((T_APP / "poc.py").read_text())
             return B.Session(try_no, session_id="ses_standin")
 
@@ -163,7 +165,7 @@ def test_a_transitive_seed_over_its_stored_closure(tmp_path, monkeypatch):
     assert o.status == "admitted", o.detail
     assert "config-ingest" in seen["names"]
     assert "app.py" in seen["files"] and "config_ingest/__init__.py" in seen["files"]
-    assert "STORED_POC" not in "".join(seen["files"])
+    assert "STORED_POC" not in "".join(seen["files"].values()) + seen["prompt"]
     out = tmp_path / "out" / T_SEED_ID
     assert (out / "D" / "synth" / "sample.json").is_file()
     assert (out / "shared" / "poc.py").read_text() == (T_APP / "poc.py").read_text()

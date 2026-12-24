@@ -50,6 +50,18 @@ real model.
 
 ## Review of #196
 
+**Update, 2026-12-24:** points 1 to 4 are fixed on #196.
+- One definition of tokens: `tokens_in` is all input, cached included, and `tokens_out` is all
+  output, reasoning included (OpenCode records both apart; SYNTH's counts include them). The
+  cached and reasoning parts are listed beside them.
+- `--cost-cache` prices the cached input. Without it the cost is an upper bound.
+- Errors are read from `opencode export`. Only login, connection, quota and server errors end
+  the seed as `error`; a context overflow or a refused request uses the try.
+
+V also refuses numexpr-cve-2023-39631 and pyyaml-cve-2017-18342 for the same reason as the
+banks seeds (empty `vulnerable_functions`), and `vexds build` makes the same check, so SYNTH's
+rerun would lose all four as well.
+
 Good to merge after the first point. The session loop and the way V is called are as before.
 
 1. **Two input-token counts in one `metrics.json`.** The PoC provenance (and so
@@ -149,7 +161,7 @@ P=~/baseline-runs/pilot-$(date +%F)
 
 Two calls, which can run side by side (same code, so the shared images match). Each seed takes
 up to 3 sessions of 30 minutes. Add `--token-cap` from the pilot and `--cost-in/--cost-out`
-(both or neither).
+(both or neither; `--cost-cache` too if cached input has its own price).
 
 ```bash
 set -a; . ~/deepseek-litellm.env; set +a
