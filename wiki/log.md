@@ -945,3 +945,4 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - raw/2026-12-13-harvest-scale (reports, three meeting pages offline, figure scripts); sources/2026-12-13-harvest-scale-run; suggestions/harvester-chain-redesign (a proposal, open for other takes).
 - Run outputs as a tarball on the draft release harvest-scale-2026-12-13-data, not in git.
 - Handoffs for Catherine: 2026-12-17-harvester-chain-redesign, 2026-12-17-harvest-scale-results; 2026-12-14-seed-format-cleanup-185 gains the chain-field rename and the unused-field audit.
+- 2026-12-24 claude (for Catherine): raw/2026-12-24-seed-field-audit (which code reads each v2 seed field, 43 seeds at 91d6decb); suggestions/seed-provenance-split (C1 step 1, open for Jawed).
