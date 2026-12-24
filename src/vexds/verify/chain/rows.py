@@ -11,9 +11,11 @@ so the sample is rejected, naming it.
     VCNIEP    Blocked; notEff      Blocked; notEff
     CNP       Blocked; notEff      Blocked; notEff; Lib not in E(P)
 
-The affected harmless input is a control: it enters Lib by the attack's own API and shows no
-effect; it need not reach F_c, which may only be entered through the attack's own means (PyYAML
-CVE-2020-14343's tags; Jawed, 2026-12-24). VCCA's constant must reach H_c on both runs.
+The affected harmless input is a control: it must enter Lib by the attack's own API with ordinary
+data, and show no effect (Jawed, 2026-12-24). It need not reach F_c: whether it does depends on
+the chosen input and on where F_c is drawn (plain YAML does not reach PyYAML 2020's F_c), and an
+input picked to reach it can be refused by Lib@fix, which breaks the audit. VCCA's
+constant must reach H_c on both runs.
 
 Blocked is Blocked(P,x,t), t the row's class (the paper writes Blocked_t(P,x); decision
 page, 6e1a4987).

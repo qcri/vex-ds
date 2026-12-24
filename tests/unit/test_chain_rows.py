@@ -644,7 +644,7 @@ def test_one_root_cause_of_two_in_lib_is_enough_to_measure_f_c():
 
 def test_a_parent_whose_harmless_input_stops_at_api_c():
     """The affected harmless run is a control (Jawed, 2026-12-24, Mohannad's #189 review, 1):
-    PyYAML CVE-2020-14343's F_c is entered only through the attack's own tags. The parent is
+    plain YAML does not reach PyYAML CVE-2020-14343's F_c. The parent is
     admitted; its VCCA mutant, whose constant is that harmless value, never reaches H_c and is
     rejected by its own row; its VCNP mutant's harmless run takes the "no site" branch."""
     stops = Trace().call("entry", "yaml.load", {"stream": "'a: 1'"})
