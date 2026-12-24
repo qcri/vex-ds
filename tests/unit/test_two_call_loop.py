@@ -64,14 +64,11 @@ def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
     (dict(failed=[("x_a", "Pass_eps"), ("x_h", "Ok")]), "app"),
     (dict(failed=[("x_a", "Pass_F_c"), ("x_h", "Ok")]), "app"),
     (dict(failed=[("x_a", "Pass_recv"), ("x_h", "Ok")]), "app"),
-    (dict(failed=[("x_h", "Pass_H_c"), ("x_h", "Ok")]), "app"),
     (dict(poc_client="violated", failed=[("x_a", "Client"), ("x_h", "Ok")]), "poc"),
     (dict(failed=[("x_h", "Ok"), ("x_h", "notEff")]), "poc"),
     # Client not measured with an effect: nothing shows the library made it, the PoC's
     (dict(poc_client="unmeasured", effect=True, failed=[("x_a", "Client")]), "poc"),
-    # the harmless input missed the chain: the PoC's; P skipped c_P / api_c for it: the app's
-    (dict(failed=[("x_h", "Pass_F_c")]), "poc"),
-    (dict(failed=[("x_h", "Pass_H_c_order")], effect=True), "poc"),
+    # the harmless input never arrived: the PoC's; P skipped c_P / api_c for it: the app's
     (dict(failed=[("x_h", "Pass_recv")], effect=True), "poc"),
     (dict(failed=[("x_h", "Pass_api_c")], effect=True), "app"),
 ])
@@ -458,8 +455,8 @@ def test_a_refused_verdict_blames_the_seed(refusal):
 
 @pytest.mark.parametrize("failed", [
     [("x_a", "Pass_F_c_unlocated")],
-    [("x_a", "Client"), ("x_h", "Pass_H_c_unlocated")],       # the PoC's own fault too
-    [("x_a", "Pass_api_c"), ("x_h", "Ok"), ("x_h", "Pass_F_c_unlocated")],
+    [("x_a", "Client"), ("x_h", "Pass_api_c_unlocated")],       # the PoC's own fault too
+    [("x_a", "Pass_eps"), ("x_h", "Ok"), ("x_h", "Pass_c_P_unlocated")],
 ])
 @pytest.mark.parametrize("spec", [True, False])
 def test_a_chain_point_lib_lacks_stops_the_seed(script, tmp_path, monkeypatch, failed, spec):

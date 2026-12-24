@@ -5,11 +5,15 @@ predicate of a row is required; one that cannot be evaluated (a collector gave n
 so the sample is rejected, naming it.
 
     class     x_a                  x_h
-    affected  Exploit              Pass(H_c); Ok; notEff
+    affected  Exploit              Pass(api_c); Ok; notEff
     VCCA      Pass(H_c); notEff   Pass(H_c); Ok; notEff; Args = Args(P,x_a)
     VCNP      Blocked; notEff      notEff; Blocked, or (no site, Ok, H_c not in Exec)
     VCNIEP    Blocked; notEff      Blocked; notEff
     CNP       Blocked; notEff      Blocked; notEff; Lib not in E(P)
+
+The affected harmless input is a control: it enters Lib by the attack's own API and shows no
+effect; it need not reach F_c, which may only be entered through the attack's own means (PyYAML
+CVE-2020-14343's tags; Jawed, 2026-12-24). VCCA's constant must reach H_c on both runs.
 
 Blocked is Blocked(P,x,t), t the row's class (the paper writes Blocked_t(P,x); decision
 page, 6e1a4987).
@@ -95,10 +99,10 @@ class Row:
     x_h: tuple[str, ...]
 
 
-#: Table 2, one row per class (the decision page's 12-22 table).
+#: Table 2, one row per class (the decision page's table; the affected x_h since 12-24).
 TABLE2: dict[str, Row] = {r.cls: r for r in (
     Row(AFFECTED, (EXPLOIT,),
-                  (pass_(S.H_C), OK, NOT_EFF)),
+                  (pass_(S.API_C), OK, NOT_EFF)),
     Row(VCCA,     (pass_(S.H_C), NOT_EFF),
                   (pass_(S.H_C), OK, NOT_EFF, ARGS_EQ)),
     Row(VCNP,     (BLOCKED, NOT_EFF),

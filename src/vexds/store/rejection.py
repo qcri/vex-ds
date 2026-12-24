@@ -50,10 +50,10 @@ KIND_OF_STEP = {"synth": SYNTH_REJECTED, "mutate": MUT_REJECTED, "obfuscate": OB
 #: recorded only, an audit of the admitted PoCs.
 CHAIN_INCOMPLETE = "chain_incomplete"
 NO_ROW = "no_row"
-_IN_CODE = tuple(f"Pass_{s}{o}" for s in ("c_P", "api_c", "F_c", "H_c")
-                 for o in ("", "_order", "_unlocated"))
-_AFFECTED = (("x_a", ("Pass_recv", "Client") + _IN_CODE + ("Pass_eps", "Pass_eps_order")),
-             ("x_h", ("Pass_recv",) + _IN_CODE + ("Ok", "notEff")))
+_TO_API_C, _TO_H_C = (tuple(f"Pass_{s}{o}" for s in steps for o in ("", "_order", "_unlocated"))
+                      for steps in (("c_P", "api_c"), ("F_c", "H_c")))
+_AFFECTED = (("x_a", ("Pass_recv", "Client") + _TO_API_C + _TO_H_C + ("Pass_eps", "Pass_eps_order")),
+             ("x_h", ("Pass_recv",) + _TO_API_C + ("Ok", "notEff")))
 V_DYN_CHECKS = (CHAIN_INCOMPLETE,) + tuple(f"{run}:{p}" for run, preds in _AFFECTED for p in preds)
 SYNTH_CHECKS = ("v_spec",) + V_DYN_CHECKS + ("v_stat",)
 #: SYNTH causes outside V's checks: the comment strip (P12), a PoC without --benign
@@ -101,15 +101,13 @@ BLAMED_BY_CAUSE = {"v_spec": "consumer", CHAIN_INCOMPLETE: "seed", NO_ROW: "seed
                    **{f"x_a:{s}{WITH_EFFECT}": "consumer" for s in _CHAIN_STEPS},
                    # none of the step's points is in Lib: no app and no PoC can reach it, the
                    # seed's (Jawed, 2026-12-24, from Mohannad's #189 review)
-                   **{f"{run}:Pass_{s}_unlocated": "seed" for run in ("x_a", "x_h")
-                      for s in ("c_P", "api_c", "F_c", "H_c")},
-                   # the harmless input: not delivered, an exploit, or (Jawed, 12-22: it must
-                   # reach the sink like the attack, Pass(H_c)) the root cause or the sink not
-                   # reached in order: the PoC's harmless input; P not Ok on it, or c_P / api_c
-                   # not run for it: the consumer's
+                   **{f"x_a:Pass_{s}_unlocated": "seed" for s in ("c_P", "api_c", "F_c", "H_c")},
+                   **{f"x_h:Pass_{s}_unlocated": "seed" for s in ("c_P", "api_c")},
+                   # the harmless input: not delivered, or an exploit: the PoC's; P not Ok on it,
+                   # or c_P / api_c not run for it: the consumer's. It need not go past api_c
+                   # (Jawed, 2026-12-24)
                    "x_h:Pass_recv": "poc", "x_h:Ok": "consumer", "x_h:notEff": "poc",
                    **{f"x_h:Pass_{s}{o}": "consumer" for s in ("c_P", "api_c") for o in ("", "_order")},
-                   **{f"x_h:Pass_{s}{o}": "poc" for s in ("F_c", "H_c") for o in ("", "_order")},
                    "v_stat": "consumer", UNVERIFIED: "poc", FIXED_RUN: "seed",
                    COMMENT_STRIP: "consumer"}
 #: P not Ok on the harmless input. It decides before a cause that only says the PoC's input

@@ -50,8 +50,6 @@ ACTED = {"client": False, "poc_actions": [{"event": "open", "target": "/tmp/x.gz
               x_h={"started": False}), "app_not_started"),
     (_verdict([("x_h", "Pass_recv")], x_h={"delivered": False}), "benign_not_delivered"),
     (_verdict([("x_h", "Pass_api_c")]), "benign_not_reached"),
-    (_verdict([("x_h", "Pass_F_c")]), "benign_off_path"),
-    (_verdict([("x_h", "Pass_H_c_order")]), "benign_off_path"),
     (_verdict(), "other"),
 ])
 def test_each_pattern_rule_in_precedence(verdict, pattern):
@@ -186,7 +184,7 @@ def test_report_on_tiny_dataset(dataset):
     assert numbers["synth_patterns"]["totals"] == {
         "v_spec": 0, "chain_incomplete": 0, "not_in_lib": 0, "app_not_started": 0, "benign_crash": 1, "poc_attacks": 1,
         "poc_not_delivered": 0, "benign_effect": 1, "poc_client_other": 0, "not_reached": 0, "no_effect": 1,
-        "benign_not_delivered": 0, "benign_not_reached": 0, "benign_off_path": 0, "not_measured": 0,
+        "benign_not_delivered": 0, "benign_not_reached": 0, "not_measured": 0,
         "no_path": 0, "other": 0}
     assert numbers["synth_blame"]["synthetic-direct"] == {"poc": 1, "app": 1, "fixed_run": 1}
     assert numbers["consistency"] == []

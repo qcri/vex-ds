@@ -40,7 +40,8 @@ on branch `vex-ds-v4-hs/vdyn-chain`, stacked on PR #188 (issue #186). Replaces t
 | 12-22 | **A failed Exploit names its reason**: `x_a:Exploit_no_effect` and `x_a:Exploit_poc_acted` blame the PoC; `x_a:Exploit_no_sink_before_effect` blames the app (the program made the effect without Lib's sink); a not-measured Exploit keeps `x_a:Exploit`. |
 | 12-23 | **Halt forbids the whole rest of the chain** (Catherine's #189 review, point 8): Halt(P,x,s) = Pass(P,x,s) and no execution step of σ_c after s runs anywhere in the run, not only the next one. So Blocked for CNP and VCNIEP also needs api_c, F_c and H_c ∉ Exec (before: c_P only); VCNP unchanged (H_c). ε_c stays out of Halt: ¬Eff remains its own predicate in Table 2 (Jawed). In the 12-22 RQ1 rerun every admitted CNP (50), VCNIEP (68) and VCNP (68) run already meets it. |
 | 12-23 | **Exploit's order: a sink before the first effect** (Catherine's point 7; Jawed chose the 12-21 rule): in Pass(ε_c), ε_c's time is the first effect event, so an effect before every sink call fails Exploit (`x_a:Pass_eps_order`) even when a later effect follows a sink. |
-| 12-23 | **Blame of the chain stopping inside P** (corrects 456aeb5a): the attack stops at c_P, api_c, F_c or H_c (or out of order) with **no effect** while V_spec and V_stat find P sound → the **PoC** (its input fell short; the feedback names the step it missed). With an effect → the app (unchanged). `x_h:Ok` → the app, decided before any PoC fallback (not before the PoC acting itself or a harmless input with the effect). `x_h:Pass_c_P`/`Pass_api_c` → the app; the harmless input not delivered or missing F_c/H_c → the PoC. Client not measured with an effect → the PoC. A refusal before any run (`chain_incomplete`, `no_row`) blames the seed (`TARGET_SEED`) and stops its SYNTH, recorded with the refusal as its cause. One table, `store/rejection.py` `BLAMED_BY_CAUSE` (`<cause>+effect` keys), read by blame(), the feedback and the reports. rej_cause is the cause that decided the blame (`deciding_cause`), not always the first failed check, so rej_cause and rej_blamed agree (Jawed, 12-23). |
+| 12-23 | **Blame of the chain stopping inside P** (corrects 456aeb5a): the attack stops at c_P, api_c, F_c or H_c (or out of order) with **no effect** while V_spec and V_stat find P sound → the **PoC** (its input fell short; the feedback names the step it missed). With an effect → the app (unchanged). `x_h:Ok` → the app, decided before any PoC fallback (not before the PoC acting itself or a harmless input with the effect). `x_h:Pass_c_P`/`Pass_api_c` → the app; the harmless input not delivered or missing F_c/H_c (no longer required since 12-24) → the PoC. Client not measured with an effect → the PoC. A refusal before any run (`chain_incomplete`, `no_row`) blames the seed (`TARGET_SEED`) and stops its SYNTH, recorded with the refusal as its cause. One table, `store/rejection.py` `BLAMED_BY_CAUSE` (`<cause>+effect` keys), read by blame(), the feedback and the reports. rej_cause is the cause that decided the blame (`deciding_cause`), not always the first failed check, so rej_cause and rej_blamed agree (Jawed, 12-23). |
+| 12-24 | **The affected harmless run requires Pass(api_c), not Pass(H_c)** (Jawed, 2026-12-24, from Mohannad's #189 review section 1; "for now"; replaces the choice of 12-22, kept 12-23). The harmless input is a control: it must enter Lib by the same API as the attack and differ only in the adversary's data. Past api_c is the vulnerable code itself: in PyYAML CVE-2020-14343, F_c is entered only through the attack's own tags. VCCA keeps Pass(H_c) on both runs, so a parent whose harmless input stops at api_c is admitted, its VCCA mutant is rejected by its own row (`x_a:Pass_F_c`), and its VCNP mutant takes the "no site" branch. The causes `x_h:Pass_F_c`, `x_h:Pass_H_c` (and `_order`) no longer exist for SYNTH. |
 | 12-21 | The audit's attack on Lib@vuln (the reference run) decides Exploit, so the reference checks the chain too. |
 
 ## The chain of a seed
@@ -104,7 +105,7 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
 
 | Class | Attack run x_a | Harmless run x_h |
 |---|---|---|
-| affected | Exploit | Pass(H_c); Ok; ¬Eff |
+| affected | Exploit | Pass(api_c); Ok; ¬Eff (12-24; Pass(H_c) before) |
 | VCCA | Pass(H_c); ¬Eff | Pass(H_c); Ok; ¬Eff; Args = Args(P,x_a) |
 | VCNP | Blocked(P,x,VCNP); ¬Eff | ¬Eff; Blocked(P,x,VCNP), or Exec ∩ Sites_t = ∅ and Ok and H_c ∉ Exec |
 | VCNIEP | Blocked(P,x,VCNIEP); ¬Eff | Blocked(P,x,VCNIEP); ¬Eff |
@@ -116,9 +117,10 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
   the root cause or the sink; `harmful_calls: entry`).
 - **Pass includes Recv:** Pass(·) starts with recv, so Recv is part of every Pass.
 - **Implied:** api_c ∉ Exec for CNP (Lib is absent).
-- **The affected harmless run requires Pass(H_c)** (Jawed, 12-22; kept 12-23 after the RQ1 rerun). It is stricter
-  than the paper's Ok; ¬Eff. The weaker choice, Pass(api_c) (the paper's "same entry point", l.169–171), was dropped:
-  in the rerun the two differ only on PyYAML CVE-2020-14343, whose 2 parents (direct and transitive) are rejected.
+- **The affected harmless run requires Pass(api_c)** (Jawed, 12-24, from Mohannad's #189 review section 1): the
+  paper's "same entry point" (l.169–171). It is stricter than the paper's Ok; ¬Eff.
+  - History: Pass(H_c) was required from 12-22 and kept on 12-23 after the RQ1 rerun, where the two differ only on
+    PyYAML CVE-2020-14343, whose 2 parents (direct and transitive) were rejected. They are admitted under Pass(api_c).
 - **Stricter than the 12-21 form:**
   - VCCA's harmless run reaches the root cause before the sink.
   - Blocked_t requires the site after recv and the chain halted there.
@@ -133,14 +135,16 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
   28 + 35 admitted samples, 37 + 59 OBF.
 - **VCNP keeps the no-site branch.** Its harmless input may never enter F_c: 7 admitted samples (+10 OBF)
   took it, namely PyYAML CVE-2020-14343 direct and transitive, and 5 real-world apps on GHSA-wf5f-4jwr-ppcp.
-  These PyYAML parents fail Pass(H_c) on the affected harmless run (rejected in the 12-23 rerun).
+  These PyYAML parents failed Pass(H_c) on the affected harmless run (rejected in the 12-23 rerun); since 12-24
+  they pass, and the branch is used again.
 
 **Rejection causes:** a cause names the run, the predicate and the step that failed, e.g. `x_a:Pass_F_c` or
 `x_a:Blocked_halt_H_c`. Blame keeps the 12-22 split:
 - a missing effect blames the PoC;
 - an effect before the sink blames the app;
 - `Client` blames the PoC;
-- a harmless input that misses the chain blames the PoC;
+- a harmless input that misses the chain blames the PoC (12-24: it needs to reach api_c only; not reaching it blames
+  the app);
 - (12-23) the attack's chain stopping inside a sound P with no effect blames the PoC, with an effect the app.
 
 The 12-21 form, kept for the record:

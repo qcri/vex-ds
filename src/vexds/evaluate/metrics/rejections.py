@@ -92,8 +92,6 @@ PATTERNS = [
      "the harmless input never reached the app"),
     ("benign_not_reached", "the harmless input did not reach the library call",
      "the harmless input did not reach the library call"),
-    ("benign_off_path", "the harmless input missed the vulnerable code",
-     "the harmless input missed the vulnerable code"),
     ("not_measured", "a check could not be read", "a check could not be read"),
     ("no_path", "V_stat found no path in the app (hard mode)",
      r"$V_{\text{stat}}$ found no path in the app (\textsf{hard} mode)"),
@@ -104,10 +102,8 @@ PATTERN_TEXT = {k: t for k, t, _ in PATTERNS}
 #: in order), or the effect came with no sink hit before it: `not_reached`.
 _NOT_REACHED = frozenset({f"x_a:Pass_{s}{o}" for s in ("c_P", "api_c", "F_c", "H_c")
                           for o in ("", "_order")} | {"x_a:Pass_eps_order"})
-#: The harmless input missed the chain: before the library call (the consumer's), or after
-#: it, at the root cause or the sink (the PoC's: its input took another path).
+#: The harmless input did not reach the library call (the consumer's).
 _BENIGN_NOT_REACHED = frozenset({f"x_h:Pass_{s}{o}" for s in ("c_P", "api_c") for o in ("", "_order")})
-_BENIGN_OFF_PATH = frozenset({f"x_h:Pass_{s}{o}" for s in ("F_c", "H_c") for o in ("", "_order")})
 
 # Refusal reasons (`skipped` of a mutant with applied: false), first match wins.
 REFUSALS = [
@@ -219,8 +215,6 @@ def classify(verdict: dict, v_stat_mode: str | None = None) -> tuple[str, list[s
         pattern = "benign_not_delivered"
     elif causes & _BENIGN_NOT_REACHED:
         pattern = "benign_not_reached"
-    elif causes & _BENIGN_OFF_PATH:
-        pattern = "benign_off_path"
     elif causes - measured:
         pattern = "not_measured"
     elif stat:

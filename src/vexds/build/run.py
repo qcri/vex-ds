@@ -300,9 +300,9 @@ def blame(v) -> str:
     `rejection.blamed_by` blames for V_dyn's deciding cause (`rejection.deciding_cause`, the
     attempt's rej_cause) and the attack run's effect: the consumer -> the app, the PoC ->
     the PoC. The table (`rejection.BLAMED_BY_CAUSE`) holds the decisions (12-22, 12-23): a
-    missing effect, an acting PoC, the chain stopping inside a sound P with no effect, or a
-    harmless input that misses the chain blame the PoC; an effect before the sink, the
-    chain stopping inside P with an effect, or P failing the harmless input, the app. No
+    missing effect, an acting PoC, the chain stopping inside a sound P with no effect
+    blame the PoC; an effect before the sink, the chain stopping inside P with an effect, P
+    not calling api_c on the harmless input or failing it, the app. No
     deciding cause: the PoC. A cause that is the seed's own fault (`rejection.seed_cause`: a
     refusal before any run, `chain_incomplete` or `no_row`, or a chain step Lib has no point
     of) blames the seed, `TARGET_SEED`, before anything else: it is the attempt's cause

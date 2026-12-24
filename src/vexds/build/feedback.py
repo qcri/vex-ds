@@ -73,9 +73,6 @@ POC_BENIGN_HAD_EFFECT = ("With `--benign` your script caused the effect too. The
                          "input must be harmless: same shape, no exploit.")
 POC_NOT_DELIVERED = "Your script's input did not reach the app."
 POC_BENIGN_NOT_DELIVERED = "With `--benign` your script's input did not reach the app."
-POC_BENIGN_OFF_PATH = ("With `--benign` your script's input did not go through the same code as "
-                       "the attack. The harmless input must take the same path into `{fq_call}`, "
-                       "only without the exploit.")
 EFFECT_DID_NOT_APPEAR = "The effect did not appear."
 #: The attack reached the app but stopped short inside it, with no effect, while the app is
 #: sound (it calls `{fq_call}`, and its source shows the input going there): one sentence
@@ -178,8 +175,6 @@ def retry_feedback(v, target: str, seed) -> str:
         return POC_BENIGN_HAD_EFFECT
     if step == steps.RECV:
         return POC_NOT_DELIVERED if run == record.RUN_ATTACK else POC_BENIGN_NOT_DELIVERED
-    if run == record.RUN_HARMLESS and step:
-        return POC_BENIGN_OFF_PATH.format(fq_call=fq_call)
     short = {steps.C_P: POC_CALL_NOT_REACHED, steps.API_C: POC_CALL_NOT_REACHED,
              steps.F_C: POC_ROOT_CAUSE_NOT_REACHED, steps.H_C: POC_SINK_NOT_REACHED}.get(step)
     if run == record.RUN_ATTACK and short is not None:

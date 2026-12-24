@@ -112,7 +112,7 @@ def effect_at(t: int) -> EffectEvent:
 def affected_pair():
     xa = Trace().call("entry", "yaml.load", {"stream": "'!!python/object...'"})
     xa.call("root_cause", "C.construct").line("sink", SINK)
-    # the harmless input goes through the same chain, the sink included; only no effect
+    # here the harmless input goes through the whole chain; only api_c is required of it
     xh = Trace().call("entry", "yaml.load", {"stream": "'a: 1'"}).call("root_cause", "C.construct")
     xh.line("sink", SINK)
     return (run("x_a", xa, effects=[effect_at(xa.t + 5)], statuses=(500,)),
@@ -160,10 +160,10 @@ def test_every_row_holds_on_its_pair(cls):
     assert v.failed == [] and v.causes == [] and v.detail == ""
 
 
-def test_table2_is_the_decision_pages_12_22_table():
+def test_table2_is_the_decision_pages_table():
     rows = {c: (r.x_a, r.x_h) for c, r in R.TABLE2.items()}
     assert rows == {
-        "affected": (("Exploit",), ("Pass_H_c", "Ok", "notEff")),
+        "affected": (("Exploit",), ("Pass_api_c", "Ok", "notEff")),
         "VCCA": (("Pass_H_c", "notEff"), ("Pass_H_c", "Ok", "notEff", "Args_eq_x_a")),
         "VCNP": (("Blocked", "notEff"), ("notEff", "Blocked_or_noSite")),
         "VCNIEP": (("Blocked", "notEff"), ("Blocked", "notEff")),
@@ -284,9 +284,6 @@ CASES = [
     ("affected", "x_a", _poc_acted, ["x_a:Client"]),
     ("affected", "x_h", _undelivered, ["x_h:Pass_recv", "x_h:Ok"]),
     ("affected", "x_h", lambda r: _without(r, "entry"), ["x_h:Pass_api_c"]),
-    ("affected", "x_h", _without_rc, ["x_h:Pass_F_c"]),
-    ("affected", "x_h", lambda r: _without(r, "sink"), ["x_h:Pass_H_c"]),
-    ("affected", "x_h", _sink_before_rc, ["x_h:Pass_H_c_order"]),
     ("affected", "x_h", _server_error, ["x_h:Ok"]),
     ("affected", "x_h", _effect, ["x_h:notEff"]),
     ("CNP", "x_a", _undelivered, ["x_a:Blocked_recv"]),
@@ -611,8 +608,9 @@ def _never_ran(r: RunRecord, role: str) -> RunRecord:
     return replace(r, chain=[e for e in r.chain if e.get("role") != role or e["ev"] == "resolve"])
 
 
-@pytest.mark.parametrize("run_name", ["x_a", "x_h"])
-@pytest.mark.parametrize("role,step", [("entry", "api_c"), ("root_cause", "F_c"), ("sink", "H_c")])
+@pytest.mark.parametrize("role,step,run_name", [
+    ("entry", "api_c", "x_a"), ("root_cause", "F_c", "x_a"), ("sink", "H_c", "x_a"),
+    ("entry", "api_c", "x_h")])
 def test_a_point_lib_lacks_is_not_measured_and_named_apart(role, step, run_name):
     """Mohannad's #189 review (update, 3): a point the seed names and Lib lacks can never run,
     so "never executed" failed every attempt the same way and blamed the PoC or the app. It is
@@ -642,6 +640,21 @@ def test_one_root_cause_of_two_in_lib_is_enough_to_measure_f_c():
     xa = _with_events(_without_rc(xa), {"ev": "resolve", "role": "root_cause", "fn": "C.construct", "found": True},
                       {"ev": "resolve", "role": "root_cause", "fn": "D.gone", "found": False, "reason": "no def"})
     assert R.check("affected", xa, xh, CHAIN).causes == ["x_a:Pass_F_c"]
+
+
+def test_a_parent_whose_harmless_input_stops_at_api_c():
+    """The affected harmless run is a control (Jawed, 2026-12-24, Mohannad's #189 review, 1):
+    PyYAML CVE-2020-14343's F_c is entered only through the attack's own tags. The parent is
+    admitted; its VCCA mutant, whose constant is that harmless value, never reaches H_c and is
+    rejected by its own row; its VCNP mutant's harmless run takes the "no site" branch."""
+    stops = Trace().call("entry", "yaml.load", {"stream": "'a: 1'"})
+    xa, _ = affected_pair()
+    assert R.check("affected", xa, run("x_h", stops), CHAIN).holds
+    v = R.check("VCCA", run("x_a", stops), run("x_h", stops), CHAIN)
+    assert v.causes == ["x_a:Pass_F_c", "x_h:Pass_F_c"]
+    vca, _ = vcnp_pair()
+    clean = Trace(stub=True).call("entry", "yaml.load", {"stream": "'a: 1'"})
+    assert R.check("VCNP", vca, run("x_h", clean), CHAIN).holds
 
 
 def test_sink_entry_entering_f_c_is_the_sink():
