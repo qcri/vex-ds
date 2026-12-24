@@ -450,21 +450,17 @@ def test_a_transitive_chain_has_c_p_before_api_c():
     assert v.causes == ["x_h:Pass_api_c_order"]
 
 
-def test_vcniep_transitive_reads_c_p_not_api_c():
-    """After the site (VCNIEP cuts c_P): for a transitive seed M.f never runs, and neither
-    does any later step of σ_c: api_c called elsewhere fails Halt too (12-23)."""
+def test_vcniep_transitive_forbids_api_c_not_c_p():
+    """Table 2's "api_c not in Exec": after the site api_c called elsewhere fails Halt (12-23);
+    M.f may run, the guard being inside it when M is a folder beside app.py (12-24)."""
     xa = Trace().line("site", SITE).error(SITE)
     xh = Trace().line("site", SITE).error(SITE).call("entry", "yaml.load")
     assert R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xa, statuses=(500,)), TRANSITIVE).holds
     v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE)
     assert v.causes == ["x_h:Blocked_halt_api_c"]
-    xh = Trace().line("site", SITE).error(SITE)
-    xh2 = Trace().line("site", SITE).error(SITE).call("consumer_call", "cfg.parse", {"text": "'a'"})
-    v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh2, statuses=(500,)), TRANSITIVE)
-    assert v.causes == ["x_h:Blocked_halt_c_P"]
-    v = R.check("VCNIEP", run("x_a", Trace().line("site", SITE).error(SITE).call("consumer_call", "cfg.parse"),
-                              statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE)
-    assert v.causes == ["x_a:Blocked_halt_c_P"]
+    in_m = Trace().call("consumer_call", "cfg.parse", {"text": "'a'"}).line("site", SITE).error(SITE)
+    v = R.check("VCNIEP", run("x_a", in_m, statuses=(500,)), run("x_h", in_m, statuses=(500,)), TRANSITIVE)
+    assert v.holds, v.detail
 
 
 def test_a_cli_run_is_received_when_p_starts():
@@ -489,8 +485,7 @@ def test_causes_of_names_each_step_and_its_order():
     assert R.causes_of("Exploit")[:3] == ("Pass_recv", "Client", "Pass_c_P")
     assert R.causes_of("Blocked") == ("Blocked_recv", "Blocked_c_P", "Blocked_c_P_order", "Blocked_api_c",
                                         "Blocked_api_c_order", "Blocked_site", "Blocked_site_order",
-                                        "Blocked_halt_c_P", "Blocked_halt_api_c", "Blocked_halt_F_c",
-                                        "Blocked_halt_H_c",
+                                        "Blocked_halt_api_c", "Blocked_halt_F_c", "Blocked_halt_H_c",
                                         "Blocked_err")
     assert R.causes_of("Blocked_or_noSite")[-3:] == ("noSite_Ok", "noSite_H_c", "noSite")
     assert R.causes_of("Ok") == ("Ok",)

@@ -43,11 +43,11 @@ TRANSITIVE = replace(DIRECT, consumer_call=("chainwrap.read_config", "chainwrap.
 
 
 def _trace(py: str, tmp_path: Path, chain: Chain, app: str, *argv: str, capture: bool = False,
-           name: str = "work", **extra) -> tuple[list[dict], Path]:
+           name: str = "work", source: str | None = None, **extra) -> tuple[list[dict], Path]:
     work = tmp_path / name
     work.mkdir(exist_ok=True)
     shutil.copy(TRACER, work / "tracer.py")
-    shutil.copy(FIX / "apps" / app, work / app)
+    (work / app).write_text(source if source is not None else (FIX / "apps" / app).read_text())
     out = work / "_vexds_chain.jsonl"
     out.unlink(missing_ok=True)
     cfg = {"out": str(out), **tracer_config(chain), "site_files": [], "capture_args": capture, **extra}
@@ -275,7 +275,7 @@ def test_a_cnp_mutant_whose_wrapper_imports_lib_inside_m_f_is_blocked(py, tmp_pa
     """Mohannad's #189 review, 3a: M (pandas, snorkel's model_registry) imports Lib inside
     M.f, so without Lib P's call of M.f starts, fails there, and the site is the `except
     ImportError` around the call. M is present: its running is no step of Lib's, so Halt
-    after a CNP site forbids only api_c, F_c and H_c. A VCNIEP site still forbids c_P."""
+    after a CNP site forbids only api_c, F_c and H_c."""
     from vexds.build.mutate import _apply_uninstall_from_image
     from vexds.spec.models import VulnLocation
     loc = VulnLocation(module="chainlib", symbol="chainlib.entry", fq_call="chainlib.entry",
@@ -297,5 +297,76 @@ def test_a_cnp_mutant_whose_wrapper_imports_lib_inside_m_f_is_blocked(py, tmp_pa
         runs[name] = _run(name, events)
     v = R.check(R.CNP, runs["x_a"], runs["x_h"], chain)
     assert v.holds, v.detail
-    v = R.check(R.VCNIEP, runs["x_a"], runs["x_h"], chain)
-    assert v.causes == ["x_a:Blocked_halt_c_P", "x_h:Blocked_halt_c_P"]
+
+
+# ---- VCNIEP: the guard inside a loose M, or in app.py ---------------------------------------
+
+LOOSE = FIX / "loose-m"
+LOOSE_CHAIN = replace(DIRECT, consumer_call=("loosewrap.read_config",))
+LOOSE_APP = (LOOSE / "app_loose.py").read_text()
+
+
+def _dead_guarded(source: str, fq_call: str) -> str:
+    """`source` as the VCNIEP mutator writes it: every call of `fq_call` under `if False:`."""
+    from vexds.build.mutate import _apply_dead_guard
+    from vexds.spec.models import VulnLocation
+    top = fq_call.split(".")[0]
+    mutant, n = _apply_dead_guard(source, VulnLocation(module=top, symbol=fq_call, fq_call=fq_call))
+    assert n == 1 and "if False:" in mutant
+    return mutant
+
+
+def _vcniep(py, tmp_path, chain, app: str, m: str | None, *mode: str):
+    """Table 2's VCNIEP row on the mutant's two runs: `app` is app.py, `m` a wrapper in a folder
+    beside it."""
+    runs = {}
+    for name in ("x_a", "x_h"):
+        work = tmp_path / name
+        work.mkdir()
+        (work / "in.txt").write_text(name)
+        sites = [str(work / "app.py")]
+        if m is not None:
+            (work / "loosewrap").mkdir()
+            (work / "loosewrap" / "__init__.py").write_text(m)
+            sites.append(str(work / "loosewrap" / "__init__.py"))
+        events, _ = _trace(py, tmp_path, chain, "app.py", str(work / "in.txt"), *mode, name=name,
+                           source=app, site_files=sites)
+        assert next(e for e in events if e["ev"] == "start")["lib_found"] is True
+        assert [e for e in events if e["ev"] == "line" and e["role"] == "site"]
+        runs[name] = _run(name, events)
+    return runs, R.check(R.VCNIEP, runs["x_a"], runs["x_h"], chain)
+
+
+def test_a_vcniep_mutant_guarded_inside_a_loose_m_is_blocked(py, tmp_path):
+    """Mohannad's approving #189 review, 1: M is a folder beside app.py, so the guard is around
+    api_c inside M.f. M.f starts before the site; api_c never runs (Table 2)."""
+    m = _dead_guarded((LOOSE / "loosewrap" / "__init__.py").read_text(), "chainlib.entry")
+    runs, v = _vcniep(py, tmp_path, LOOSE_CHAIN, LOOSE_APP, m)
+    for r in runs.values():
+        assert _calls(r.chain, "consumer_call") and not _calls(r.chain, "entry")
+    assert v.holds, v.detail
+
+
+def test_api_c_after_the_site_of_a_loose_m_is_still_rejected(py, tmp_path):
+    m = _dead_guarded((LOOSE / "loosewrap" / "__init__.py").read_text(), "chainlib.entry")
+    _runs, v = _vcniep(py, tmp_path, LOOSE_CHAIN, LOOSE_APP, m, "again")
+    assert v.causes == ["x_a:Blocked_halt_api_c", "x_h:Blocked_halt_api_c"]
+
+
+@pytest.mark.parametrize("chain,c_p", [
+    (replace(DIRECT, consumer_call=("chainwrap.read_path",)), "chainwrap.read_path"),
+    (DIRECT, "chainlib.entry"),
+], ids=["packaged M", "direct"])
+def test_a_vcniep_guard_in_app_py_is_judged_as_before(py, tmp_path, chain, c_p):
+    """M installed, or no M: the guard is around P's own call, and neither c_P nor api_c runs."""
+    top = c_p.split(".")[0]
+    app = _dead_guarded(LOOSE_APP.replace("loosewrap.read_config", c_p)
+                        .replace("import loosewrap", f"import {top}")
+                        .replace("chainlib.entry(sys", "getattr(chainlib, 'entry')(sys"), c_p)
+    (tmp_path / "ok").mkdir()
+    (tmp_path / "again").mkdir()
+    runs, v = _vcniep(py, tmp_path / "ok", chain, app, None)
+    assert v.holds, v.detail
+    assert not any(_calls(r.chain, role) for r in runs.values() for role in ("consumer_call", "entry"))
+    _runs, v = _vcniep(py, tmp_path / "again", chain, app, None, "again")
+    assert v.causes == ["x_a:Blocked_halt_api_c", "x_h:Blocked_halt_api_c"]
