@@ -3,7 +3,7 @@ title: V_dyn reads the paper's observations from one chain trace
 type: decision
 status: stable
 sources: [../../src/vexds/verify/dyn.py, ../../src/vexds/resources/probes.yaml, ../../src/vexds/verify/audit.py, 2026-12-17-fixed-run-audit.md, ../suggestions/vdyn-attribution-f4-f5.md]
-updated: 2026-12-23
+updated: 2026-12-24
 updated_by: claude (vex-ds-v4-hs)
 ---
 
@@ -37,11 +37,21 @@ on branch `vex-ds-v4-hs/vdyn-chain`, stacked on PR #188 (issue #186). Replaces t
 | 12-21 (later) | The seed format is Catherine's and is not final: this PR reads today's fields through the one accessor `verify/chain/seedchain.py`; a clean chain-first seed format is proposed to her separately (`wiki/suggestions/`), and the root-cause list stays as drafted until that is agreed. |
 | 12-22 | **The consumer call c_P**: the call P itself makes, which the mutations change: api_c for a direct seed, the `reach_via` wrapper M.f for a transitive one (Table 2's V_spec column already says "a call of api_c or of M.f"). The chain is c_P → api_c → root cause → sink → effect (c_P = api_c when direct). Args(P,x) and VCCA's constant are read at c_P; "api_c ∈ / ∉ Exec" stay on api_c. |
 | 12-22 | **D6/P8 come back in the tracer**: at c_P only, an argument that is an existing file path (D6: ply, monai, snorkel) or a loopback URL (P8: SSRF seeds) has its bytes recorded (capped, hashed) in a side file; the VCCA mutator ships them and points the constant at the shipped copy. Mutation input only; admission does not read it. |
-| 12-22 | **A failed Exploit names its reason**: `x_a:Exploit_no_effect` and `x_a:Exploit_poc_acted` blame the PoC; `x_a:Exploit_no_sink_before_effect` blames the app (the program made the effect without Lib's sink); a not-measured Exploit keeps `x_a:Exploit`. |
+| 12-22 | **A failed Exploit names its reason**: `x_a:Exploit_no_effect` and `x_a:Exploit_poc_acted` blame the PoC; `x_a:Exploit_no_sink_before_effect` blames the app (the program made the effect without Lib's sink); a not-measured Exploit keeps `x_a:Exploit`. (Names in the code since the 12-22 table: `x_a:Pass_eps`, `x_a:Client` and `x_a:Pass_eps_order`; a not-measured Exploit names its step, e.g. `x_a:Pass_eps`.) |
 | 12-23 | **Halt forbids the whole rest of the chain** (Catherine's #189 review, point 8): Halt(P,x,s) = Pass(P,x,s) and no execution step of σ_c after s runs anywhere in the run, not only the next one. So Blocked for CNP and VCNIEP also needs api_c, F_c and H_c ∉ Exec (before: c_P only); VCNP unchanged (H_c). ε_c stays out of Halt: ¬Eff remains its own predicate in Table 2 (Jawed). In the 12-22 RQ1 rerun every admitted CNP (50), VCNIEP (68) and VCNP (68) run already meets it. |
 | 12-23 | **Exploit's order: a sink before the first effect** (Catherine's point 7; Jawed chose the 12-21 rule): in Pass(ε_c), ε_c's time is the first effect event, so an effect before every sink call fails Exploit (`x_a:Pass_eps_order`) even when a later effect follows a sink. |
 | 12-23 | **Blame of the chain stopping inside P** (corrects 456aeb5a): the attack stops at c_P, api_c, F_c or H_c (or out of order) with **no effect** while V_spec and V_stat find P sound → the **PoC** (its input fell short; the feedback names the step it missed). With an effect → the app (unchanged). `x_h:Ok` → the app, decided before any PoC fallback (not before the PoC acting itself or a harmless input with the effect). `x_h:Pass_c_P`/`Pass_api_c` → the app; the harmless input not delivered or missing F_c/H_c (no longer required since 12-24) → the PoC. Client not measured with an effect → the PoC. A refusal before any run (`chain_incomplete`, `no_row`) blames the seed (`TARGET_SEED`) and stops its SYNTH, recorded with the refusal as its cause. One table, `store/rejection.py` `BLAMED_BY_CAUSE` (`<cause>+effect` keys), read by blame(), the feedback and the reports. rej_cause is the cause that decided the blame (`deciding_cause`), not always the first failed check, so rej_cause and rej_blamed agree (Jawed, 12-23). |
 | 12-24 | **The affected harmless run requires Pass(api_c), not Pass(H_c)** (Jawed, 2026-12-24, from Mohannad's #189 review section 1; "for now"; replaces the choice of 12-22, kept 12-23). The harmless input is a control: it must enter Lib by the same API as the attack and differ only in the adversary's data. Past api_c is the vulnerable code itself: in PyYAML CVE-2020-14343, F_c is entered only through the attack's own tags. VCCA keeps Pass(H_c) on both runs, so a parent whose harmless input stops at api_c is admitted, its VCCA mutant is rejected by its own row (`x_a:Pass_F_c`), and its VCNP mutant takes the "no site" branch. The causes `x_h:Pass_F_c`, `x_h:Pass_H_c` (and `_order`) no longer exist for SYNTH. |
+| 12-24 | **A sink is hit when its call happens** (Jawed, 2026-12-24, from Mohannad's #189 review, section 2), not when its line starts: at the call instruction (3.12+: the `sys.monitoring` CALL event; 3.8 to 3.11: settrace's opcode event, since its call event misses a C callee such as `pickle.loads`). `f(a) if a else None`, a call after `and`/`or`, a one-line `if` and a comprehension over nothing are no hit. The instruction is found by compiling the source again with each sink call on a line of its own. Code that does not match its source keeps the line rule, so no call is missed. Replaces the 12-22 limit on 3.12 comprehensions. |
+| 12-24 | **After a CNP site, Halt forbids Lib's steps only** (Jawed, 2026-12-24, from Mohannad's #189 review, section 3a): api_c, F_c and H_c. CNP removes Lib, not M: when M imports Lib inside M.f, M.f starts before the `except ImportError` site around P's call raises. A direct seed is unchanged (c_P is api_c), and VCNIEP still forbids c_P. |
+| 12-24 | **VCCA rewrites P's call of M.f, also when M is a folder of the workdir** (Jawed, 2026-12-24, from Mohannad's #189 review, section 3b; `datasets/paper10`'s snorkel): the constant and the Args check are both read at c_P. An M packaged under `shared/deps` was already handled so. The other forms still rewrite a loose M. |
+| 12-24 | **Args compares an object's data, not the address in its repr** (Jawed, 2026-12-24, from Catherine's #189 review, point B, in the stricter form of Mohannad's 3c): where a repr holds ` at 0x...`, the address is dropped and the object's `__dict__`, `__slots__` and contents (a container subclass's items, an in-memory stream's bytes, a bound method's object) are hashed, read without running a property or `__getattr__`. An object with nothing to read (a function, a lock, a C object) keeps its repr without the address. The mismatch names only the arguments that differ. |
+| 12-24 | **A pending entry point is looked for at Lib's code only** (Jawed, 2026-12-24, from Catherine's #189 review, point A): when code of its own top package (M's, for a pending consumer call) starts, and when a module body or `__getattr__` of it ends. An object with no Python code (a C function), or put at fq_call outside Lib's code, is not measured instead of "never made". |
+| 12-24 | **A chain step Lib has no point of blames the seed** (Jawed, 2026-12-24, from Mohannad's #189 review, update 3): Pass is not measured there, cause `<run>:Pass_<step>_unlocated`, and SYNTH stops (`rejection.seed_cause`, before V_spec). One located point is enough to measure the step; an entry point still pending at the end stays "never executed". |
+| 12-24 | **A trace whose tracer failed to install is refused** (Jawed, 2026-12-24, from Mohannad's #189 review, update 4): a `start` event with `error` makes every observation of it not measured, with the reason. |
+| 12-24 | **The audit applies Client on Lib@fix too** (Jawed, 2026-12-24, from Mohannad's #189 review, section 4): an effect with Client false, or not measured, gives no verdict, cause `no_reading` (image `fixed`), not `effect_persists`. |
+| 12-24 | **IMAGE_VERSION is v0-2-1** (Jawed, 2026-12-24, from Mohannad's #189 review, section 4; the package version it follows is 0.2.1): coverage.py left the images, so older ones must not be reused. |
+| 12-24 | **A generator that catches a `throw()` is one call on 3.8 to 3.11** (Jawed, 2026-12-24, from Catherine's #189 review, nit), as on 3.12. |
 | 12-21 | The audit's attack on Lib@vuln (the reference run) decides Exploit, so the reference checks the chain too. |
 
 ## The chain of a seed
@@ -99,7 +109,7 @@ check, "H_c ∩ Exec" and Exploit's ordering all become cases of them. Blocked i
 | **Sites_t** | the program points t puts in place of cut(t): the raise that replaces each guarded use or call (CNP, VCNIEP), the stub that replaces each function of F_c (VCNP). This is the paper's own list (l.340–344), tied to a step |
 | **σ_t** (the mutant's chain) | σ_c up to the step before cut(t), then site_t, a step passed when a point of Sites_t executes. CNP and VCNIEP: ⟨recv, site_t⟩; VCNP: ⟨recv, c_P, api_c, site_t⟩ |
 | **Pass(P,x,s)** | P passes every step of its chain up to s, each at or after the previous one (strictly after it for ε_c); each step's time can be any of its executions, except ε_c: its time is the first effect event (12-23) |
-| **Halt(P,x,s)** | Pass(P,x,s), and no execution step of σ_c after s runs anywhere in the run (start-up included); ε_c is not one of them (¬Eff stays its own predicate in Table 2). After site_t: c_P, api_c, F_c and H_c for CNP and VCNIEP; H_c for VCNP (its site is inside F_c) (12-23) |
+| **Halt(P,x,s)** | Pass(P,x,s), and no execution step of σ_c after s runs anywhere in the run (start-up included); ε_c is not one of them (¬Eff stays its own predicate in Table 2). After site_t: c_P, api_c, F_c and H_c for VCNIEP; api_c, F_c and H_c for CNP (M.f may have started, 12-24); H_c for VCNP (its site is inside F_c) (12-23) |
 | **Blocked(P,x,t)** (the paper's Blocked_t(P,x)) | Halt(P,x,site_t) ∧ Err(P,x) ⊆ Sites_t, for a mutation type t ∈ {CNP, VCNP, VCNIEP}: the site was reached after the input arrived, the chain went no further, and the only error came from the site. It refines the paper's Exec ∩ Sites_t ≠ ∅ ∧ Err ⊆ Sites_t: a site run at start-up, before recv, no longer counts |
 | Exploit(P,x) | Pass(P,x,ε_c) ∧ Client(PoC) |
 
@@ -176,7 +186,7 @@ Lib; VCNP, the stubbed functions of F_c (the `door` case when api_c is itself in
 | Lib@vuln, x_h | Ok, else `affected_run_failed` | Args at every level |
 | Lib@vuln, x_a (reference) | **Exploit**, else `effect_not_reproduced` | Args at every level |
 | Lib@fix, x_h | Ok, else `program_broken`; the answer comparison and its flags as #188 | Args at every level; Exec on both images; F_c ∩ Exec on Lib@fix |
-| Lib@fix, x_a | Eff → `effect_persists`; ¬Eff with Recv and api_c ∈ Exec → `blocked`; else as #188 (`attack_not_delivered`, `delivery_not_recorded`, `no_reading`) | Args at every level: how the fix stopped it (the root cause raised or returned safely, the sink not reached) |
+| Lib@fix, x_a | Eff ∧ Client → `effect_persists`; Eff without Client → `no_reading` (12-24); ¬Eff with Recv and api_c ∈ Exec → `blocked`; else as #188 (`attack_not_delivered`, `delivery_not_recorded`, `no_reading`) | Args at every level: how the fix stopped it (the root cause raised or returned safely, the sink not reached) |
 
 ## The tracer (collector ①)
 
@@ -186,11 +196,11 @@ Own module, Python standard library only, so nothing is added to E(P) (seeds run
 tree; 1.1 to 2.6 times the run time when tracing every call, and this tracer follows only a few functions.
 
 - Python 3.8 to 3.11: `sys.settrace` alone; its global function returns a local tracer only for the chain
-  functions and the code objects that hold a sink line or a site (line events there, nowhere else). Not
+  functions and the code objects that hold a sink call (opcode events there, 12-24) or a site (line events). Not
   setprofile as first planned: it cannot tell which exception a call left with, and both hooks together cost
   more (4.1x against 2.4x for a no-op settrace on a call-heavy benchmark, Python 3.8; WP1, 12-21).
-- Python 3.12+: `sys.monitoring` (`PY_START`, `PY_RETURN`, `PY_UNWIND`; `LINE` set locally on the code objects that
-  hold a sink line or a site; `DISABLE` returned for every other code object).
+- Python 3.12+: `sys.monitoring` (`PY_START`, `PY_RETURN`, `PY_UNWIND`; `CALL` set locally on the code
+  objects that hold a sink call (12-24), `LINE` on those that hold a site; `DISABLE` returned for every other code object).
 - Functions are matched by file and def line, resolved from the library's source with `ast` at start, without
   importing anything (co_qualname exists only from 3.11).
 - `sys.addaudithook` for the file-read canary and for the PoC's own actions (③, kept); `sys.excepthook` and
@@ -236,7 +246,7 @@ not read by the new code, and no name map is kept: they are rebuilt with the cor
   max(mtime, ctime)), not `st_mtime_ns`, since mtime can lag or be backdated; Blocked_t reads "a site ran" in the
   request window and Err over the whole run; `VEXDS_NONCE` is removed entirely (nothing read it); on Python 3.12+ a
   sink call inside a comprehension is counted on the enclosing line (comprehensions are inlined), a documented
-  limit; the sites are today's structural rule (guard `else`, `except ImportError`, stub), one copy, in the tracer;
+  limit (gone since 12-24: a sink is hit at its call); the sites are today's structural rule (guard `else`, `except ImportError`, stub), one copy, in the tracer;
   `via_lib` uses the distribution's RECORD (#105); Args compares sha256 of the full argument repr, and a shortened
   repr is never used as a literal.
 
