@@ -65,7 +65,12 @@ def test_the_session_image_and_one_session(tmp_path, monkeypatch):
     # one session against the stand-in endpoint, reached over the bridge
     port = _free_port()
     server = tmp_path / "warmup.py"
-    server.write_text(B.WARMUP.replace('HTTPServer(("127.0.0.1"', 'HTTPServer(("0.0.0.0"'))
+    # On the bridge, and a second between chunks: OpenCode drops the events it prints just
+    # before it exits, so an answer as fast as the warm-up's leaves no event log at all.
+    src = (B.WARMUP.replace('HTTPServer(("127.0.0.1"', 'HTTPServer(("0.0.0.0"')
+           .replace('+ b"\\n\\n")', '+ b"\\n\\n"); self.wfile.flush(); time.sleep(1)'))
+    assert "time.sleep(1)" in src
+    server.write_text(src)
     proc = subprocess.Popen([sys.executable, str(server), str(port)])
     try:
         monkeypatch.setenv(B.ENV_BASE_URL, f"http://{_bridge_gateway()}:{port}/v1")
@@ -83,6 +88,7 @@ def test_the_session_image_and_one_session(tmp_path, monkeypatch):
     assert s.session_id and s.session_id.startswith("ses")
     assert "export failed" not in s.detail
     assert (tmp_path / "session-0.jsonl").read_text().strip()
+    assert B.session_problem(tmp_path / "session-0.jsonl") is None   # the model's answer is in the log
     rec = runner.pin_record(0)                        # read back in the session's own container
     assert rec and rec["version"] == lib.version and B.pin_problem(rec, pin) is None
     json.dumps(s.__dict__)                            # the record is JSON as written to sessions.json
