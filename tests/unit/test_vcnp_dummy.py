@@ -123,6 +123,10 @@ def test_the_real_pyyaml_full_load_becomes_a_dummy():
 
 # ------------------------------------------------------------------ V_spec on the installed file
 
+#: The manifest of the program, which still declares L (#180).
+DECLARED = {"manifest": "proto==1.0\n", "library": "proto"}
+
+
 def _record(**kw):
     rec = {"fq_call": "proto.helper",
            "dummies": [{"file": "lib/proto.py", "function": "helper", "door": True}]}
@@ -135,11 +139,11 @@ def test_check_installed_reads_the_library_under_site_packages(tmp_path):
     lib.parent.mkdir()
     lib.write_text(apply_dummies(LIB, ["helper", "Protocol.substitute"]))
     app = "from lib import proto\nproto.helper(1)\n"
-    ok, detail = check_installed(_record(), app, tmp_path)
-    assert ok, detail
+    ok, detail = check_installed(_record(), app, tmp_path, **DECLARED)
+    assert ok and "manifest: declares `proto`" in detail, detail
     two = _record(dummies=[{"file": "lib/proto.py", "function": "helper", "door": True},
                            {"file": "lib/proto.py", "function": "Protocol.substitute"}])
-    ok, detail = check_installed(two, app, tmp_path)
+    ok, detail = check_installed(two, app, tmp_path, **DECLARED)
     assert ok and "are dummies" in detail, detail
     assert not check_installed(_record(dummies=[{"file": "lib/gone.py", "function": "helper"}]),
                                app, tmp_path)[0]
@@ -153,6 +157,25 @@ def test_check_installed_reads_the_library_under_site_packages(tmp_path):
     assert set(_record()) == set(VCNP_KEYS)
 
 
+def test_check_installed_needs_the_manifest_to_still_declare_the_library(tmp_path):
+    """The writer's rule for VCNP (`build.writer.STRUCT_RULES`): the dummies are in
+    the installed L, and the manifest still declares L, checked as for CNP
+    (`spec.manifest_mentions`, #180)."""
+    lib = tmp_path / "lib" / "proto.py"
+    lib.parent.mkdir()
+    lib.write_text(apply_dummies(LIB, ["helper"]))
+    app = "from lib import proto\nproto.helper(1)\n"
+    ok, detail = check_installed(_record(), app, tmp_path,
+                                 manifest="# pinned\nProto==1.0\nrequests==2.31.0\n",
+                                 library="proto")
+    assert ok and "manifest: declares `proto`" in detail, detail
+    ok, detail = check_installed(_record(), app, tmp_path,
+                                 manifest="requests==2.31.0\n", library="proto")
+    assert not ok and detail == "manifest: no longer declares `proto`", detail
+    ok, detail = check_installed(_record(), app, tmp_path, library="proto")
+    assert not ok and detail == "manifest: no manifest supplied to check", detail
+
+
 def test_check_installed_counts_the_wrapper_call_when_m_is_a_dependency(tmp_path):
     """M in site-packages (handoff/2026-11-05-transitive-m-as-dependency): app.py calls
     the wrapper, which reaches fq_call inside M; without reach_via it has no call."""
@@ -161,7 +184,8 @@ def test_check_installed_counts_the_wrapper_call_when_m_is_a_dependency(tmp_path
     lib.write_text(apply_dummies(LIB, ["helper"]))
     app = "from config_ingest import parse_config\nparse_config(body)\n"
     assert not check_installed(_record(), app, tmp_path)[0]
-    ok, detail = check_installed(_record(), app, tmp_path, ["config_ingest.parse_config"])
+    ok, detail = check_installed(_record(), app, tmp_path, ["config_ingest.parse_config"],
+                                 **DECLARED)
     assert ok and "or `config_ingest.parse_config`" in detail, detail
 
 
@@ -181,6 +205,9 @@ def test_the_tracer_finds_the_dummys_raise_as_a_site():
 
 
 # ------------------------------------------------------------------ the form, end to end on PyYAML
+
+PYYAML_DECLARED = {"manifest": "pyyaml==5.3.1\n", "library": "pyyaml"}
+
 
 def _installed_pyyaml(fq_call: str) -> dict:
     """What `sandbox.docker.read_installed` returns, read from this venv's PyYAML."""
@@ -211,7 +238,7 @@ def test_dummy_function_keeps_the_name_and_the_app(tmp_path):
     assert "return load(stream, FullLoader)" in lib           # full_load still calls it
     (tmp_path / "yaml").mkdir()
     (tmp_path / "yaml" / "__init__.py").write_text(lib)
-    ok, detail = check_installed(mut.vcnp, app, tmp_path)
+    ok, detail = check_installed(mut.vcnp, app, tmp_path, **PYYAML_DECLARED)
     assert ok, detail
 
 
@@ -260,7 +287,7 @@ def test_dummy_function_replaces_the_seeds_vulnerable_functions(tmp_path):
     for rel, text in {**installed["files"], **mut.library_files}.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text)
-    assert check_installed(mut.vcnp, app, tmp_path)[0]
+    assert check_installed(mut.vcnp, app, tmp_path, **PYYAML_DECLARED)[0]
     probe = textwrap.dedent("""
         import yaml
         assert yaml.full_load("a: [1, 2]") == {"a": [1, 2]}

@@ -1014,3 +1014,7 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-24] code | #189 approving review: VCNIEP with a loose M | claude (vex-ds-v4-hs)
 - decisions/2026-12-21-vdyn-chain-observations: new 12-24 row (after a VCNIEP site Halt forbids api_c, F_c and H_c, not c_P; `Blocked_halt_c_P` is gone), and Pass(api_c) on the affected harmless run is a new rule, not the paper's "same entry point"; handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-03] update | VCNP V_spec checks that the manifest still declares L (#180, METH-12) | claude (subagent, vex-ds-v4-0b/vcnp-manifest-check)
+- `verify.vcnp.check_installed` takes `manifest` and `library` and, after the library and app checks, fails with "manifest: no longer declares `L`" (or "manifest: no manifest supplied to check") through `spec.manifest_mentions`, the CNP check; `verify.gate.verify` passes it the same `build_manifest` and `_purl_project` CNP gets. The writer's rule (`build.writer.STRUCT_RULES`) and the paper already said so; the code did not read the manifest.
+- On the data of record (rebuild-2026-11-25/all-repack-35c01bab), all 89 admitted VCNP programs (33 seeds; 47 of the programs transitive) declare L, both in `programs.manifest` and in the seed's `shared/requirements.lock`: no admitted sample changes. concepts/mutation-vcnp updated.
