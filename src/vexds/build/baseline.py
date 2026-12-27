@@ -81,12 +81,19 @@ PROVIDER_ID = "qcri"
 TRIES_POC_ONLY = 3
 TRIES_FULL = 15
 SESSION_TIMEOUT_S = 30 * 60
+#: The session container's memory. 4 GB killed OpenCode itself on owlmixin (12-24, exit 137).
+MEMORY = "8g"
+#: Exit codes of a session whose OpenCode was killed (SIGKILL: the memory limit, or the agent's
+#: own `kill -9`; SIGTERM: a `pkill`): not the agent's answer (#195 review, 3).
+KILLED_EXIT = (137, 143)
 AGENT_USER = "agent"
 AGENT_HOME = "/home/agent"
 WORK = "/work"
 #: OpenCode's tools, as the handoff lists them: on, and off.
-TOOLS_ON = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "task", "todowrite")
-TOOLS_OFF = ("skill", "question")
+TOOLS_ON = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "todowrite")
+# `task` starts subagents in sessions of their own (`parent_id`), whose tokens the parent's
+# record does not hold: the totals and --token-cap would miss them (#195 review, 4).
+TOOLS_OFF = ("skill", "question", "task")
 #: What the session is given in its environment (never written into /work).
 ENV_BASE_URL, ENV_API_KEY, ENV_MODEL = "OPENAI_BASE_URL", "OPENAI_API_KEY", "VEXDS_SYNTH_MODEL"
 #: Folders of V's own code in the harness base under the per-CVE image (docker/harness.Dockerfile).
@@ -241,17 +248,42 @@ def _names_an_importer(func: ast.expr, importers: set[str]) -> bool:
     return isinstance(func, ast.Attribute) and func.attr in ("import_module", "__import__")
 
 
+_IMPORT_ERRORS = {"ImportError", "ModuleNotFoundError", "Exception", "BaseException"}
+
+
+def _catches_import_error(h: ast.ExceptHandler) -> bool:
+    if h.type is None:
+        return True                                     # a bare except
+    names = h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]
+    return any((n.id if isinstance(n, ast.Name) else getattr(n, "attr", None)) in _IMPORT_ERRORS
+               for n in names)
+
+
+def _guarded_imports(tree: ast.AST) -> set[int]:
+    """The import nodes in the body of a `try` that catches ImportError: the script runs
+    without the module, so V, not this check, says whether it works (#195 review, 5)."""
+    out = set()
+    for t in ast.walk(tree):
+        if isinstance(t, (ast.Try, getattr(ast, "TryStar", ast.Try))) and any(
+                _catches_import_error(h) for h in t.handlers):
+            out |= {id(n) for b in t.body for n in ast.walk(b)}
+    return out
+
+
 def imported_modules(code: str) -> list[tuple[str, int]]:
     """Top-level names a script imports, with their line: import statements, and
     `importlib.import_module` / `__import__` of a literal name. A computed name cannot be
     read here; V's image does not have the package, so the script fails there."""
     tree = ast.parse(code)
     out = []
+    guarded = _guarded_imports(tree)
     # The names import_module goes by here: `from importlib import import_module as im`.
     importers = {"__import__"} | {a.asname or a.name for n in ast.walk(tree)
                                   if isinstance(n, ast.ImportFrom) and n.module == "importlib"
                                   for a in n.names if a.name in ("import_module", "__import__")}
     for node in ast.walk(tree):
+        if id(node) in guarded:
+            continue
         if isinstance(node, ast.Import):
             out += [(a.name.split(".")[0], node.lineno) for a in node.names]
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
@@ -283,7 +315,7 @@ def check_session(work: Path, given: dict[str, str], allowed: frozenset[str]) ->
                if not (work / rel).is_file() or (work / rel).read_text(errors="replace") != text]
     if changed:
         return ("You changed the app's files (" + ", ".join(changed) + "). The app is given and "
-                "must stay as it is; only poc.py is yours.")
+                "must stay as it is; only poc.py is yours. It was put back as given.")
     poc = work / POC
     if not poc.is_file() or not poc.read_text(errors="replace").strip():
         return "You did not write /work/poc.py."
@@ -326,6 +358,9 @@ def baseline_dockerfile(cve_image: str) -> str:
     rm = " ".join(V_PATHS)
     return f"""FROM {cve_image}
 USER root
+# procps: without `pkill`, agents scanned /proc by hand to stop their test app, and several
+# such scans hung to the tool timeout (#195 review, 3).
+RUN apt-get update && apt-get install -y --no-install-recommends procps && rm -rf /var/lib/apt/lists/*
 RUN rm -rf {rm} && sed -i 's#:/opt/vexds-venv/bin##; s#/opt/codeql:##' /etc/environment 2>/dev/null; true
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 COPY opencode /usr/local/bin/opencode
@@ -419,7 +454,7 @@ class Session:
     """One OpenCode session: what it cost and how it ended."""
     try_no: int
     session_id: str | None = None
-    status: str = "ok"                 # ok | timeout | token_cap | failed
+    status: str = "ok"                 # ok | timeout | token_cap | killed | failed
     seconds: float = 0.0
     tokens_in: int = 0                 # all input, cached or not (`session_tokens`)
     tokens_out: int = 0                # all output, reasoning included
@@ -563,7 +598,7 @@ def session_problem(log_path: Path, export: dict | None = None) -> str | None:
     loses the events printed just before OpenCode exits, stands in when there is no record."""
     kinds, last = set(), {}
     try:
-        lines = log_path.read_text().splitlines()
+        lines = log_path.read_text(errors="replace").splitlines()  # a kill can cut a character
     except OSError:
         lines = []
     for line in lines:
@@ -613,7 +648,7 @@ class OpenCodeRunner:
         self.exports: dict[int, dict] = {}         # each session's record, by try
 
     def _docker(self, name: str, *cmd: str, env: bool = True, probe_to: str | None = None,
-                entrypoint: str = "opencode") -> list[str]:
+                entrypoint: str = "opencode", stdin: bool = False) -> list[str]:
         envs = []
         if env:
             for k in (ENV_BASE_URL, ENV_API_KEY):
@@ -623,7 +658,7 @@ class OpenCodeRunner:
         # the image's HOME is open to it (`baseline_dockerfile`).
         head = ["docker", "run", "--rm", "--name", name, "--user", host_user(), "-e", f"HOME={AGENT_HOME}",
                 "-v", f"{self.work}:{WORK}", "-v", f"{self.home}/share:{AGENT_HOME}/.local/share/opencode",
-                "-w", WORK, *envs, "--memory", "4g", "--pids-limit", "512"]
+                "-w", WORK, *envs, "--memory", MEMORY, "--pids-limit", "512", *(["-i"] if stdin else [])]
         if probe_to is None or self.pin is None:
             return [*head, "--entrypoint", entrypoint, self.image, *cmd]
         out = f"{AGENT_HOME}/.local/share/opencode/{probe_to}"
@@ -668,8 +703,11 @@ class OpenCodeRunner:
         name = f"{self.name_prefix}-try{try_no}"
         cmd = self._docker(name, "run", "--format", "json", "--dangerously-skip-permissions",
                            "--title", f"vexds-baseline-try{try_no}",
-                           "-m", f"{PROVIDER_ID}/{self.model}", prompt,
-                           probe_to=PIN_FILE.format(try_no=try_no))
+                           "-m", f"{PROVIDER_ID}/{self.model}",
+                           probe_to=PIN_FILE.format(try_no=try_no), stdin=True)
+        # The prompt goes in on stdin (OpenCode reads it when stdin is no TTY), not on the
+        # command line: an agent that kills "every process whose command line names app.py"
+        # killed OpenCode too (copier, 12-24).
         t0 = time.monotonic()
         out_path = (self.log_dir or self.home) / f"session-{try_no}.jsonl"
         stop = threading.Event()
@@ -691,13 +729,15 @@ class OpenCodeRunner:
 
         watcher = threading.Thread(target=watch_cap, daemon=True) if self.token_cap else None
         with open(out_path, "w") as out:
-            proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.PIPE, text=True)
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.PIPE, text=True)
             if watcher:
                 watcher.start()
             try:
-                _, err = proc.communicate(timeout=self.timeout_s)
+                _, err = proc.communicate(prompt, timeout=self.timeout_s)
                 s.exit_code = proc.returncode
-                if proc.returncode != 0:
+                if proc.returncode in KILLED_EXIT:
+                    s.status, s.detail = "killed", (err or "")[-500:]
+                elif proc.returncode != 0:
                     s.status, s.detail = "failed", (err or "")[-500:]
             except subprocess.TimeoutExpired:
                 subprocess.run(["docker", "kill", name], capture_output=True)
@@ -725,7 +765,7 @@ class OpenCodeRunner:
 
 def _first_session_id(path: Path) -> str | None:
     try:
-        for line in path.read_text().splitlines():
+        for line in path.read_text(errors="replace").splitlines():
             try:
                 sid = json.loads(line).get("sessionID")
             except json.JSONDecodeError:
@@ -739,6 +779,10 @@ def _first_session_id(path: Path) -> str | None:
 
 # ------------------------------------------------------------------ the agent as SYNTH's PoC writer
 
+#: Sessions run again, without using a try, when one is killed (`KILLED_EXIT`).
+KILLED_RERUNS = 1
+
+
 class BaselineAgent:
     """`synthesize_poc` for `run.two_call_loop`: one session per call, over the same /work."""
 
@@ -749,22 +793,36 @@ class BaselineAgent:
         self.cost_in, self.cost_out, self.cost_cache = cost_in, cost_out, cost_cache
         self.sessions: list[Session] = []
         self.judged: set[str] = set()              # each poc.py that passed the check
-        work = runner.work
-        work.mkdir(parents=True, exist_ok=True)
-        for rel, text in app_files.items():
-            f = work / rel
+        runner.work.mkdir(parents=True, exist_ok=True)
+        self._stage()
+        (runner.work / "AGENTS.md").write_text(agents_md(seed, lock_list))
+
+    def _stage(self) -> None:
+        """The given app's files, as given. Before every session: an edit costs its own try
+        (`check_session`), and the next session starts from the app again, as it has no copy
+        of it (#195 review, 2)."""
+        for rel, text in self.app_files.items():
+            f = self.runner.work / rel
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(text)
-        (work / "AGENTS.md").write_text(agents_md(seed, lock_list))
 
     def __call__(self, seed, *, given, feedback=None, context=None, previous_poc=None) -> SynthResult:
-        n = len(self.sessions)
-        self._service_up(n, "before")
         prompt = task_prompt(seed, self.app_files, feedback, previous_poc)
-        s = self.runner.run(n, prompt)
-        if self.cost_in is not None and self.cost_out is not None:
-            s.cost_usd = session_cost(s, self.cost_in, self.cost_out, self.cost_cache)
-        self.sessions.append(s)
+        for again in range(KILLED_RERUNS + 1):
+            n = len(self.sessions)
+            self._service_up(n, "before")
+            self._stage()
+            s = self.runner.run(n, prompt)
+            if self.cost_in is not None and self.cost_out is not None:
+                s.cost_usd = session_cost(s, self.cost_in, self.cost_out, self.cost_cache)
+            self.sessions.append(s)
+            if s.status != "killed":
+                break
+            # Killed from outside the agent's answer: the try is not charged; the same task
+            # runs again in a new session over the same /work (both sessions are counted).
+            if again == KILLED_RERUNS:
+                raise SessionError(f"session {n} was killed (exit {s.exit_code}) "
+                                   f"{KILLED_RERUNS + 1} times in a row: {s.detail[-200:]}")
         log_problem = getattr(self.runner, "log_problem", lambda n: None)(n)
         if log_problem:
             raise SessionError(f"session {n} ({s.status}): {log_problem}; {s.detail[-200:]}")
@@ -1028,7 +1086,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--flow", choices=("poc",), default="poc",
                     help="poc: PoC-only on a given app (the full app + PoC flow is not written yet)")
-    ap.add_argument("--tries", type=int, default=TRIES_POC_ONLY, help="V judgments per seed copy")
+    ap.add_argument("--tries", type=int, default=TRIES_POC_ONLY, help="tries per seed copy: a session whose check fails uses one, as a V judgment does")
     ap.add_argument("--session-timeout", type=int, default=SESSION_TIMEOUT_S, help="seconds per session")
     ap.add_argument("--token-cap", type=int, default=None,
                     help="stop a session past this many tokens (input, cached included, + output); off until the pilot sets it")
