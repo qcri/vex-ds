@@ -395,9 +395,22 @@ def import_problems(code: str, allowed: frozenset[str], name: str = POC,
             for m, n in mods if m not in ok]
 
 
+def link_problem(work: Path, paths) -> str | None:
+    """A symbolic link among `paths` (under /work): the check runs on the host, where a link
+    points elsewhere than in the agent's container (a host file read into the program, or a
+    link the container follows called missing; #200 review, 3)."""
+    for f in paths:
+        if f.is_symlink():
+            return (f"{f.relative_to(work).as_posix()} is a symbolic link; write the program's "
+                    "files and poc.py as plain files inside /work.")
+    return None
+
+
 def check_session(work: Path, given: dict[str, str], allowed: frozenset[str]) -> str | None:
     """After a session: the problem the next session is told about, or None. The given app's
     files must be as given (same bytes), poc.py must exist, and its imports must be allowed."""
+    if problem := link_problem(work, [work / POC]):
+        return problem
     changed = [rel for rel, text in sorted(given.items())
                if not (work / rel).is_file() or (work / rel).read_text(errors="replace") != text]
     if changed:
@@ -421,8 +434,13 @@ def program_files(work: Path, wrapper: str | None) -> tuple[dict[str, str], str 
     paths = [work / "app.py"]
     if wrapper:
         pkg, mod = work / wrapper, work / f"{wrapper}.py"
-        paths += sorted(p for p in pkg.rglob("*") if p.is_file()) if pkg.is_dir() else []
+        if problem := link_problem(work, [pkg, mod]):
+            return files, problem
+        # every entry, links to folders included (rglob lists them and does not go in)
+        paths += sorted(pkg.rglob("*")) if pkg.is_dir() else []
         paths += [mod] if mod.is_file() else []
+    if problem := link_problem(work, paths):
+        return files, problem
     for f in paths:
         rel = f.relative_to(work).as_posix()
         if "__pycache__" in f.parts or f.suffix in (".pyc", ".pyo"):
@@ -432,7 +450,12 @@ def program_files(work: Path, wrapper: str | None) -> tuple[dict[str, str], str 
         try:
             files[rel] = f.read_text()
         except (UnicodeDecodeError, OSError):
-            return files, f"{rel} is not a text file; the program's files must be text."
+            if rel == "app.py":
+                return files, f"{rel} is not a text file; the program's files must be text."
+            # A data file the agent's own test run left in the wrapper (a cache, a small
+            # database): left out, and V decides whether the program works without it
+            # (#200 review, 5).
+            log.info("  %s is not text: left out of the program", rel)
     if not files.get("app.py", "").strip():
         return files, "You did not write /work/app.py."
     if wrapper and len(files) == 1:
@@ -450,6 +473,7 @@ def check_full_session(work: Path, wrapper: str | None, allowed: frozenset[str]
     the rule, else poc.py."""
     files, problem = program_files(work, wrapper)
     poc = work / POC
+    problem = problem or link_problem(work, [poc])
     text = poc.read_text(errors="replace") if poc.is_file() else ""
     if problem:
         return files, text, problem, TARGET_APP
@@ -953,6 +977,20 @@ class BaselineAgent:
 
     def __call__(self, seed, *, given, feedback=None, context=None, previous_poc=None) -> SynthResult:
         prompt = task_prompt(seed, self.app_files, feedback, previous_poc)
+        n, s = self._session(prompt)
+        poc = self.runner.work / POC
+        text = poc.read_text(errors="replace") if poc.is_file() else ""
+        prov = TargetProvenance(prompt_id=GENERATOR, model=self.runner.model,
+                                backend=f"opencode-{OPENCODE_VERSION}",
+                                prompt_tokens=s.tokens_in, completion_tokens=s.tokens_out,
+                                version=1, prompt_sha=hashlib.sha256(prompt.encode()).hexdigest())
+        return SynthResult(poc_py=text, per_target={TARGET_POC: prov})
+
+    def _session(self, prompt: str) -> tuple[int, Session]:
+        """One try's session: (its number, the Session). A killed session (`KILLED_EXIT`) is
+        not the agent's answer: the try is not charged, and the same task runs again in a new
+        session over the same /work (both sessions are counted); killed twice in a row, the
+        seed ends as an error. A service failure ends it too (`SessionError`)."""
         for again in range(KILLED_RERUNS + 1):
             n = len(self.sessions)
             self._service_up(n, "before")
@@ -963,8 +1001,6 @@ class BaselineAgent:
             self.sessions.append(s)
             if s.status != "killed":
                 break
-            # Killed from outside the agent's answer: the try is not charged; the same task
-            # runs again in a new session over the same /work (both sessions are counted).
             if again == KILLED_RERUNS:
                 raise SessionError(f"session {n} was killed (exit {s.exit_code}) "
                                    f"{KILLED_RERUNS + 1} times in a row: {s.detail[-200:]}")
@@ -973,13 +1009,7 @@ class BaselineAgent:
             raise SessionError(f"session {n} ({s.status}): {log_problem}; {s.detail[-200:]}")
         if s.status in ("failed", "timeout"):
             self._service_up(n, "after")
-        poc = self.runner.work / POC
-        text = poc.read_text(errors="replace") if poc.is_file() else ""
-        prov = TargetProvenance(prompt_id=GENERATOR, model=self.runner.model,
-                                backend=f"opencode-{OPENCODE_VERSION}",
-                                prompt_tokens=s.tokens_in, completion_tokens=s.tokens_out,
-                                version=1, prompt_sha=hashlib.sha256(prompt.encode()).hexdigest())
-        return SynthResult(poc_py=text, per_target={TARGET_POC: prov})
+        return n, s
 
     def _service_up(self, n: int, when: str) -> None:
         problem = getattr(self.runner, "service_problem", lambda: None)()
@@ -1258,22 +1288,16 @@ class FullAgent:
             agents_md(seed, lock_list, full=True, wrapper=self.wrapper))
 
     _service_up = BaselineAgent._service_up
+    _session = BaselineAgent._session
+
+    def _stage(self) -> None:
+        """Nothing is given: the program is the agent's own to change between sessions."""
 
     def __call__(self, feedback: list[str] | None = None):
         """One session, then the check: (Session, pair, problem, blamed target). `problem`
         is None when the pair may go to V."""
-        n = len(self.sessions)
-        self._service_up(n, "before")
-        prompt = task_prompt_full(self.seed, feedback, previous=n > 0)
-        s = self.runner.run(n, prompt)
-        if self.cost_in is not None and self.cost_out is not None:
-            s.cost_usd = session_cost(s, self.cost_in, self.cost_out, self.cost_cache)
-        self.sessions.append(s)
-        log_problem = getattr(self.runner, "log_problem", lambda n: None)(n)
-        if log_problem:
-            raise SessionError(f"session {n} ({s.status}): {log_problem}; {s.detail[-200:]}")
-        if s.status in ("failed", "timeout"):
-            self._service_up(n, "after")
+        prompt = task_prompt_full(self.seed, feedback, previous=bool(self.sessions))
+        n, s = self._session(prompt)
         files, poc, problem, target = check_full_session(self.runner.work, self.wrapper, self.allowed)
         prov = dict(prompt_id=GENERATOR, model=self.runner.model, backend=f"opencode-{OPENCODE_VERSION}",
                     version=1, prompt_sha=hashlib.sha256(prompt.encode()).hexdigest())
@@ -1305,7 +1329,31 @@ NOT_INSTALLABLE = ("The program could not be installed: the wrapper package must
                    "plain Python package beside the lock, with nothing else to build or fetch.")
 
 
-def full_loop(seed, tries: int, agent: FullAgent, candidate, seed_dir: Path | None = None) -> dict:
+class BuildError(SessionError):
+    """The program's image could not be built, and neither could one without the agent's
+    code: not the agent's failure. The seed ends as an error, as for a dead model service."""
+
+
+#: The lines of pip's output an uninstallable wrapper's next session is shown.
+BUILD_TAIL_LINES = 15
+
+
+def _build_tail(exc: Exception) -> str:
+    lines = [ln for ln in str(exc).splitlines() if ln.strip()]
+    return fb.scrub("\n".join(lines[-BUILD_TAIL_LINES:]))
+
+
+def _with_v_reason(history: list, v_last) -> list:
+    """The next session's sentences: the last KEEP, and V's last reason always among them,
+    so sessions that end without a change (or checks that fail) do not push out what V
+    found (#200 review, 2)."""
+    if v_last is None or v_last in history:
+        return history
+    return [v_last, *history[-(fb.KEEP - 1):]]
+
+
+def full_loop(seed, tries: int, agent: FullAgent, candidate, seed_dir: Path | None = None,
+              control=None) -> dict:
     """The full flow's loop: up to `tries` sessions, each followed by the check and, when it
     passes, V. SYNTH's own pieces are used as `run.two_call_loop` uses them: the attempt
     record (`_new_rec`), the `--benign` refusal before V, V with one retry on an
@@ -1317,12 +1365,16 @@ def full_loop(seed, tries: int, agent: FullAgent, candidate, seed_dir: Path | No
 
     `candidate(pair)` is a context manager yielding `(attempt, state)` as two_call_loop's
     does, opened for each pair that reaches V (a transitive seed's closure is staged and
-    its image built per try). Returns two_call_loop's dict."""
+    its image built per try). A staging that fails is tried once more; failing again, it is
+    the agent's (with pip's last lines) unless `control()`, a build without the agent's code,
+    fails too (it returns what failed, or None): then the seed ends (`BuildError`). Returns
+    two_call_loop's dict."""
     from vexds.build import run as R
     from vexds.store import db as dbmod, progstore, rejection as rejmod
     from vexds.verify.dyn import knows_benign_source
     attempts: list[dict] = []
     history: list[tuple[str, str]] = []           # (blamed target, sentence), most recent last
+    v_last = None                                 # V's last reason, kept in every prompt
 
     def done(synth=None, v=None, state=None) -> dict:
         return {"attempts": attempts, "synth": synth, "aff_verdict": v, "state": state}
@@ -1330,9 +1382,10 @@ def full_loop(seed, tries: int, agent: FullAgent, candidate, seed_dir: Path | No
     for i in range(tries):
         rec = R._new_rec(i, i, 0)
         rec["target"] = TARGET_SESSION
-        rec["feedback"] = {t: [x for k, x in history if k == t] for t in (TARGET_APP, TARGET_POC)}
+        shown = _with_v_reason(history, v_last)
+        rec["feedback"] = {t: [x for k, x in shown if k == t] for t in (TARGET_APP, TARGET_POC)}
         t0 = time.monotonic()
-        s, pair, problem, target = agent([x for _, x in history] or None)
+        s, pair, problem, target = agent([x for _, x in shown] or None)
         rec["synth_s"] = rec["poc_synth_s"] = round(time.monotonic() - t0, 3)
         rec["ok_synth"] = True
         rec["poc_tokens"] = [s.tokens_in, s.tokens_out]
@@ -1357,14 +1410,24 @@ def full_loop(seed, tries: int, agent: FullAgent, candidate, seed_dir: Path | No
             log.warning("  try %d refused before V: %s", i, sentence)
             continue
         tv = time.monotonic()
-        try:
-            with candidate(pair) as (attempt, state):
-                v, error = R._verify_with_one_retry(attempt, pair, i, 0)
-        except Exception as exc:  # noqa: BLE001 - staging failed (V's image for the closure)
+        staged = None
+        for build in range(2):                    # a failed build is tried once more
+            try:
+                with candidate(pair) as (attempt, state):
+                    v, error = R._verify_with_one_retry(attempt, pair, i, 0)
+                staged = True
+                break
+            except Exception as exc:  # noqa: BLE001 - staging failed (V's image for the closure)
+                staged = exc
+                log.warning("  try %d could not be staged (build %d): %s", i, build, exc)
+        if staged is not True:
+            exc = staged
             rec["error"], rec["blame"] = f"stage: {type(exc).__name__}: {exc}"[:200], TARGET_APP
             attempts.append(rec)
-            history = fb.keep(history, (TARGET_APP, NOT_INSTALLABLE))
-            log.warning("  try %d could not be staged: %s", i, rec["error"])
+            if control is not None and (ctl := control()) is not None:
+                raise BuildError(f"try {i}: the program's image failed twice, and an image without "
+                                 f"the agent's code failed too: {ctl}"[:500])
+            history = fb.keep(history, (TARGET_APP, NOT_INSTALLABLE + " pip said:\n" + _build_tail(exc)))
             continue
         rec["verify_s"] = round(time.monotonic() - tv, 3)
         if v is None:
@@ -1388,7 +1451,8 @@ def full_loop(seed, tries: int, agent: FullAgent, candidate, seed_dir: Path | No
             log.warning("  try %d: V_dyn refused the seed (%s); the seed stops", i, v.v_dyn.refused)
             return done()
         why = fb.retry_feedback(v, rec["blame"], seed)
-        history = fb.keep(history, (rec["blame"], f"{_at_fault(rec['blame'], agent.wrapper)} {why}"))
+        v_last = (rec["blame"], f"{_at_fault(rec['blame'], agent.wrapper)} {why}")
+        history = fb.keep(history, v_last)
     return done()
 
 
@@ -1466,6 +1530,11 @@ def run_seed_full(seed_id: str, out_root: Path, *, model: str, tries: int = TRIE
             try:
                 R._refuse_a_published_wrapper_name(seed)
             except ValueError as e:
+                if wrapper_name:                # the naming call was paid for: keep its record
+                    out_dir.mkdir(parents=True)
+                    (out_dir / "refused.json").write_text(json.dumps(
+                        {"seed_id": seed.seed_id, "generator": GENERATOR, "refused": str(e),
+                         "wrapper_name": wrapper_name}, indent=2, default=str))
                 return SeedOutcome(seed.seed_id, "refused", str(e))
             if seed.app is None:
                 seed = R._synthetic_app(seed, R._freeze_dependencies(seed, stage_root / "freeze"))
@@ -1514,8 +1583,24 @@ def run_seed_full(seed_id: str, out_root: Path, *, model: str, tries: int = TRIE
                         return R.verify(sb, tseed, p.app_py, expect_affected=True)
                     yield attempt, (code, clock, deps)
 
+            def control():
+                """A closure with the same lock and a stand-in wrapper of the same name: if this
+                cannot be built either, the failure is not the agent's (#200 review, 1)."""
+                if not transitive:
+                    return None
+                w = agent.wrapper
+                files = {"app.py": f"import {w}\n", f"{w}/__init__.py": ""}
+                try:
+                    code, clock, deps = R._stage_closure(seed, stage_root / "control", files, lock)
+                    with open_sb(R._retarget(seed, code, clock, deps)):
+                        return None
+                except Exception as exc:  # noqa: BLE001 - what failed is the answer
+                    return f"{type(exc).__name__}: {_build_tail(exc)}"
+                finally:
+                    shutil.rmtree(stage_root / "control", ignore_errors=True)
+
             try:
-                res = full_loop(seed, tries, agent, candidate, seed_dir=out_dir)
+                res = full_loop(seed, tries, agent, candidate, seed_dir=out_dir, control=control)
             except SessionError as e:
                 return _error_outcome(seed.seed_id, out_dir, str(e), [asdict(s) for s in agent.sessions],
                                       **({"wrapper_name": wrapper_name} if wrapper_name else {}))

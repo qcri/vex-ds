@@ -700,7 +700,10 @@ def full(tmp_path, monkeypatch):
         return _synthetic_transitive(s) if s.seed_id == T_SEED_ID else s
     monkeypatch.setattr(run, "load_seed", load)
 
-    def go(actions, verdicts, seed_id=SEED_ID, name=None, sandbox_error=None, **kw):
+    def go(actions, verdicts, seed_id=SEED_ID, name=None, sandbox_error=None, control_error=None, **kw):
+        # sandbox_error: raised by each build of the agent's closure (a list: one per build,
+        # None builds); control_error: by the build without the agent's code
+        errors = sandbox_error if isinstance(sandbox_error, list) else None
         verified, box = [], {"sandboxes": [], "named": [], "published": published, "bases": bases}
         wd = tmp_path / "sandbox"
         wd.mkdir(exist_ok=True)
@@ -708,8 +711,17 @@ def full(tmp_path, monkeypatch):
         @contextmanager
         def sandbox(seed):
             box["sandboxes"].append(seed)
-            if sandbox_error and seed.app is not None and seed.app.deps:
-                raise sandbox_error
+            if seed.app is not None and seed.app.deps:
+                if "/control/" in str(seed.app.source):
+                    box.setdefault("controls", 0)
+                    box["controls"] += 1
+                    if control_error:
+                        raise control_error
+                elif errors is not None:
+                    if errors and (e := errors.pop(0)):
+                        raise e
+                elif sandbox_error:
+                    raise sandbox_error
             yield SimpleNamespace(workdir=wd, docker_image="vexds-cve:x")
 
         def fake_verify(sb, seed, app_py, expect_affected):
@@ -855,13 +867,14 @@ def test_full_transitive_the_wrapper_must_be_written_and_import_only_the_lock(fu
 
 
 def test_full_transitive_a_closure_that_does_not_install_uses_the_try(full):
-    o, runner, verified, out, _ = full(
+    o, runner, verified, out, box = full(
         [write_files({"app.py": F_T_APP, "config_ingest/__init__.py": F_M, "poc.py": GOOD_POC}),
          write_files({"config_ingest/__init__.py": F_M + "# 2\n"})],
         [], seed_id=T_SEED_ID, tries=2, sandbox_error=RuntimeError("image build failed: V's log"))
     assert o.status == "rejected" and verified == []
-    assert B.NOT_INSTALLABLE in runner.prompts[1] and "V's log" not in runner.prompts[1]
+    assert B.NOT_INSTALLABLE in runner.prompts[1] and "pip said:\nimage build failed" in runner.prompts[1]
     assert o.metrics["synth"]["attempts"][0]["error"].startswith("stage: ")
+    assert box["controls"] == 2                        # one control per uninstallable try
 
 
 def test_full_a_failed_naming_step_ends_the_seed_as_error(full):
@@ -1075,3 +1088,96 @@ def test_a_log_cut_inside_a_character_is_still_read(tmp_path):
     log.write_bytes(json.dumps({"type": "text", "sessionID": "ses_1"}).encode() + b"\n{\"type\": \"text\", \"t\": \"\xc3")
     assert B._first_session_id(log) == "ses_1"
     assert B.session_problem(log) is None
+
+
+# ------------------------------------------------------------------ #200 review fixes
+
+def test_full_a_build_that_fails_once_is_built_again_and_the_try_is_not_lost(full):
+    o, runner, verified, out, box = full(
+        [write_files({"app.py": F_T_APP, "config_ingest/__init__.py": F_M, "poc.py": GOOD_POC})],
+        [_verdict(admitted=True)], seed_id=T_SEED_ID, tries=1,
+        sandbox_error=[RuntimeError("pypi timed out"), None])
+    assert o.status == "admitted" and o.tries == 1 and len(verified) == 1
+    assert "controls" not in box
+
+
+def test_full_a_build_that_fails_without_the_agents_code_too_ends_the_seed_as_an_error(full):
+    o, runner, verified, out, box = full(
+        [write_files({"app.py": F_T_APP, "config_ingest/__init__.py": F_M, "poc.py": GOOD_POC})] * 15,
+        [], seed_id=T_SEED_ID, tries=15, sandbox_error=RuntimeError("pypi unreachable"),
+        control_error=RuntimeError("pypi unreachable"))
+    assert o.status == "error" and len(runner.prompts) == 1          # not 15 paid sessions
+    assert "without the agent's code failed too" in o.detail and (out / "error.json").is_file()
+
+
+def test_full_vs_last_reason_stays_in_the_prompt_after_sessions_that_change_nothing(full):
+    poc = write_files({"app.py": F_APP, "poc.py": GOOD_POC})
+    o, runner, verified, out, _ = full([poc] + [lambda w: None] * 4, [_verdict()], tries=5)
+    assert len(verified) == 1 and o.status == "rejected"
+    reason = runner.prompts[1].split("\n")
+    v_line = next(x for x in reason if "at fault" in x)
+    assert all(v_line in p for p in runner.prompts[2:])              # 3 no-change sessions later too
+    assert "neither the program nor poc.py" in runner.prompts[4]
+
+
+def test_full_a_killed_session_runs_again_without_using_a_try(full, monkeypatch):
+    _killed_first(monkeypatch, 1)
+    o, runner, verified, _, _ = full([lambda w: None, write_files({"app.py": F_APP, "poc.py": GOOD_POC})],
+                                     [_verdict(admitted=True)], tries=1)
+    assert o.status == "admitted" and o.tries == 1
+    assert [s["status"] for s in o.sessions] == ["killed", "ok"]
+
+
+@pytest.mark.parametrize("link", ["app.py", "config_ingest/util.py", "config_ingest/sub", "poc.py"])
+def test_full_a_link_in_work_is_refused(tmp_path, link):
+    outside = tmp_path / "host"
+    outside.mkdir()
+    (outside / "secret.py").write_text("HOST = 1\n")
+    w = tmp_path / "work"
+    (w / "config_ingest").mkdir(parents=True)
+    (w / "config_ingest" / "__init__.py").write_text("x = 1\n")
+    for rel, text in {"app.py": "import config_ingest\n", "poc.py": GOOD_POC}.items():
+        (w / rel).write_text(text)
+    target = w / link
+    if target.exists():
+        target.unlink()
+    target.symlink_to(outside if link.endswith("sub") else outside / "secret.py")
+    files, _, problem, _ = B.check_full_session(w, "config_ingest", frozenset({"yaml"}))
+    assert problem and "symbolic link" in problem and link in problem
+    assert not any("HOST" in v for v in files.values())
+
+
+def test_poc_only_a_poc_that_is_a_link_is_refused(tmp_path):
+    (tmp_path / "x.py").write_text("print(1)\n")
+    w = tmp_path / "w"
+    w.mkdir()
+    (w / "poc.py").symlink_to(tmp_path / "x.py")
+    assert "symbolic link" in B.check_session(w, {}, frozenset())
+
+
+def test_full_a_data_file_in_the_wrapper_is_left_out(tmp_path):
+    w = tmp_path / "work"
+    (w / "config_ingest").mkdir(parents=True)
+    (w / "config_ingest" / "__init__.py").write_text("x = 1\n")
+    (w / "config_ingest" / "cache.db").write_bytes(b"SQLite\xff\xfe\x00")
+    (w / "app.py").write_text("import config_ingest\n")
+    files, problem = B.program_files(w, "config_ingest")
+    assert problem is None and set(files) == {"app.py", "config_ingest/__init__.py"}
+
+
+def test_full_an_optional_import_in_the_app_is_left_to_v(tmp_path):
+    w = tmp_path / "work"
+    w.mkdir()
+    (w / "app.py").write_text("try:\n    import ujson as json\nexcept ImportError:\n    import json\n")
+    (w / "poc.py").write_text(GOOD_POC)
+    assert B.check_full_session(w, None, frozenset({"yaml"}))[2] is None
+
+
+def test_full_a_refused_wrapper_name_keeps_the_naming_calls_record(full, monkeypatch):
+    def refuse(seed):
+        raise ValueError("config_ingest is on PyPI")
+    monkeypatch.setattr(run, "_refuse_a_published_wrapper_name", refuse)
+    o, runner, verified, out, _ = full([], [], seed_id=T_SEED_ID)
+    assert o.status == "refused" and runner is None
+    rec = json.loads((out / "refused.json").read_text())
+    assert rec["wrapper_name"]["prompt_tokens"] == 7 and "PyPI" in rec["refused"]
