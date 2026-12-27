@@ -308,6 +308,22 @@ def test_a_direct_seed_without_a_stored_lock_resolves_as_before(harness):
     assert runner.judged.library.lockfile is None
 
 
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "no-record"])
+def test_the_app_keeps_the_record_of_the_build_that_wrote_it(harness, tmp_path, recorded):
+    """As --reuse-app does (#182): the sample says which model and prompt wrote the given app;
+    every field is null when that build kept no record."""
+    record = {"prompt_id": "rho_app_v1", "model": "claude-opus-4-6", "version": 3,
+              "prompt_sha": "ab12", "temperature": None}
+    if recorded:
+        (tmp_path / "rebuild" / SEED_ID / "synth" / "sample.json").write_text(
+            json.dumps({"provenance": {"synth": {"app": record}}}))
+    o, _, _, out = harness([write_poc(GOOD_POC)], [_verdict(admitted=True)])
+    assert o.status == "admitted" and o.metrics["app_from"] == "rebuild"
+    synth = json.loads((out / "D" / "synth" / "sample.json").read_text())["provenance"]["synth"]
+    assert synth["app"] == (record if recorded else dict.fromkeys(record))
+    assert synth["poc"]["prompt_id"] == "baseline-opencode" and synth["poc"]["model"] == "m1"
+
+
 def test_an_agent_that_edits_the_wrapper_is_refused_before_v(harness):
     def edit(work):
         (work / "config_ingest" / "__init__.py").write_text(T_M + "# x\n")

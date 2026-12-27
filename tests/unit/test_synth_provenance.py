@@ -66,6 +66,25 @@ def test_a_reused_app_is_llm_written_code_not_a_fixture():
     assert s.provenance.origin == "llm" and s.provenance.synth == reused
 
 
+def test_a_provided_app_is_a_fixture_whatever_its_entry_says():
+    """A real project a transitive --reuse-app build recorded as `reused` was written
+    `origin: llm` (writer.py, M7 of the 2026-12-03 paper review): never again."""
+    tseed = Seed.model_validate(yaml.safe_load(
+        (REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343_transitive.yaml").read_text()))
+    reused = {"app": {"prompt_id": "reused", "model": None, "from": "ds"},
+              "poc": {"prompt_id": "reused", "model": None, "from": "ds"}}
+
+    def origin(seed):
+        return make_sample(seed=seed, sample_id=fresh_sample_id(), program_source="x = 1\n",
+                           poc_py="print(1)\n", status=VexStatus.affected, justification=None,
+                           breakdown=_breakdown(), synth=reused).provenance.origin
+
+    assert origin(tseed) == "llm"                         # SYNTH's closure: generated code
+    provided = tseed.model_copy(deep=True)
+    provided.app.consumer = "provided"
+    assert origin(provided) == "fixture"
+
+
 def test_the_poc_section_describes_the_script():
     poc = _sample(GENERATED).poc
     assert poc["kind"] == "script" and poc["payload_uri"]

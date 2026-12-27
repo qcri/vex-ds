@@ -112,7 +112,7 @@ def effect_at(t: int) -> EffectEvent:
 def affected_pair():
     xa = Trace().call("entry", "yaml.load", {"stream": "'!!python/object...'"})
     xa.call("root_cause", "C.construct").line("sink", SINK)
-    # the harmless input goes through the same chain, the sink included; only no effect
+    # here the harmless input goes through the whole chain; only api_c is required of it
     xh = Trace().call("entry", "yaml.load", {"stream": "'a: 1'"}).call("root_cause", "C.construct")
     xh.line("sink", SINK)
     return (run("x_a", xa, effects=[effect_at(xa.t + 5)], statuses=(500,)),
@@ -160,10 +160,10 @@ def test_every_row_holds_on_its_pair(cls):
     assert v.failed == [] and v.causes == [] and v.detail == ""
 
 
-def test_table2_is_the_decision_pages_12_22_table():
+def test_table2_is_the_decision_pages_table():
     rows = {c: (r.x_a, r.x_h) for c, r in R.TABLE2.items()}
     assert rows == {
-        "affected": (("Exploit",), ("Pass_H_c", "Ok", "notEff")),
+        "affected": (("Exploit",), ("Pass_api_c", "Ok", "notEff")),
         "VCCA": (("Pass_H_c", "notEff"), ("Pass_H_c", "Ok", "notEff", "Args_eq_x_a")),
         "VCNP": (("Blocked", "notEff"), ("notEff", "Blocked_or_noSite")),
         "VCNIEP": (("Blocked", "notEff"), ("Blocked", "notEff")),
@@ -284,9 +284,6 @@ CASES = [
     ("affected", "x_a", _poc_acted, ["x_a:Client"]),
     ("affected", "x_h", _undelivered, ["x_h:Pass_recv", "x_h:Ok"]),
     ("affected", "x_h", lambda r: _without(r, "entry"), ["x_h:Pass_api_c"]),
-    ("affected", "x_h", _without_rc, ["x_h:Pass_F_c"]),
-    ("affected", "x_h", lambda r: _without(r, "sink"), ["x_h:Pass_H_c"]),
-    ("affected", "x_h", _sink_before_rc, ["x_h:Pass_H_c_order"]),
     ("affected", "x_h", _server_error, ["x_h:Ok"]),
     ("affected", "x_h", _effect, ["x_h:notEff"]),
     ("CNP", "x_a", _undelivered, ["x_a:Blocked_recv"]),
@@ -453,21 +450,17 @@ def test_a_transitive_chain_has_c_p_before_api_c():
     assert v.causes == ["x_h:Pass_api_c_order"]
 
 
-def test_vcniep_transitive_reads_c_p_not_api_c():
-    """After the site (VCNIEP cuts c_P): for a transitive seed M.f never runs, and neither
-    does any later step of σ_c: api_c called elsewhere fails Halt too (12-23)."""
+def test_vcniep_transitive_forbids_api_c_not_c_p():
+    """Table 2's "api_c not in Exec": after the site api_c called elsewhere fails Halt (12-23);
+    M.f may run, the guard being inside it when M is a folder beside app.py (12-24)."""
     xa = Trace().line("site", SITE).error(SITE)
     xh = Trace().line("site", SITE).error(SITE).call("entry", "yaml.load")
     assert R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xa, statuses=(500,)), TRANSITIVE).holds
     v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE)
     assert v.causes == ["x_h:Blocked_halt_api_c"]
-    xh = Trace().line("site", SITE).error(SITE)
-    xh2 = Trace().line("site", SITE).error(SITE).call("consumer_call", "cfg.parse", {"text": "'a'"})
-    v = R.check("VCNIEP", run("x_a", xa, statuses=(500,)), run("x_h", xh2, statuses=(500,)), TRANSITIVE)
-    assert v.causes == ["x_h:Blocked_halt_c_P"]
-    v = R.check("VCNIEP", run("x_a", Trace().line("site", SITE).error(SITE).call("consumer_call", "cfg.parse"),
-                              statuses=(500,)), run("x_h", xh, statuses=(500,)), TRANSITIVE)
-    assert v.causes == ["x_a:Blocked_halt_c_P"]
+    in_m = Trace().call("consumer_call", "cfg.parse", {"text": "'a'"}).line("site", SITE).error(SITE)
+    v = R.check("VCNIEP", run("x_a", in_m, statuses=(500,)), run("x_h", in_m, statuses=(500,)), TRANSITIVE)
+    assert v.holds, v.detail
 
 
 def test_a_cli_run_is_received_when_p_starts():
@@ -486,13 +479,13 @@ def test_a_cli_run_is_received_when_p_starts():
 
 
 def test_causes_of_names_each_step_and_its_order():
-    assert R.causes_of("Pass_F_c") == ("Pass_recv", "Pass_c_P", "Pass_c_P_order", "Pass_api_c",
-                                        "Pass_api_c_order", "Pass_F_c", "Pass_F_c_order")
+    assert R.causes_of("Pass_F_c") == ("Pass_recv", "Pass_c_P", "Pass_c_P_order", "Pass_c_P_unlocated",
+                                        "Pass_api_c", "Pass_api_c_order", "Pass_api_c_unlocated",
+                                        "Pass_F_c", "Pass_F_c_order", "Pass_F_c_unlocated")
     assert R.causes_of("Exploit")[:3] == ("Pass_recv", "Client", "Pass_c_P")
     assert R.causes_of("Blocked") == ("Blocked_recv", "Blocked_c_P", "Blocked_c_P_order", "Blocked_api_c",
                                         "Blocked_api_c_order", "Blocked_site", "Blocked_site_order",
-                                        "Blocked_halt_c_P", "Blocked_halt_api_c", "Blocked_halt_F_c",
-                                        "Blocked_halt_H_c",
+                                        "Blocked_halt_api_c", "Blocked_halt_F_c", "Blocked_halt_H_c",
                                         "Blocked_err")
     assert R.causes_of("Blocked_or_noSite")[-3:] == ("noSite_Ok", "noSite_H_c", "noSite")
     assert R.causes_of("Ok") == ("Ok",)
@@ -563,7 +556,7 @@ def test_no_sink_line_found_anywhere_is_not_measured():
 @pytest.mark.parametrize("entry", [
     {"found": False, "reason": "no module yaml.lod"},
     {"found": False, "pending": True, "reason": "lazy; resolved at run time when first called"},
-    {"found": False, "reason": "lazy; not seen at run time"},
+    {"found": False, "pending": True, "reason": "lazy; not seen at run time"},
 ])
 def test_vcniep_with_an_unresolvable_fq_call_is_rejected(entry):
     # A wrong fq_call can no longer make "api_c never runs" hold (decision page, 12-21 review).
@@ -601,8 +594,67 @@ def test_affected_names_the_unlocated_sink_when_it_fails():
     xa = _with_events(_without(xa, "sink"), {"ev": "resolve", "role": "sink", "fn": "C.construct",
                                              "found": False, "reason": "no call of eval"})
     v = R.check("affected", xa, xh, CHAIN)
-    assert v.causes == ["x_a:Pass_H_c"]
+    assert v.causes == ["x_a:Pass_H_c_unlocated"]
     assert "not located: sink C.construct: no call of eval" in v.detail
+
+
+def _never_ran(r: RunRecord, role: str) -> RunRecord:
+    """Without the executions of a role; its `resolve` events stay."""
+    return replace(r, chain=[e for e in r.chain if e.get("role") != role or e["ev"] == "resolve"])
+
+
+@pytest.mark.parametrize("role,step,run_name", [
+    ("entry", "api_c", "x_a"), ("root_cause", "F_c", "x_a"), ("sink", "H_c", "x_a"),
+    ("entry", "api_c", "x_h")])
+def test_a_point_lib_lacks_is_not_measured_and_named_apart(role, step, run_name):
+    """Mohannad's #189 review (update, 3): a point the seed names and Lib lacks can never run,
+    so "never executed" failed every attempt the same way and blamed the PoC or the app. It is
+    not measured, under a cause of its own (`_unlocated`), which blames the seed. A transitive
+    seed's M.f (c_P) with no code to trace gets one too, the app's."""
+    xa, xh = affected_pair()
+    hit = _never_ran(_resolve_instead(xa if run_name == "x_a" else xh, role, found=False,
+                                      reason="not in Lib"), role)
+    pair = (hit, xh) if run_name == "x_a" else (xa, hit)
+    v = R.check("affected", *pair, CHAIN)
+    assert v.causes == [f"{run_name}:Pass_{step}_unlocated"]
+    assert v.failed[0][2].startswith("not measured") and "not in Lib" in v.failed[0][2]
+    through_m = replace(CHAIN, consumer_call=("m.f",))
+    xa = _with_events(xa, {"ev": "resolve", "role": "consumer_call", "fn": "m.f", "found": False,
+                           "reason": "the partial at m.f has no Python code"})
+    assert R.check("affected", xa, xh, through_m).causes[0] == "x_a:Pass_c_P_unlocated"
+
+
+def test_a_pending_entry_point_that_never_appeared_never_executed():
+    """The app usually just never called it: unlike a point Lib lacks."""
+    xa, xh = affected_pair()
+    xa = _never_ran(_resolve_instead(xa, "entry", found=False, pending=True,
+                                     reason="lazy; not seen at run time"), "entry")
+    v = R.check("affected", xa, xh, CHAIN)
+    assert v.causes == ["x_a:Pass_api_c"]
+    assert "never executed" in v.detail and "not located: entry yaml.load: lazy" in v.detail
+
+
+def test_one_root_cause_of_two_in_lib_is_enough_to_measure_f_c():
+    """The PoC can still reach the root cause that is there."""
+    xa, xh = affected_pair()
+    xa = _with_events(_without_rc(xa), {"ev": "resolve", "role": "root_cause", "fn": "C.construct", "found": True},
+                      {"ev": "resolve", "role": "root_cause", "fn": "D.gone", "found": False, "reason": "no def"})
+    assert R.check("affected", xa, xh, CHAIN).causes == ["x_a:Pass_F_c"]
+
+
+def test_a_parent_whose_harmless_input_stops_at_api_c():
+    """The affected harmless run is a control (Jawed, 2026-12-24, Mohannad's #189 review, 1):
+    plain YAML does not reach PyYAML CVE-2020-14343's F_c. The parent is
+    admitted; its VCCA mutant, whose constant is that harmless value, never reaches H_c and is
+    rejected by its own row; its VCNP mutant's harmless run takes the "no site" branch."""
+    stops = Trace().call("entry", "yaml.load", {"stream": "'a: 1'"})
+    xa, _ = affected_pair()
+    assert R.check("affected", xa, run("x_h", stops), CHAIN).holds
+    v = R.check("VCCA", run("x_a", stops), run("x_h", stops), CHAIN)
+    assert v.causes == ["x_a:Pass_F_c", "x_h:Pass_F_c"]
+    vca, _ = vcnp_pair()
+    clean = Trace(stub=True).call("entry", "yaml.load", {"stream": "'a: 1'"})
+    assert R.check("VCNP", vca, run("x_h", clean), CHAIN).holds
 
 
 def test_sink_entry_entering_f_c_is_the_sink():
@@ -765,6 +817,21 @@ def test_what_must_never_run_counts_the_whole_run_startup_included():
     request_t = boot.t + 1
     xa2 = run("x_a", boot.line("site", SITE).error(SITE), statuses=(500,), request_t=request_t)
     assert R.check("VCNIEP", xa2, xh, CHAIN).causes == ["x_a:Blocked_halt_api_c"]
+
+
+def test_the_mismatch_names_only_the_argument_that_differs():
+    """Catherine's #189 review: the message listed every argument of the call."""
+    def calls(*args):
+        t = Trace()
+        for a in args:
+            t.call("entry", "yaml.load", a)
+        return t.call("root_cause", "C.construct").line("sink", SINK)
+    one, two = {"stream": "'a'", "loader": "L"}, {"stream": "'b'", "loader": "L"}
+    v = R.check("VCCA", run("x_a", calls(one)), run("x_h", calls(two)), CHAIN)
+    assert "a call of yaml.load: whole-repr hashes of ['stream']" in v.detail
+    v = R.check("VCCA", run("x_a", calls(one, {"stream": "'c'", "loader": "M"})),
+                run("x_h", calls(one)), CHAIN)
+    assert "whole-repr hashes of ['loader', 'stream']" in v.detail
 
 
 def test_a_point_capped_before_the_request_is_not_measured_after_it():

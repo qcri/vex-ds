@@ -3,8 +3,8 @@ title: VCNP mutation (vulnerable_code_not_present): the functions the fix change
 type: concept
 status: draft
 sources: [../decisions/2026-11-17-vcnp-check-only-fix.md, ../decisions/2026-10-25-vcnp-vulnerable-functions.md, ../sources/2026-10-21-vcnp-target-test.md, ../../handoff/2026-10-12-mutation-transforms.md, ../../datasets/paper10-direct/ply-cve-2025-56005/synth/code/app.py, ../../src/vexds/build/mutate.py, ../../datasets/paper10-direct/spec/seeds/]
-updated: 2026-11-19
-updated_by: claude (vex-ds-v4-53)
+updated: 2026-12-03
+updated_by: claude (vex-ds-v4-0b)
 ---
 
 **Question:** is the vulnerable code in the installed package? The VCNP mutant changes only the
@@ -26,7 +26,8 @@ body becomes the raise, so the bug is gone through every entry point. pyyaml: th
 `pickle_operations`. Without an upstream fix the seed names the def holding the dangerous line (snorkel:
 `BaseLabeler.load`; terminal-controller: `run_command`, below fq_call; Mohannad, #57);
 a flaw in a setting (jinja2: banks, ai-prompter, giskard-agents) gets no VCNP sample. Record `{fq_call, dummies: [{file, function, door}]}`;
-V_spec checks every dummy and that the app still calls fq_call. A harmless request need not reach
+V_spec checks every dummy, that the app still calls fq_call, and that the manifest still declares L
+(`spec.manifest_mentions`, as for CNP; #180, 2026-12-03). A harmless request need not reach
 dummies deeper than the app's call, but must then raise nothing. Details, the per-seed table and
 what is open: [[2026-10-25-vcnp-vulnerable-functions]].
 
@@ -193,7 +194,8 @@ record `in_place_record` (`new` = `old`, `new_fq_call` = `fq_call`; since 2026-1
    the import skips the mutant, with the reason.
 4. **Verify.** `verify(..., vcnp=...)` writes the record into `harness.json` (`vcnp`). In the
    container:
-   - V_spec checks the installed file, then the app (`verify.vcnp.check_installed`);
+   - V_spec checks the installed file, then the app, then that the manifest still declares L
+     (`verify.vcnp.check_installed`; the manifest is `progstore.build_manifest`'s, #180);
    - V_dyn passes `VEXDS_FEATURE_OFF_DEFS` (file + dummy function) to the runner, which finds the raise
      in that library function. It is named, not searched for, because a body that only raises
      `NotImplementedError` is common in real libraries.

@@ -48,21 +48,32 @@ def not_located(ex: O.Exec, cls: str, *roles: str) -> str | None:
     when every point of those roles was located or removed by the class's mutation. H_c is
     not located either when no sink line was found at all (and none was stubbed away)."""
     gaps = [str(u) for u in ex.unresolved if u.role in roles and not removed(u, ex, cls)]
-    if "sink" in roles and not ex.sink_located and not (cls == CNP and not ex.lib_found) \
+    if "sink" in roles and "sink" not in ex.located and not (cls == CNP and not ex.lib_found) \
             and not any(u.role == "sink" and removed(u, ex, cls) and not u.holds_none
                         for u in ex.unresolved):
         gaps.append("sink: no sink line of the seed's harmful_calls was found in F_c")
     return f"not located: {'; '.join(gaps)}" if gaps else None
 
 
+def nowhere(ex: O.Exec, role: str) -> str | None:
+    """Why a chain step whose points have the tracer role `role` cannot run at all: the seed
+    names points for it and the tracer located none of them (Lib, or M for c_P, lacks them, or they have no
+    Python code to trace). None when one was located, or when one is only `pending`."""
+    gaps = [u for u in ex.unresolved if u.role == role]
+    if role in ex.located or not gaps or any(u.pending for u in gaps):
+        return None
+    return f"not located: {'; '.join(map(str, gaps))}"
+
+
 # ---- the #188 audit --------------------------------------------------------------------
 
 @dataclass(frozen=True)
 class FixedAttack:
-    """What the audit's attack on Lib@fix reads: Eff, Recv and Pass(api_c), each None
-    when not measured (`not_measured` names why). The decision page's mapping:
+    """What the audit's attack on Lib@fix reads: Eff, Recv, Pass(api_c) and Client(PoC), each
+    None when not measured (`not_measured` names why). The decision page's mapping:
 
-        eff                                      effect_persists
+        eff and client                           effect_persists
+        eff, client false or not measured        no_reading (the effect may be the PoC's)
         not eff, recv and api_c_executed         blocked  (Pass(P,x,api_c))
         otherwise                                as #188 (no_reading when eff is None,
                                                  attack_not_delivered, delivery_not_recorded)
@@ -70,6 +81,7 @@ class FixedAttack:
     eff: bool | None
     recv: bool | None
     api_c_executed: bool | None
+    client: bool | None = None
     not_measured: dict[str, str] = field(default_factory=dict)
 
 
@@ -97,4 +109,4 @@ def fixed_attack(xa_fix: RunRecord, chain: Chain) -> FixedAttack:
         missing["Exec"] = reached.reason
         ran = None
     return FixedAttack(eff=None if effects is None else bool(effects), recv=got,
-                       api_c_executed=ran, not_measured=missing)
+                       api_c_executed=ran, client=read("Client", lambda: O.client(xa_fix)), not_measured=missing)

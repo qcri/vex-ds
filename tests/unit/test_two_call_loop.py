@@ -64,14 +64,11 @@ def _breakdown(*, spec=True, stat=True, stat_required=True, runnable=True,
     (dict(failed=[("x_a", "Pass_eps"), ("x_h", "Ok")]), "app"),
     (dict(failed=[("x_a", "Pass_F_c"), ("x_h", "Ok")]), "app"),
     (dict(failed=[("x_a", "Pass_recv"), ("x_h", "Ok")]), "app"),
-    (dict(failed=[("x_h", "Pass_H_c"), ("x_h", "Ok")]), "app"),
     (dict(poc_client="violated", failed=[("x_a", "Client"), ("x_h", "Ok")]), "poc"),
     (dict(failed=[("x_h", "Ok"), ("x_h", "notEff")]), "poc"),
     # Client not measured with an effect: nothing shows the library made it, the PoC's
     (dict(poc_client="unmeasured", effect=True, failed=[("x_a", "Client")]), "poc"),
-    # the harmless input missed the chain: the PoC's; P skipped c_P / api_c for it: the app's
-    (dict(failed=[("x_h", "Pass_F_c")]), "poc"),
-    (dict(failed=[("x_h", "Pass_H_c_order")], effect=True), "poc"),
+    # the harmless input never arrived: the PoC's; P skipped c_P / api_c for it: the app's
     (dict(failed=[("x_h", "Pass_recv")], effect=True), "poc"),
     (dict(failed=[("x_h", "Pass_api_c")], effect=True), "app"),
 ])
@@ -454,6 +451,52 @@ def test_a_refused_verdict_blames_the_seed(refusal):
     assert not v.v_dyn.runnable
     assert run.blame(v) == run.TARGET_SEED
     assert rejection.blamed(run.blame(v)) == rejection.BLAMED_BY_CAUSE[refusal] == "seed"
+
+
+@pytest.mark.parametrize("failed", [
+    [("x_a", "Pass_F_c_unlocated")],
+    [("x_a", "Client"), ("x_h", "Pass_api_c_unlocated")],       # the PoC's own fault too
+    [("x_a", "Pass_c_P_unlocated"), ("x_h", "Ok"), ("x_h", "Pass_api_c_unlocated")],   # and the app's
+])
+@pytest.mark.parametrize("spec", [True, False])
+def test_a_chain_point_lib_lacks_stops_the_seed(script, tmp_path, monkeypatch, failed, spec):
+    """No app and no PoC can reach a point the seed names and Lib does not have, whatever
+    else failed: the first attempt stops the seed's SYNTH, blamed on it (Mohannad's #189
+    review)."""
+    import json
+    from vexds.store import rejection
+    monkeypatch.setattr(run.dbmod, "verdict_summary", lambda v: {
+        "v_spec_ok": v.v_spec.ok, "v_stat_ok": v.v_stat.ok, "v_dyn_ok": v.v_dyn.ok,
+        "admitted": v.admitted, "evidence": {"v_dyn": v.v_dyn.to_dict()}})
+    verdict = SimpleNamespace(v_spec=SimpleNamespace(ok=spec), v_stat=SimpleNamespace(ok=True),
+                              v_stat_required=True, admitted=False,
+                              v_dyn=fake_v_dyn(ok=False, failed=failed))
+    s = script([verdict, _breakdown(admitted=True)])
+    out = run.two_call_loop(SEED, 3, 3, candidate=s.candidate, seed_dir=tmp_path)
+    assert s.staged == ["app1+poc1"] and out["synth"] is None
+    assert [a["blame"] for a in out["attempts"]] == ["seed"]
+    rec = json.loads((tmp_path / "D_rej" / "synth.attempt-0" / rejection.FILE).read_text())
+    want = next(f"{r}:{n}" for r, n in failed if n.endswith("_unlocated") and "c_P" not in n)
+    assert (rec["rej_cause"], rec["rej_blamed"]) == (want, "seed")
+
+
+@pytest.mark.parametrize("failed, cause, target", [
+    ([("x_a", "Pass_c_P_unlocated"), ("x_h", "Pass_c_P_unlocated")], "x_a:Pass_c_P_unlocated", "app"),
+    ([("x_a", "Pass_c_P_unlocated"), ("x_h", "Ok")], "x_a:Pass_c_P_unlocated", "app"),
+    ([("x_a", "Client"), ("x_h", "Pass_c_P_unlocated")], "x_a:Client", "poc"),
+    ([("x_a", "Pass_eps"), ("x_h", "Ok"), ("x_h", "Pass_c_P_unlocated")], "x_h:Ok", "app"),
+])
+def test_a_wrapper_function_the_tracer_cannot_trace_is_the_apps(failed, cause, target):
+    """c_P of a transitive seed is M.f, and SYNTH writes M: with no Python code to trace (a C
+    callable, a partial) the app is regenerated, the seed goes on. It decides where the
+    app's other c_P causes do (Jawed, 2026-12-24)."""
+    from vexds.store import rejection
+    causes = [f"{r}:{n}" for r, n in failed]
+    assert rejection.seed_cause(causes) is None
+    assert rejection.deciding_cause(causes) == cause
+    assert run.blame(_breakdown(failed=failed)) == target
+    ordinary = [c.replace("_unlocated", "") for c in causes]
+    assert rejection.deciding_cause(ordinary, effect=True) == cause.replace("_unlocated", "")
 
 
 @pytest.mark.parametrize("refusal", ["chain_incomplete", "no_row"])

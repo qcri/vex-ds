@@ -375,7 +375,8 @@ def test_vcnp_counts_the_calls_over_all_files(tmp_path):
     rec = {"fq_call": "fsspec.filesystem",
            "dummies": [{"file": "fsspec/implementations/reference.py",
                         "function": "ReferenceFileSystem._process_gen"}]}
-    ok, detail = check_installed(rec, TITILER, tmp_path)
+    ok, detail = check_installed(rec, TITILER, tmp_path, manifest="fsspec==2024.6.1\n",
+                                 library="fsspec")
     assert ok and "2 call(s)" in detail, detail
     assert not check_installed(rec, TITILER_APP, tmp_path)[0]       # app.py alone has none
 
@@ -498,7 +499,7 @@ def test_a_refused_cnp_names_what_pip_check_found(monkeypatch):
     monkeypatch.setattr(dockersandbox, "docker_build",
                         lambda *a, **k: SimpleNamespace(returncode=1, stderr=stderr))
     with pytest.raises(RuntimeError) as exc:
-        dockersandbox.ensure_uninstalled_image("vexds-cve:x_v0-2-0", "fsspec")
+        dockersandbox.ensure_uninstalled_image("vexds-cve:x_v0-2-1", "fsspec")
     assert str(exc.value) == ("image without fsspec failed to build: pip check: "
                               "s3fs 2024.9.0 requires fsspec==2024.9.0.*, which is not installed.")
 

@@ -273,6 +273,19 @@ def test_a_transitive_cnp_keeps_m_installed_so_an_unlocated_c_p_is_not_removed()
     assert S.executions(r, chain, S.API_C, "CNP") == ()
 
 
+def test_a_trace_whose_install_failed_is_not_measured():
+    """Mohannad's #189 review (update, 4): the tracer writes `start` before its hooks, and a
+    second one with `error` when installing them fails: nothing after it was traced, so
+    "nothing recorded" is not "nothing happened"."""
+    failed = {**START, "seq": 1, "error": "KeyError: 'function'"}
+    r = rec([failed])
+    for read in (lambda: O.exec_(r, CHAIN), lambda: O.err(r), lambda: O.args(r), lambda: O.env(r)):
+        with pytest.raises(O.NotMeasured, match="failed to install: KeyError: 'function'"):
+            read()
+    # The settrace fallback's second `start` (no monitoring tool id free) is no failure.
+    assert O.env(rec([{**START, "seq": 1, "note": "no sys.monitoring tool id free"}])) is True
+
+
 def test_recv_not_measured_when_the_driver_cannot_tell_p_started():
     """A CLI run whose tracer never started: no `run` event can tell, so Recv is not
     measured (not false, which would blame the PoC)."""

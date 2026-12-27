@@ -888,7 +888,9 @@ def run_seed_poc_only(seed_id: str, out_root: Path, reuse_root: Path, *, model: 
         seed.library.lockfile = str(stored.resolve())
     out_dir.mkdir(parents=True)
     origin = R._recorded_path(Path(reuse_root))
-    app = SynthResult(app_files=given.files, per_target={TARGET_APP: TargetProvenance.reused(origin)})
+    # The app keeps the record of the build that wrote it, as `vexds build --reuse-app` does.
+    app = SynthResult(app_files=given.files, per_target={
+        TARGET_APP: R._reused(Path(reuse_root), seed.seed_id, TARGET_APP)})
     t0 = time.monotonic()
     kwargs = (dict(app_spec=seed.app) if transitive else
               dict(extra_reqs=seed.library.extra_reqs, lockfile=seed.library.lockfile))
