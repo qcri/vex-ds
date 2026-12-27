@@ -34,6 +34,11 @@ def harvest_main(argv: list[str] | None = None) -> int:
                     help="ground the c.api candidates in each pinned library's real public API, read in the "
                          "Docker sandbox (the per-CVE image, no network); needs Docker, slow on a library's "
                          "first use; results are cached in $VEXDS_RESOLVE_CACHE")
+    ap.add_argument("--check-kind", action="store_true",
+                    help="drop c.api candidates that cannot be an entry point, by what they are in the "
+                         "affected release's wheel: exceptions, stdlib/typing re-exports, Protocol stubs, "
+                         "no-op bodies, inert classes, names the release lacks (harvest/kind.py; no Docker; "
+                         "implied by --judge)")
     ap.add_argument("--judge", action="store_true",
                     help="re-rank c.api candidates with the LLM judge ($VEXDS_RECON_MODEL; implies --resolve)")
     ap.add_argument("--safe-alt", action="store_true",
@@ -69,6 +74,7 @@ def harvest_main(argv: list[str] | None = None) -> int:
     for vid in ids:
         try:
             h = harvest(vid, use_cache=not a.no_cache, resolve=a.resolve, judge=a.judge,
+                        check_kind=a.check_kind,
                         safe_alt=a.safe_alt, recipe=a.recipe)
         except Exception as e:  # noqa: BLE001 -- one bad id must not stop a batch
             rows.append({"id": vid, "error": f"{type(e).__name__}: {e}"})
