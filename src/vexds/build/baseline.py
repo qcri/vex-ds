@@ -881,6 +881,11 @@ def run_seed_poc_only(seed_id: str, out_root: Path, reuse_root: Path, *, model: 
         if seed.app is None:
             seed = R._synthetic_app(seed, given.lock)
         seed = R._retarget(seed, given.code.resolve(), given.lock.resolve(), given.deps.resolve())
+    elif (stored := frozen / progstore.SHARED_DIR / progstore.LOCK_FILE).is_file():
+        # V's image installs the versions the app was admitted with, as a closure's does: with
+        # today's (monai's torch, say) the app may not start, which no PoC can fix.
+        seed = seed.model_copy(deep=True)
+        seed.library.lockfile = str(stored.resolve())
     out_dir.mkdir(parents=True)
     origin = R._recorded_path(Path(reuse_root))
     app = SynthResult(app_files=given.files, per_target={TARGET_APP: TargetProvenance.reused(origin)})

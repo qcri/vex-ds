@@ -285,6 +285,29 @@ def test_a_transitive_seed_runs_over_its_stored_closure(harness):
     assert (out / "D/synth/sample.json").is_file()
 
 
+def test_a_direct_seed_uses_the_lock_stored_with_its_app(harness, monkeypatch, tmp_path):
+    """V's image installs the versions the app was admitted with, not today's: both the sandbox
+    and the freeze get the stored lock. Without one, the seed resolves as before."""
+    frozen = []
+    real = run._freeze_dependencies
+
+    def freeze(seed, stage):
+        frozen.append(seed.library.lockfile)
+        return real(seed, stage)
+    monkeypatch.setattr(run, "_freeze_dependencies", freeze)
+    stored = tmp_path / "rebuild" / SEED_ID / "shared" / "requirements.lock"
+    stored.parent.mkdir()
+    stored.write_text("pyyaml==5.3.1\n")
+    o, runner, _, _ = harness([write_poc(GOOD_POC)], [_verdict(admitted=True)])
+    assert o.status == "admitted"
+    assert runner.judged.library.lockfile == str(stored.resolve()) and frozen == [str(stored.resolve())]
+
+
+def test_a_direct_seed_without_a_stored_lock_resolves_as_before(harness):
+    _, runner, _, _ = harness([write_poc(GOOD_POC)], [_verdict(admitted=True)])
+    assert runner.judged.library.lockfile is None
+
+
 def test_an_agent_that_edits_the_wrapper_is_refused_before_v(harness):
     def edit(work):
         (work / "config_ingest" / "__init__.py").write_text(T_M + "# x\n")
