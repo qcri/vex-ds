@@ -22,11 +22,11 @@ which names safe forms a list of callables cannot (a flag, a configuration).
 
 So the app prompt is built from the CVE metadata, the sink, the topology, the
 declared interface and those two fields, and the PoC prompt from the interface, the app's own
-source and the effect line the required probe declares (`effect_for`). The
+source and the effect line of the seed's witness (`effects.effect_text`). The
 prompt states the effect and its target, never how the check works (§C, as
 reworded in decision 8): the app is told the vulnerability class and told not to
 produce the effect itself; the PoC is told to cause the effect and where it must
-land, but never the exact file the probe watches.
+land, but never the exact file V_dyn watches.
 
 The builder returns OpenAI-style `[{role, content}, ...]` messages, the shape
 both backends in `synth.py` already consume.
@@ -39,7 +39,7 @@ import textwrap
 import unicodedata
 
 from vexds.spec.models import POC_ROLE_CLIENT, Seed, is_transitive, poc_role, poc_time_limit
-from vexds.verify.probes import effect_for
+from vexds.verify.chain.effects import effect_text
 
 TARGET_APP = "app"
 TARGET_POC = "poc"
@@ -111,7 +111,7 @@ RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
      "line) as the LAST line the script prints."),
     (POC_CLIENT, "contract",
      "The script runs as `python poc.py` AFTER V_dyn has already launched the app "
-     "under its own coverage runner. It is a CLIENT and MUST NOT start, restart or "
+     "under its own tracer. It is a CLIENT and MUST NOT start, restart or "
      "install the app itself -- doing so races the real instance and the exploit "
      "fires untraced."),
     (POC_CLIENT, "contract",
@@ -312,12 +312,17 @@ def _launch_requirement(seed: Seed) -> str:
     )
 
 
-def feedback_section(feedback: list[str] | None) -> str:
+def feedback_section(feedback: list[str] | None, last_script: str | None = None) -> str:
     """The rejected attempts' feedback (#80, build/feedback.py), most recent last.
-    "" without any, so a first attempt's prompt is unchanged."""
+    "" without any, so a first attempt's prompt is unchanged. `last_script`: the PoC
+    script the most recent feedback is about (Jawed, 2026-12-23: a PoC retry saw why its
+    script was rejected, not the script), shown under it; only the last one."""
     if not feedback:
         return ""
     attempts = "\n\n".join(f"Attempt {i}:\n{text}" for i, text in enumerate(feedback, 1))
+    if last_script:
+        attempts += (f"\n\nThe poc.py of attempt {len(feedback)}, which was rejected:\n\n"
+                     f"--- poc.py ---\n{last_script.rstrip()}\n--- end of poc.py ---")
     return ("YOUR PREVIOUS ATTEMPTS WERE REJECTED (most recent last). Do not repeat "
             "what went wrong:\n\n" + attempts)
 
@@ -405,7 +410,8 @@ def _app_messages(seed: Seed, feedback: list[str] | None = None) -> list[dict]:
 
 
 def _poc_messages(seed: Seed, *, app_files: dict[str, str],
-                  feedback: list[str] | None = None, context=None) -> list[dict]:
+                  feedback: list[str] | None = None, context=None,
+                  previous_poc: str | None = None) -> list[dict]:
     client = poc_role(seed) == POC_ROLE_CLIENT
     role_tag = "poc:client" if client else "poc:builder"
     what = (
@@ -449,10 +455,10 @@ def _poc_messages(seed: Seed, *, app_files: dict[str, str],
         "Weakness: " + weakness if weakness else "",   # a seed with no CWE gets no line
         *poc_context_sections(seed, context),
         reach,
-        "THE EFFECT YOU MUST CAUSE: " + effect_for(seed),
+        "THE EFFECT YOU MUST CAUSE: " + effect_text(seed),
         _time_limit(seed, client=client),
         "THE APP'S SOURCE (read it to shape your payload):\n\n" + sources,
-        feedback_section(feedback),
+        feedback_section(feedback, previous_poc),
         'OUTPUT -- strict JSON: {"poc_py": "<contents of poc.py>"}',
     ] if part)
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
@@ -469,7 +475,7 @@ def _time_limit(seed: Seed, *, client: bool) -> str:
 
 def build_messages(
     seed: Seed, target: str, *, app_files: dict[str, str] | None = None,
-    feedback: list[str] | None = None, context=None,
+    feedback: list[str] | None = None, context=None, previous_poc: str | None = None,
 ) -> list[dict]:
     """The synth prompt for one target.
 
@@ -479,11 +485,14 @@ def build_messages(
     (decision 3). `feedback`: why earlier attempts at this target were rejected
     (#80), one paragraph each; none on a first attempt. `context`: the PoC's
     `build.context.PocContext` (the installed code around the sink), or None.
+    `previous_poc`: the last rejected poc.py against this app, shown with its feedback
+    (poc only; ignored without feedback).
     """
     if target == TARGET_APP:
         return _app_messages(seed, feedback)
     if target == TARGET_POC:
         if not app_files:
             raise ValueError("the poc target needs app_files (the concrete app to exploit)")
-        return _poc_messages(seed, app_files=app_files, feedback=feedback, context=context)
+        return _poc_messages(seed, app_files=app_files, feedback=feedback, context=context,
+                             previous_poc=previous_poc)
     raise ValueError(f"unknown target {target!r}; expected one of {TARGETS}")

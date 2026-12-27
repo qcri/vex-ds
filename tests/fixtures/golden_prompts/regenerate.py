@@ -49,8 +49,10 @@ def render(seed_file: str, target: str) -> str:
     return render_seed(named(load_seed(REPO / seed_file)), target)
 
 
-def render_seed(seed, target: str, feedback: list[str] | None = None, context=None) -> str:
-    kwargs = {"app_files": PLACEHOLDER_APP, "context": context} if target == TARGET_POC else {}
+def render_seed(seed, target: str, feedback: list[str] | None = None, context=None,
+                previous_poc: str | None = None) -> str:
+    kwargs = ({"app_files": PLACEHOLDER_APP, "context": context, "previous_poc": previous_poc}
+              if target == TARGET_POC else {})
     msgs = build_messages(seed, target, feedback=feedback, **kwargs)
     return "===SYSTEM===\n" + msgs[0]["content"] + "\n===USER===\n" + msgs[1]["content"]
 
@@ -118,6 +120,8 @@ FINGERPRINT_VARIANTS = (
 #: A retry's prompt (#80): the feedback section, which no first attempt renders.
 FINGERPRINT_FEEDBACK = ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml",
                         ["<<< why attempt 1 was rejected >>>", "<<< why attempt 2 was rejected >>>"])
+#: A PoC retry's prompt shows the last rejected poc.py under its feedback (2026-12-23).
+PREVIOUS_POC = "<<< the rejected poc.py of attempt 2 >>>\n"
 #: The PoC's context (wiki/decisions/2026-11-03-poc-context.md): the advisory and the
 #: installed code around the sink, which no fixture seed carries and no offline run reads.
 FINGERPRINT_CONTEXT = ("tests/fixtures/seeds/pyyaml_cve_2020_14343.yaml",
@@ -145,7 +149,7 @@ def fingerprint(target: str) -> str:
     sf, feedback = FINGERPRINT_FEEDBACK
     text = "\n".join([render(sf, target) for sf in FINGERPRINT_SEEDS]
                      + [render_seed(variant(sf, ch), target) for sf, ch in FINGERPRINT_VARIANTS]
-                     + [render_seed(load_seed(REPO / sf), target, feedback)]
+                     + [render_seed(load_seed(REPO / sf), target, feedback, previous_poc=PREVIOUS_POC)]
                      + [t for t in [_render_context(target)] if t])
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 

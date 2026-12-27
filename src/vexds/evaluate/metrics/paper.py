@@ -34,8 +34,14 @@ from the seed the build stored.
 Known pitfalls of the older report code, handled here:
   - the category is the seed's mutation profile (`profile_for`), not a guess
     from the CWE (rq1.py's `_category_from_sample`);
-  - a seed admitted by SYNTH and then rejected by its fixed-version run has no
-    sample and counts as a failure (`synth.rejected_by`);
+  - a seed admitted by SYNTH and then rejected by its fixed-version run (a build made
+    before #186; the run is recorded only now) has no sample and counts as a failure
+    (`synth.rejected_by`);
+  - the fixed-version run's readings, where a build took them (`vexds build --fixed-run`,
+    off by default; recorded only since #186): numbers.json `fixed_run` counts no effect,
+    effect and no reading with each one's reason, and stdout prints "N of M parents that
+    reached the fixed run had no fixed-version reading". The RQ's audit is `vexds audit
+    fixed` and `vexds report fixed-audit`;
   - obfuscated variants are reported as kept / tried / planned, since an
     obfuscator that finds nothing to rewrite leaves no record; the refused ones are
     counted from D_rej (`obf_refused`), not from metrics.json, which lists them too;
@@ -62,6 +68,8 @@ from vexds.spec.v2 import SeedBundle
 from vexds.store import db as dbmod
 from vexds.store import progstore
 from vexds.store import rejection as rej
+from vexds.verify.gate import fixed_run_summary
+from vexds.verify.dyn import OldVerdict, is_old_v_dyn
 
 KINDS = ["synthetic-direct", "synthetic-transitive", "realworld-direct", "realworld-transitive"]
 PROFILES = ["sanitizable_input", "unsafe_parser"]
@@ -73,20 +81,42 @@ LABELS = ["affected"] + [k for _, k in FORMS]
 MARK = {"yes": r"\checkmark", "rejected": r"$\times$", "refused": "--", "skip": r"$\circ$"}
 
 # Why a SYNTH attempt was rejected (its rej_cause): the first deciding check of V, in
-# this order (rejection.SYNTH_CHECKS, SYNTH's own blame order), then the checks outside V.
-# A failed library_reach is named only once the effect appeared (fs_region first): the
-# consumer made it without the library's code. With no effect, the PoC is at fault.
-# (cause, blamed on, text for the table)
+# this order (rejection.SYNTH_CHECKS): V_spec, V_dyn's refusal or the affected row of Table
+# 2 (`<run>:<predicate>`, Pass named by the step that failed: `rows.affected_causes`;
+# wiki/decisions/2026-12-21-vdyn-chain-observations.md, 12-22), V_stat, then the checks
+# outside V. (cause, blamed on, text for the table). Blamed on is `rejection.BLAMED_BY_CAUSE`;
+# where the attack's chain stops inside the consumer it is the PoC's with no effect, the
+# consumer's with one (`rejection.blamed_by`; the caption says so).
 CAUSES = [
     ("v_spec", "consumer", r"$V_{\text{spec}}$ refused the consumer"),
-    ("fixed_no_effect", "seed", "effect also on the fixed release"),
-    ("poc_client", "PoC", "PoC causes the effect itself, not through the consumer"),
-    ("benign_handled", "consumer", "consumer fails on a harmless input"),
-    ("fs_region", "PoC", "no effect observed"),
-    ("library_reach", "consumer", r"effect appears without the code of $L$"),
+    (rej.CHAIN_INCOMPLETE, "seed", "the seed's chain cannot be checked"),
+    ("x_a:Pass_recv", "PoC", "the attack does not reach the consumer"),
+    ("x_a:Client", "PoC", "the PoC acts itself instead of only delivering the attack"),
+    ("x_a:Pass_c_P", "PoC", r"the attack does not reach the consumer's call $c_P$"),
+    ("x_a:Pass_c_P_order", "PoC", r"$c_P$ runs, but not after the attack arrives"),
+    ("x_a:Pass_c_P_unlocated", "consumer", r"$c_P$ is no Python function that can be traced"),
+    ("x_a:Pass_api_c", "PoC", r"the attack does not call $api_c$"),
+    ("x_a:Pass_api_c_order", "PoC", r"$api_c$ runs, but not after the attack arrives (and $c_P$)"),
+    ("x_a:Pass_api_c_unlocated", "seed", r"$api_c$ cannot be located in the library (absent, or no Python code)"),
+    ("x_a:Pass_F_c", "PoC", r"the root cause $F_c$ does not run"),
+    ("x_a:Pass_F_c_order", "PoC", r"the root cause $F_c$ runs, but not after $api_c$"),
+    ("x_a:Pass_F_c_unlocated", "seed", r"the root cause $F_c$ cannot be located in the library (absent, or no Python code)"),
+    ("x_a:Pass_H_c", "PoC", r"no sink line of $H_c$ runs"),
+    ("x_a:Pass_H_c_order", "PoC", r"a sink line runs, but not after the root cause $F_c$"),
+    ("x_a:Pass_H_c_unlocated", "seed", r"the sink $H_c$ cannot be located in the library (absent, or no Python code)"),
+    ("x_a:Pass_eps", "PoC", "the attack causes no effect"),
+    ("x_a:Pass_eps_order", "consumer", "the first effect comes before the sink runs"),
+    ("x_h:Pass_recv", "PoC", "the harmless input does not reach the consumer"),
+    ("x_h:Pass_c_P", "consumer", r"the harmless input does not reach $c_P$"),
+    ("x_h:Pass_c_P_order", "consumer", r"$c_P$ runs, but not after the harmless input arrives"),
+    ("x_h:Pass_c_P_unlocated", "consumer", r"$c_P$ is no Python function that can be traced (harmless input)"),
+    ("x_h:Pass_api_c", "consumer", r"the harmless input does not call $api_c$"),
+    ("x_h:Pass_api_c_order", "consumer", r"$api_c$ runs, but not after the harmless input arrives (and $c_P$)"),
+    ("x_h:Pass_api_c_unlocated", "seed", r"$api_c$ cannot be located in the library (absent, or no Python code; harmless input)"),
+    ("x_h:Ok", "consumer", "consumer fails on a harmless input"),
+    ("x_h:notEff", "PoC", "the harmless input causes the effect"),
     ("v_stat", "consumer", r"$V_{\text{stat}}$ finds no path to the sink"),
     (rej.UNVERIFIED, "PoC", r"PoC does not take \texttt{--benign} (not verified)"),
-    (rej.FIXED_RUN, "-", "rejected by the fixed-release run"),
     (rej.COMMENT_STRIP, "-", "comment strip changes the app"),
     (rej.OTHER, "-", "other"),
 ]
@@ -142,10 +172,14 @@ def rejections_in_db(ds: Path) -> dict[str, list[tuple[str, str, str]]] | None:
     return _REJ_ROWS[key]
 
 
-def _known(cause: str | None) -> str:
-    """A cause the table has a row for, else `other` (e.g. a part typed before a cause was
-    dropped), so every attempt is counted in a row."""
-    return cause if cause in {c for c, _, _ in CAUSES} else rej.OTHER
+def _known(cause: str | None, where: str = "") -> str:
+    """A cause the table has a row for. Any other one was written by a build made before
+    V_dyn's chain trace (`fs_region`, `library_reach`, `fixed_run`, ...): such builds are
+    rebuilt, not read (Jawed, 2026-12-21), so it raises OldVerdict rather than counting
+    the attempt as `other`."""
+    if cause in {c for c, _, _ in CAUSES}:
+        return cause
+    raise OldVerdict(f"{where}: rejection cause {cause!r}" if where else f"rejection cause {cause!r}")
 
 
 def seed_rejections(seed_dir: Path) -> tuple[list[str], int]:
@@ -157,13 +191,14 @@ def seed_rejections(seed_dir: Path) -> tuple[list[str], int]:
         mine = rows.get(seed_dir.name, [])
         attempts = sorted((r for r in mine if r[1] == rej.SYNTH_REJECTED and ".attempt-" in r[0]),
                           key=lambda r: int(r[0].rsplit("-", 1)[1]))
-        return [_known(r[2]) for r in attempts], sum(1 for r in mine if r[1] == rej.OBF_REFUSED)
+        return ([_known(r[2], f"{seed_dir}/{r[0]}") for r in attempts],
+                sum(1 for r in mine if r[1] == rej.OBF_REFUSED))
     causes = []
     for vj in sorted((seed_dir / progstore.STORE_REJ).glob("synth.attempt-*/verdict.json"),
                      key=lambda p: int(p.parent.name.rsplit("-", 1)[1])):
         try:
             found = rej.read(vj.parent)
-            causes.append(_known(found["rej_cause"]) if found
+            causes.append(_known(found["rej_cause"], str(vj.parent)) if found
                           else rejection_cause(json.loads(vj.read_text())))
         except (OSError, json.JSONDecodeError, KeyError, ValueError):
             causes.append(rej.OTHER)
@@ -270,6 +305,17 @@ def _in_d_rej(attempt: dict) -> bool:
                                             or rej.is_unverified(attempt["error"]))
 
 
+def fixed_run_facts(m: dict, parent: dict | None) -> tuple[str | None, str | None, str | None]:
+    """(state, reason when unavailable, what the fixed image installed) of a seed's fixed
+    run, from metrics.json. `parent`: the affected parent's sample.json, read only to refuse
+    one stored before V_dyn's chain trace (rebuild it)."""
+    for vd in ((parent or {}).get("evidence") or {}).get("v_dyn_runs") or []:
+        if is_old_v_dyn(vd):
+            raise OldVerdict(str((parent or {}).get("sample_id") or "sample.json"))
+    state = m.get("fixed_run")
+    return state, m.get("fixed_run_reason") if state == "unavailable" else None, m.get("fixed_run_installed")
+
+
 def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Path] | None = None) -> dict:
     seed = _seed(seed_dir, specs or {})
     mj = seed_dir / "metrics.json"
@@ -284,9 +330,12 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
     canonical = [s for s in samples if (s.get("provenance") or {}).get("origin") != "obfuscation"]
     labelled = [s for s in canonical if _label(s) != "under_investigation"]
     py = cq = "-"
+    parent = None
     for s in labelled:
         if _label(s) == "affected":
             py, cq = _vstat(s)
+            parent = s
+    fixed_state, fixed_reason, fixed_installed = fixed_run_facts(m, parent)
     # Obfuscated variants by their parent's label: kept (label preserved) or broken.
     obf_kept, obf_broken = Counter(), Counter()
     for s in samples:
@@ -317,6 +366,7 @@ def load_seed_row(seed_dir: Path, kind: str, separate: bool, specs: dict[str, Pa
         labels=dict(Counter(_label(s) for s in labelled)),
         rejection_causes=f["rejection_causes"], failed_attempts=f["failed_attempts"],
         alias=undisclosed_alias(seed_dir, seed, specs or {}),
+        fixed_run=fixed_state, fixed_run_reason=fixed_reason, fixed_run_installed=fixed_installed,
     )
 
 
@@ -712,7 +762,8 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
          r"\begin{table}[tbp]", r"  \centering", r"  \small", r"  \setlength{\tabcolsep}{4pt}",
          r"  \caption{Why \textsc{synth} attempts were rejected: the first deciding check that failed, per "
          r"attempt (one consumer and one PoC). The checks are taken in the order listed. On a real-world consumer "
-         r"$V_{\text{stat}}$ is advisory and never rejects." + _synth_caption(rows, "The attempts") + "}",
+         r"$V_{\text{stat}}$ is advisory and never rejects. An attack that stops inside the consumer "
+         r"blames the PoC when no effect appeared, the consumer when one did." + _synth_caption(rows, "The attempts") + "}",
          r"  \label{tab:synth-failures}",
          r"  \begin{tabular}{@{}l l " + "r" * (len(kinds) + 1) + "@{}}", r"    \toprule",
          "    " + " & ".join([r"\textbf{Cause}", r"\textbf{Blamed on}", *(title[k] for k in kinds), "Total"]) +
@@ -737,6 +788,37 @@ def failures_table(rows: list[dict]) -> tuple[str, dict]:
         L.append(line("Builds that crashed after admission", "", crashed))
     L += [r"    \bottomrule", r"  \end{tabular}", r"\end{table}", ""]
     return "\n".join(L), {k: dict(v) for k, v in tally.items()}
+
+
+# ---- fixed run ------------------------------------------------------------------------
+
+def fixed_runs(rows: list[dict]) -> dict:
+    """The parents that reached the fixed run (SYNTH admitted them), overall and per kind
+    (`gate.fixed_run_summary`): how many showed no effect, the effect, or had no
+    fixed-version reading, with each one's reason. Recorded only since #186; in a build
+    made before, the effect rejected the parent."""
+    def summary(sel):
+        return fixed_run_summary([(r["seed_id"], r.get("fixed_run"), r.get("fixed_run_reason"))
+                                  for r in sel])
+    out = summary(rows)
+    out["by_kind"] = {k: summary([r for r in rows if r["kind"] == k])
+                      for k in KINDS if any(r["kind"] == k and r.get("fixed_run") for r in rows)}
+    # What each fixed image installed: the release, or `git+<repo>@<hash>` for a fix commit.
+    out["installed"] = {r["seed_id"]: r["fixed_run_installed"] for r in sorted(rows, key=lambda r: r["seed_id"])
+                        if r.get("fixed_run_installed")}
+    out["from_commit"] = sorted(s for s, v in out["installed"].items() if v.startswith("git+"))
+    return out
+
+
+def fixed_run_line(fr: dict) -> str:
+    """One line for stdout, e.g. `7 of 39 parents that reached the fixed run had no
+    fixed-version reading (no fixed version: 7); 0 with the effect`."""
+    why = ", ".join(f"{k}: {n}" for k, n in fr["by_reason"].items())
+    commits = len(fr.get("from_commit") or [])
+    return (f"{fr['no_fixed_run']} of {fr['checked']} parents that reached the fixed run had no "
+            f"fixed-version reading" + (f" ({why})" if why else "")
+            + f"; {fr['fires']} with the effect"
+            + (f"; {commits} fixed run(s) installed a fix commit" if commits else ""))
 
 
 # ---- checks ---------------------------------------------------------------------------
@@ -820,6 +902,7 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         shutil.rmtree(out, ignore_errors=True)
     print(f"wrote {', '.join(written)} to {args.out}")
+    print(f"fixed run: {fixed_run_line(fixed_runs(rows))} (numbers.json `fixed_run`)")
     for line in checks:
         print(f"CHECK: {line}")
 
@@ -870,6 +953,8 @@ def _write(out: Path, rows: list[dict], parts, anonymize: dict[str, str], no_com
         if cx:                                       # no program with a sample: no table
             (out / "complexity.tex").write_text(realism.table(cx, "vexds report paper"))
         numbers["complexity"] = cx
+
+    numbers["fixed_run"] = fixed_runs(rows)
 
     numbers["consistency"] = checks + consistency(rows)
     (out / "numbers.json").write_text(json.dumps(numbers, indent=1, default=str))

@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from ..spec.v2 import FILES, SeedBundle, _profile_of_cwes, registered
+from ..spec.v2 import FILES, SeedBundle, _profile_of_cwes, registered, vstat_mode_for
 from .facts import DEFAULT_PYTHON, Harvest
 
 # Keys of the first v2 proposal that the aligned schema no longer has.
@@ -69,7 +69,17 @@ def _capi_provenance(h: Harvest) -> dict:
         return {"by": "auto", "source": "no candidate found"}
     p = {"confidence": top.confidence, "candidates": [c.name for c in h.capi]}
     form = f"; written as Head.name, head = {h.fq_call_head_from}" if h.fq_call else ""
+    if h.kind_rejected:      # what the kind check removed before the pick, so a reviewer sees it
+        form += "; kind check dropped " + ", ".join(f"{d['name']} ({d['kind']})" for d in h.kind_rejected[:5])
+    if h.kind_flagged:
+        form += "; not found statically, kept: " + ", ".join(d["name"] for d in h.kind_flagged[:5])
     j = h.judge
+    if j and j.get("abstained"):
+        # The name is the heuristic pick: the judge said no candidate is the entry point.
+        alt = f" (it named {j['suggested']} instead)" if j.get("suggested") else ""
+        return {"by": "auto", "source": (f"harvest c.api ranker [{top.why}]{form}; the LLM judge "
+                                         f"({j['model']}) found NO candidate to be the public entry "
+                                         f"point{alt}: {j.get('why') or 'no reason given'}"), **p}
     if j:
         note = f"LLM judge re-rank of the harvest candidates: {j.get('why') or 'no reason given'}"
         if j.get("same_model_as_synth"):
@@ -117,6 +127,8 @@ def build(h: Harvest) -> dict[str, dict]:
     library["affected_version"] = h.affected_version
     if h.fixed_version:
         library["fixed_version"] = h.fixed_version
+    elif getattr(h, "fixed_commit", None):
+        library["fixed_commit"] = dict(h.fixed_commit)      # the fix has no PyPI release
     library["python_version"] = DEFAULT_PYTHON
 
     advisory = {"id": h.vuln_id, "uri": h.advisory_uri, "cwe": list(h.cwe)}
@@ -154,8 +166,13 @@ def build(h: Harvest) -> dict[str, dict]:
                        f"prompt {h.safe_alt.get('prompt_id', 'safealt')} v{h.safe_alt.get('version', 1)}"
                        + ("; SAME model as SYNTH: schema v2 model separation not met"
                           if h.safe_alt.get("same_model_as_synth") else ""))}
-    if h.fixed_version:
-        seed_prov["library.fixed_version"] = {"by": "auto", "source": "advisory fix boundary"}
+    # Also when it is unset: the source then says why (no fix, a fix only as a commit, the
+    # fixed release not on PyPI), so the fixed run's "no fixed version" is never silent.
+    if h.fixed_version or h.fixed_version_from:
+        seed_prov["library.fixed_version"] = {"by": "auto",
+                                              "source": h.fixed_version_from or "advisory fix boundary"}
+    if "fixed_commit" in library:
+        seed_prov["library.fixed_commit"] = {"by": "auto", "source": h.fixed_commit_from}
     if h.excluded_reason:
         seed_prov["advisory.disputed"] = {"by": "auto", "source": h.excluded_reason}
     if "description" in advisory:
@@ -186,18 +203,21 @@ def build(h: Harvest) -> dict[str, dict]:
             "source": f"prompt {rc['prompt_id']} v{rc['prompt_version']}; {rc['checked']}"
                       + ("; SAME model as SYNTH: schema v2 model separation not met"
                          if rc.get("same_model_as_synth") else "")}
-    v_stat = {"engine": h.vstat_engine, "mode": h.vstat_mode}
+    v_stat = {"engine": h.vstat_engine, "mode": vstat_mode_for(synth["consumer"])}
     if h.vstat_engine == "bandit":
         v_stat["rule"] = "B000"
     verification = {
         **hdr,
         "v_dyn": {"witness": h.witness, "library_reach_function": h.library_reach_function},
         "v_stat": v_stat,
-        "provenance": {"v_dyn.witness": {"by": "derived", "source": "CWE-918 -> ssrf_canary, else filesystem"},
+        "provenance": {"v_dyn.witness": {"by": "auto" if h.witness_guessed else "derived",
+                                          "source": h.witness_from},
                        "v_dyn.library_reach_function": {"by": "auto", "source": (
             f"qualname of '{call}' in the installed library" if (h.resolved or {}).get("found")
             else f"last segment of the c.api pick '{call}'")}},
-        "unverified": ["v_dyn.library_reach_function"],
+        # A path CWE whose advisory says neither read nor write: the witness is a guess.
+        "unverified": ["v_dyn.library_reach_function"]
+                      + (["v_dyn.witness"] if h.witness_guessed else []),
     }
     mutation = {**hdr}
     skip = _skips(h)

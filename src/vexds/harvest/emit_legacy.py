@@ -50,6 +50,19 @@ def _auto(reason: str, value) -> NeedsHuman:
     return NeedsHuman(f"AUTO-FILLED(harvest): {reason}; VERIFY", value)
 
 
+def _fixed_fields(h: Harvest) -> dict:
+    """The fix the fixed run installs, as emit_v2 picks it: the fixed release on PyPI, else
+    the fix commit ({repo, commit}), else nothing (the seed is written with no fix, #186).
+    A legacy draft without it would have no fixed-release run."""
+    if h.fixed_version:
+        return {"fixed_version": _auto(f"fixed release: {h.fixed_version_from or 'advisory fix boundary'}",
+                                       h.fixed_version)}
+    if getattr(h, "fixed_commit", None):
+        return {"fixed_commit": _auto(f"fix commit: {h.fixed_commit_from or 'from the advisories'}",
+                                      dict(h.fixed_commit))}
+    return {}
+
+
 def _mutations(call: str, safe: list[str]) -> list[dict]:
     tail = re.sub(r"\W+", "_", call.split(".")[-1]).strip("_") or "sink"
     alt = safe[0] if safe else "the safe alternative"
@@ -127,6 +140,7 @@ def build(h: Harvest) -> dict:
                      else NeedsHuman("no PyPI package resolved from the advisories", "pkg:pypi/REPLACE_ME")),
             "version": version,
             "python_version": DEFAULT_PYTHON,
+            **_fixed_fields(h),
         },
         "cve": {
             "id": h.vuln_id,
@@ -160,17 +174,14 @@ def build(h: Harvest) -> dict:
         },
         "verification": {
             "v_dyn": {
-                "location_filename_substring": "app.py",
-                "location_function_name": "do_POST",
                 "side_effect_path": DEFAULT_CANARY,
                 "timeout_seconds": 10,
                 "witness": h.witness,
-                "library_reach_file": h.import_name or NeedsHuman("package source path substring", None),
                 "library_reach_function": (_auto(f"real in-library function for '{call}'",
                                                  h.library_reach_function) if top
                                            else NeedsHuman("the real in-library vulnerable function", None)),
             },
-            "v_stat": {"engine": h.vstat_engine, "bandit_rule": "B000", "mode": h.vstat_mode},
+            "v_stat": {"engine": h.vstat_engine, "bandit_rule": "B000", "mode": "hard"},
             "v_spec": {"affected_must_contain_call_to": fq},
         },
         "mutations": _mutations(call, h.safe_alternatives),
