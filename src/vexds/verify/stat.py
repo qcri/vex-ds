@@ -117,8 +117,15 @@ def _stage_transitive_source_root(dst: Path, source_path: Path, site_packages: P
     Symlinks (not copies) keep staging cheap for a large closure; the extractor
     resolves them during `database create`.
     """
-    dst.mkdir(parents=True, exist_ok=True)
-    shutil.copy(source_path, dst / "app.py")
+    if source_path.is_dir():
+        # A provided app's own files (`staged_app_files`, mutated for a mutant): all of
+        # them, wherever they sit. Only app.py and the packages beside it would miss a
+        # real app whose code is in a plain folder or a top-level module (C3 audit M2).
+        shutil.copytree(source_path, dst, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+    else:
+        dst.mkdir(parents=True, exist_ok=True)
+        shutil.copy(source_path, dst / "app.py")
     # Copy the app's LOCAL first-party packages (the wrapper `M`) that live next to
     # app.py. An LLM-generated transitive wrapper is a local package (e.g.
     # `config_ingest/`), NOT installed in site-packages, so without this the taint
@@ -126,7 +133,7 @@ def _stage_transitive_source_root(dst: Path, source_path: Path, site_packages: P
     # (The shipped seed's M was a real pip package, so it came in via site-packages;
     # this handles the synthesized-wrapper case.)
     app_dir = source_path.parent
-    for entry in app_dir.iterdir():
+    for entry in ([] if source_path.is_dir() else app_dir.iterdir()):
         if (entry.is_dir() and entry.name != "__pycache__"
                 and (entry / "__init__.py").exists()):
             link = dst / entry.name

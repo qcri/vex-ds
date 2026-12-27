@@ -367,12 +367,14 @@ def verify(
                                detail=lib_detail)
     stat_venv = (seed.verification.v_stat.engine in REACH_ENGINES
                  and getattr(sandbox, "venv_dir", None) is not None)
-    # A transitive seed's V_stat stages app.py, the app's own packages beside it (the
-    # mutated files of a real app among them) and the installed closure itself
-    # (`stat._stage_transitive_source_root`); it takes app.py's path, not a copy of
-    # the files (dtale's VCNIEP mutant, 2026-11-10).
+    # V_stat reads the program V_spec checked. A provided app: all of its own files
+    # (mutated for a mutant), for a transitive seed too, staged beside the installed
+    # closure (`stat._stage_transitive_source_root`): app.py is often only its launch
+    # glue (C3 audit M2). A synthesized program: app.py, and for a transitive seed the
+    # wrapper packages beside it and the closure.
+    stat_files = staged_app_files(sandbox.workdir) if provided else None
     stat_res = _v_stat_on(
-        src_path, app_files if stat_source_root is None else None,
+        src_path, stat_files,
         seed.verification.v_stat,
         expect_alert=expect_affected or vcnp_check,
         justification=justification if not expect_affected and not vcnp_check else None,

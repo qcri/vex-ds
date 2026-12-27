@@ -504,33 +504,43 @@ def test_a_refused_cnp_names_what_pip_check_found(monkeypatch):
                               "s3fs 2024.9.0 requires fsspec==2024.9.0.*, which is not installed.")
 
 
-def test_a_transitive_apps_v_stat_keeps_app_py_when_it_reads_the_closure(tmp_path, monkeypatch):
-    """dtale, 2026-11-10: the closure staging copies app.py as a file and the app's
-    packages beside it, so it gets app.py's path, not a folder of copies."""
+def _transitive_v_stat_sees(tmp_path, monkeypatch, files: dict, *, expect_affected: bool):
+    """The files V_stat is given for a provided transitive app that reads the closure, and
+    the source root it gets: (sorted relative paths, source_root)."""
     from vexds.verify import gate
     monkeypatch.setattr(gate, "_sandbox_site_packages", lambda sb: tmp_path / "site")
     seed = _seed("dtale")
     seed = seed.model_copy(update={"verification": seed.verification.model_copy(update={
         "v_stat": seed.verification.v_stat.model_copy(update={"engine": "codeql"})})})
-    for rel, text in {**DTALE, "poc.py": "x = 1\n"}.items():
+    for rel, text in {**files, "poc.py": "x = 1\n"}.items():
         p = tmp_path / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
     seen = {}
-    monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: seen.update(path=path, root=kw.get(
-        "source_root")) or gate.VStatResult(ok=True, rule="r", issues_for_rule=0, raw={}, detail=""))
+
+    def fake_v_stat(path, spec, **kw):
+        seen.update(files=sorted(q.relative_to(path).as_posix() for q in path.rglob("*.py"))
+                    if path.is_dir() else [path.name], root=kw.get("source_root"))
+        return gate.VStatResult(ok=True, rule="r", issues_for_rule=0, raw={}, detail="")
+    monkeypatch.setattr(gate, "v_stat", fake_v_stat)
     monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyarrow==13.0.0\n")
+    monkeypatch.setattr(gate, "v_spec_through_m", lambda *a, **k: SimpleNamespace(ok=True))
     gate.verify(SimpleNamespace(workdir=tmp_path, backend="host", venv_dir=None, python=None), seed,
-                DTALE_APP, expect_affected=False,
-                justification=VexJustification.vulnerable_code_not_in_execute_path)
-    assert seen["path"] == tmp_path / "app.py" and seen["root"] == tmp_path / "site"
+                DTALE_APP, expect_affected=expect_affected,
+                justification=None if expect_affected else VexJustification.vulnerable_code_not_in_execute_path)
+    return seen["files"], seen["root"]
 
 
-# --------------------------------------------------------------------------
-# vex-ds-v4-07's pre-review of #109 (.claude/review-109-pre.md)
-# --------------------------------------------------------------------------
+@pytest.mark.parametrize("expect_affected", [True, False], ids=["affected", "mutant"])
+def test_a_transitive_apps_v_stat_reads_all_its_files_with_the_closure(tmp_path, monkeypatch, expect_affected):
+    """C3 audit M2: a provided transitive app's V_stat gets all of the app's own files, not
+    app.py and the packages beside it. Code in a folder without __init__.py and a top-level
+    module beside app.py are part of the program; the PoC is not."""
+    files = {**DTALE, "server/routes.py": DTALE_VIEWS, "helpers.py": DTALE_OTHER}
+    seen, root = _transitive_v_stat_sees(tmp_path, monkeypatch, files, expect_affected=expect_affected)
+    assert seen == sorted(files) and root == tmp_path / "site"
 
 
 def _titiler_reader(change):
