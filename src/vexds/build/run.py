@@ -58,8 +58,8 @@ from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supporte
 from vexds.build.strip_comments import CommentStripRefused, strip_comments  # noqa: E402
 from vexds.sandbox import SEED_LOCK_FILE, open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
-#: blame() of a verdict V_dyn refused before any run (the seed's chain incomplete, its class
-#: with no row): neither target can fix it, so the seed's SYNTH stops (rej_blamed `seed`).
+#: blame() of a verdict whose cause is the seed's own fault (`rejection.seed_cause`): neither
+#: target can fix it, so the seed's SYNTH stops (rej_blamed `seed`).
 TARGET_SEED = "seed"
 from vexds.build import feedback as fb  # noqa: E402
 from vexds.build.synth import (SynthResult, TargetProvenance, choose_wrapper_name,  # noqa: E402
@@ -221,9 +221,9 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
     wiki/decisions/2026-09-30-synth-targets.md).
 
     With --reuse-app (`reuse_root`), the PoC is the one a previous build admitted
-    (<reuse_root>/<seed_id>/shared/poc.py), recorded as `reused` with its sha256, and no
-    model is called, even when the gate rejects it; the app is still staged from the
-    seed, as it was in that build."""
+    (<reuse_root>/<seed_id>/shared/poc.py), recorded with that build's record of it
+    (`_reused`; its path and sha256 go to the attempt record), and no model is called, even when the gate rejects it;
+    the app is still staged from the seed, as it was in that build."""
     app_py = (sandbox.workdir / "app.py").read_text()
     script = sandbox.workdir / "poc.py"
     poc_prov = TargetProvenance.staged()
@@ -237,7 +237,7 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
         reused_text = src_poc_py.read_text()
         script.write_text(reused_text)
         reused_sha = hashlib.sha256(reused_text.encode()).hexdigest()
-        poc_prov = TargetProvenance.reused(_recorded_path(reuse_root))
+        poc_prov = _reused(Path(reuse_root), seed.seed_id, TARGET_POC)
         reused_from = _recorded_path(src_poc_py, reuse_root)
     poc_py = script.read_text() if script.is_file() else None
     if poc_py is None and retry_poc > 0:
@@ -300,14 +300,14 @@ def blame(v) -> str:
     `rejection.blamed_by` blames for V_dyn's deciding cause (`rejection.deciding_cause`, the
     attempt's rej_cause) and the attack run's effect: the consumer -> the app, the PoC ->
     the PoC. The table (`rejection.BLAMED_BY_CAUSE`) holds the decisions (12-22, 12-23): a
-    missing effect, an acting PoC, the chain stopping inside a sound P with no effect, or a
-    harmless input that misses the chain blame the PoC; an effect before the sink, the
-    chain stopping inside P with an effect, or P failing the harmless input, the app. No
-    deciding cause: the PoC. A verdict V_dyn refused before any run (`chain_incomplete`,
-    `no_row`: nothing ran) blames the seed, `TARGET_SEED`, before anything else: its cause
-    is the refusal (`rejection.synth_cause`), not V_spec, and not an app that never
-    started."""
-    if getattr(v.v_dyn, "refused", None):
+    missing effect, an acting PoC, the chain stopping inside a sound P with no effect
+    blame the PoC; an effect before the sink, the chain stopping inside P with an effect, P
+    not calling api_c on the harmless input or failing it, the app. No
+    deciding cause: the PoC. A cause that is the seed's own fault (`rejection.seed_cause`: a
+    refusal before any run, `chain_incomplete` or `no_row`, or api_c, F_c or H_c with no point
+    in Lib) blames the seed, `TARGET_SEED`, before anything else: it is the attempt's cause
+    (`rejection.synth_cause`), not V_spec, and not an app that never started."""
+    if rejmod.seed_cause(v.v_dyn.causes) is not None:
         return TARGET_SEED
     if not v.v_spec.ok:
         return TARGET_APP
@@ -894,10 +894,11 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                         poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v),
                         blamed=rejmod.blamed(rec["blame"]))
                 if rec["blame"] == TARGET_SEED:
-                    # V_dyn refused the seed before any run: no app or PoC can change
-                    # that, so no retry is paid for (recorded above with its cause).
-                    log.warning("  attempt %d.%d: V_dyn refused the seed (%s); the seed stops",
-                                a, b, v.v_dyn.refused)
+                    # V_dyn refused the seed, or a chain point it names cannot be located in Lib: no app or
+                    # PoC can change that, so no retry is paid for (recorded above with its
+                    # cause).
+                    log.warning("  attempt %d.%d: the seed is at fault (%s); it stops",
+                                a, b, rejmod.seed_cause(v.v_dyn.causes))
                     return {"attempts": attempts, "synth": None, "aff_verdict": None,
                             "state": None}
                 why = fb.retry_feedback(v, rec["blame"], seed)
@@ -1176,6 +1177,20 @@ def _recorded_path(path: Path, anchor: Path | None = None) -> str:
     return str(Path(rel.name))
 
 
+def _reused(reuse_root: Path, seed_id: str, target: str) -> TargetProvenance:
+    """--reuse-app: the provenance of `target`, copied from <reuse_root>/<seed_id>: the
+    record that build's synth sample.json holds for it, unchanged, so the reused
+    program's record is the generating build's (null fields when that build kept none;
+    wiki/decisions/2026-12-03-carry-provenance.md). Where the code came from stays in
+    the attempt's `reused_from` in metrics.json."""
+    sample = progstore.find_program_dir(reuse_root / seed_id, "synth") / progstore.SAMPLE_FILE
+    entry = None
+    if sample.is_file():
+        prov = json.loads(sample.read_text()).get("provenance") or {}
+        entry = (prov.get("synth") or {}).get(target)
+    return TargetProvenance.reused(entry)
+
+
 #: The pyproject.toml the builder gives SYNTH's wrapper M: M declares L, so the
 #: dependency graph reads app -> M -> L (handoff/2026-11-05-transitive-m-as-dependency).
 #: Every M is version 1.0; which M an image runs is in its tag (sandbox.app_closure_key).
@@ -1416,9 +1431,9 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     was a script has no shared/poc.py and cannot be reused. The closure is COPIED into this run's out_dir and the seed
     retargeted at the copy, exactly like _generate_transitive_closure.
 
-    Nothing was generated in this run, so both targets are recorded as `reused`
-    and named after the dataset they came from (decision 6) -- not as the frozen
-    run's model. Token counts are zero (no new LLM call).
+    Nothing was generated in this run: each target keeps the record of the build
+    that generated it, unchanged (`_reused`); a provided app is `staged`, as a fresh
+    build writes it. Token counts are zero (no new LLM call).
 
     Admission is NOT inherited: the copy is re-verified expect_affected under
     the CURRENT gate. On failure `synth` is None, the copy is removed and `seed`
@@ -1438,11 +1453,13 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
                              src_deps if src_deps.is_dir() else None)
     gen_code = progstore.store_path(out_dir, progstore.STORE_D, "synth") / progstore.CODE_DIR
     app_py = (gen_code / "app.py").read_text()
-    origin = _recorded_path(reuse_root)
+    # A real project is staged from its seed, whatever the reused build recorded.
+    app_prov = (TargetProvenance.staged() if is_provided_app(seed)
+                else _reused(reuse_root, seed.seed_id, TARGET_APP))
     synth = SynthResult(
         app_files={"app.py": app_py}, poc_py=poc_py,
-        per_target={TARGET_APP: TargetProvenance.reused(origin),
-                    TARGET_POC: TargetProvenance.reused(origin)})
+        per_target={TARGET_APP: app_prov,
+                    TARGET_POC: _reused(reuse_root, seed.seed_id, TARGET_POC)})
 
     rec = {"attempt": 0, "ok_synth": True, "admitted": False, "synth_s": 0.0,
            "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
@@ -1484,7 +1501,8 @@ def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None
     the model, so the mutations can be rebuilt on the same parents through
     `vexds build` (#57 review, point 8). Admission is NOT inherited: the copy is
     re-verified expect_affected under the CURRENT gate. Returns the same shape as
-    synth_with_retry; both targets are recorded as `reused` (decision 6)."""
+    synth_with_retry; each target keeps the record of the build that generated it
+    (`_reused`)."""
     frozen = Path(reuse_root) / seed.seed_id
     src_code = progstore.find_program_dir(frozen, "synth") / progstore.CODE_DIR
     src_poc_py = frozen / progstore.SHARED_DIR / "poc.py"
@@ -1499,11 +1517,10 @@ def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None
         dst = sandbox.workdir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(text)
-    origin = _recorded_path(reuse_root)
     synth = SynthResult(
         app_files=app_files, poc_py=src_poc_py.read_text(),
-        per_target={TARGET_APP: TargetProvenance.reused(origin),
-                    TARGET_POC: TargetProvenance.reused(origin)})
+        per_target={TARGET_APP: _reused(Path(reuse_root), seed.seed_id, TARGET_APP),
+                    TARGET_POC: _reused(Path(reuse_root), seed.seed_id, TARGET_POC)})
     _stage_poc(sandbox, synth)
     t = time.monotonic()
     v = verify(sandbox, seed, synth.app_py, expect_affected=True)
@@ -1789,7 +1806,8 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                    fixed_run_on=fixed_run_on)
 
         # ---- status-changing mutations + their obfuscations ----
-        # Transitive (P->M->L) seeds mutate the WRAPPER file M, not app.py. Cache
+        # Transitive (P->M->L) seeds with M in the workdir mutate the WRAPPER file M, not
+        # app.py (VCCA excepted: P's call of M.f). Cache
         # M's pristine (rel_path, content) so every mutation transforms a clean
         # copy; each mutant stages its mutated M into the shared sandbox workdir
         # for verification and RESETS it afterwards (see the finally below).

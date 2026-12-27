@@ -36,6 +36,20 @@ def main(scenario, path):
         g = chainlib.gen_lines(path)
         next(g)
         g.close()
+    elif scenario == "throw":
+        g = chainlib.core.catcher(3)
+        next(g)
+        for _ in range(3):
+            try:
+                g.throw(KeyError("x"))
+            except StopIteration as e:
+                print(e.value)
+        c = chainlib.core.cleaner()
+        next(c)
+        try:
+            c.throw(KeyError("y"))
+        except KeyError:
+            print("left")
     elif scenario == "thread":
         t = threading.Thread(target=chainlib.entry, args=(path,))
         t.start()
@@ -71,6 +85,22 @@ def main(scenario, path):
         aliased = importlib.import_module("chainlib.aliased")
         for x in (1, 2, 3):
             print(aliased.safe_load(x))
+    elif scenario == "outside":
+        from chainlib import reexport
+        print(reexport.outside(1), reexport.outside(2))
+    elif scenario == "c_alias":
+        import pickle
+        from chainlib import reexport
+        print(reexport.c_loads(pickle.dumps(3)))
+    elif scenario == "plain":
+        def mine(x):
+            return x
+        for i in range(5000):
+            mine(i)
+    elif scenario == "patched":
+        import chainother
+        chainlib.patched_in = chainother.helper
+        chainlib.patched_in(1)
     elif scenario == "star":
         print(chainlib.starred(2))
     elif scenario == "count":
@@ -90,6 +120,15 @@ def main(scenario, path):
             chainlib.starred(i)
     elif scenario == "comp":
         print(chainlib.core.run_all([] if path == "none" else ["a", "b"]))
+    elif scenario == "shape":
+        import pickle
+        from chainlib import shapes
+        name, _, runs = path.partition(":")
+        arg = pickle.dumps("x") if name.startswith("c_") else "a"
+        try:
+            getattr(shapes, name)(arg if runs == "1" else "")
+        except (OSError, IndexError, ValueError, pickle.UnpicklingError) as e:
+            print(type(e).__name__)
     elif scenario == "repeat":
         for _ in range(8):
             chainlib.entry(path)

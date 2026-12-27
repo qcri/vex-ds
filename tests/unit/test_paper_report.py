@@ -620,3 +620,7 @@ def test_the_causes_table_has_a_row_for_each_predicate_of_the_affected_row():
     assert set(want) <= set(rejection.BLAMED_BY_CAUSE)
     blamed = {c: b.lower() for c, b, _ in paper.CAUSES}
     assert {c: blamed[c] for c in want} == {c: rejection.BLAMED_BY_CAUSE[c] for c in want}
+    # a C function is in the library but cannot be located (Mohannad's #189 approving review)
+    seeds = [text for c, b, text in paper.CAUSES if c.endswith("_unlocated") and b == "seed"]
+    assert len(seeds) == 4 and all("cannot be located in the library (absent, or no Python code" in t
+                                   for t in seeds)

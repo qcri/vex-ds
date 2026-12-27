@@ -44,14 +44,15 @@ ACTED = {"client": False, "poc_actions": [{"event": "open", "target": "/tmp/x.gz
     (_verdict([("x_a", "Pass_eps_order")], x_a={"eff": ["fs_region"]}), "not_reached"),
     (_verdict([("x_a", "Pass_eps")]), "no_effect"),
     # Exploit not measured (the effect's time unknown)
+    (_verdict([("x_a", "Pass_F_c_unlocated")]), "not_in_lib"),
+    (_verdict([("x_a", "Pass_c_P_unlocated")]), "wrapper_not_traceable"),
+    (_verdict([("x_h", "Pass_c_P_unlocated")]), "wrapper_not_traceable"),
     (_verdict([("x_a", "Pass_eps", "not measured: Eff ...")], x_a={"eff": ["file_delete"]}), "not_measured"),
     # an app that never started fails its harmless run too: not "crashes on the harmless input"
     (_verdict([("x_a", "Pass_recv"), ("x_h", "Pass_recv"), ("x_h", "Ok")], x_a={"started": False},
               x_h={"started": False}), "app_not_started"),
     (_verdict([("x_h", "Pass_recv")], x_h={"delivered": False}), "benign_not_delivered"),
     (_verdict([("x_h", "Pass_api_c")]), "benign_not_reached"),
-    (_verdict([("x_h", "Pass_F_c")]), "benign_off_path"),
-    (_verdict([("x_h", "Pass_H_c_order")]), "benign_off_path"),
     (_verdict(), "other"),
 ])
 def test_each_pattern_rule_in_precedence(verdict, pattern):
@@ -184,9 +185,9 @@ def test_report_on_tiny_dataset(dataset):
     rj.main(args + ["--out", str(out)])
     numbers = json.loads((out / "rejections.json").read_text())
     assert numbers["synth_patterns"]["totals"] == {
-        "v_spec": 0, "chain_incomplete": 0, "app_not_started": 0, "benign_crash": 1, "poc_attacks": 1,
+        "v_spec": 0, "chain_incomplete": 0, "not_in_lib": 0, "wrapper_not_traceable": 0, "app_not_started": 0, "benign_crash": 1, "poc_attacks": 1,
         "poc_not_delivered": 0, "benign_effect": 1, "poc_client_other": 0, "not_reached": 0, "no_effect": 1,
-        "benign_not_delivered": 0, "benign_not_reached": 0, "benign_off_path": 0, "not_measured": 0,
+        "benign_not_delivered": 0, "benign_not_reached": 0, "not_measured": 0,
         "no_path": 0, "other": 0}
     assert numbers["synth_blame"]["synthetic-direct"] == {"poc": 1, "app": 1, "fixed_run": 1}
     assert numbers["consistency"] == []
@@ -426,6 +427,20 @@ def test_an_attempt_only_v_stat_rejected_is_no_path_where_v_stat_gates(mode, pat
     v = _verdict()                                   # every V_dyn probe triggered
     v["verdict"]["v_stat_ok"] = False
     assert rj.classify(v, mode)[0] == pattern
+
+
+def test_an_attempt_copied_from_names_its_build_by_an_absolute_or_a_relative_path(tmp_path):
+    """origin.json holds an absolute path (before 2026-12-03) or one relative to the
+    attempt's own folder (`vexds dataset carry-provenance`, migrate-stores since): both
+    name the same source seed."""
+    src_seed = tmp_path / "freeze" / "seed-a"
+    (src_seed / "rejected" / "attempt-0").mkdir(parents=True)
+    att = tmp_path / "release" / "seed-a" / "D_rej" / "synth.attempt-0"
+    att.mkdir(parents=True)
+    for copied in (str(src_seed / "rejected" / "attempt-0"),
+                   "../../../../freeze/seed-a/rejected/attempt-0"):
+        (att / "origin.json").write_text(json.dumps({"copied_from": copied}))
+        assert rj._copied_from([att]) == src_seed
 
 
 def test_every_cause_of_the_affected_row_has_a_pattern():

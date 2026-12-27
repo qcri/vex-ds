@@ -12,7 +12,8 @@ of a `RunRecord` (wiki/decisions/2026-12-21-vdyn-chain-observations.md, "Observa
     env      Lib in E(P)    Lib's top module can be found when P starts           ①
 
 Not measured. When the collector an observation reads gave nothing (its field of the
-record is None, or the tracer never wrote its `start` event), the function raises
+record is None, or the tracer never wrote its `start` event, or wrote one with the `error`
+that stopped its installation), the function raises
 `NotMeasured(observation, reason)`. It never returns a default: "nothing recorded" is not
 "nothing happened". `rows.check` turns it into a failed predicate that names itself, so
 the sample is rejected (no predicate is ever skipped).
@@ -45,12 +46,15 @@ class Unlocated:
     """A chain point the tracer could not locate: the last `resolve` event of its (role, fn)
     has `found: false`. `stub`: a sink the VCNP mutation removed (its root cause is a
     feature-off stub); `holds_none`: a sink function that was found but holds no call of
-    `harmful_calls` (mlflow's storing function; H_c is located elsewhere)."""
+    `harmful_calls` (mlflow's storing function; H_c is located elsewhere); `pending`: an
+    entry point (or consumer call) that no object was ever bound to: the app may just never
+    have imported it, so it is not known to be missing."""
     role: str
     fn: str
     reason: str
     stub: bool = False
     holds_none: bool = False
+    pending: bool = False
 
     def __str__(self) -> str:
         return f"{self.role} {self.fn}: {self.reason}"
@@ -72,7 +76,8 @@ class Exec:
     blind       the points whose recorded hits ended (the tracer's cap) before `since`:
                 whether they ran from `since` on is not known
     lib_found   Lib's top module was found when P started (Env)
-    sink_located  some sink line (or, with the sink `entry`, a root cause) was located
+    located     the tracer roles with some point located (`sink`: a sink call or, with the
+                sink `entry`, a root cause)
     """
     entry: int | None
     root_cause: dict[str, int]
@@ -83,7 +88,7 @@ class Exec:
     sites_unmeasured: tuple[str, ...] = ()
     blind: tuple[str, ...] = ()
     lib_found: bool = True
-    sink_located: bool = True
+    located: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -121,8 +126,12 @@ def _chain(r: RunRecord, observation: str) -> list[dict]:
         raise NotMeasured(observation, r.skipped)
     if r.chain is None:
         raise NotMeasured(observation, "no chain trace (_vexds_chain.jsonl missing or unreadable)")
-    if not any(e.get("ev") == "start" for e in r.chain):
+    starts = [e for e in r.chain if e.get("ev") == "start"]
+    if not starts:
         raise NotMeasured(observation, "the chain tracer never started (no start event)")
+    failed = next((e for e in starts if e.get("error")), None)
+    if failed is not None:
+        raise NotMeasured(observation, f"the chain tracer failed to install: {failed['error']}")
     return r.chain
 
 
@@ -207,7 +216,7 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
     sites: dict[str, int] = {}
     capped_before: set[tuple[str, str]] = set()
     per_pid: dict[object, dict[tuple, dict]] = {}
-    sink_found = False
+    located: set[str] = set()
     start = next(e for e in events if e.get("ev") == "start")
 
     def first(d: dict, key: str, t: int) -> None:
@@ -230,7 +239,8 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
         kind, t = e.get("ev"), _t(e)
         if kind == "resolve":
             per_pid.setdefault(e.get("pid"), {})[(e.get("role"), str(e.get("fn")))] = e
-            sink_found = sink_found or (e.get("role") == "sink" and bool(e.get("found")))
+            if e.get("found"):
+                located.add(str(e.get("role")))
             continue
         hit = key_of(e)
         if hit is None:
@@ -276,12 +286,12 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
             sites_unmeasured.append(f"{fn}: {e.get('reason', 'not found')}")
             continue
         unresolved.append(Unlocated(role=str(role), fn=fn, reason=str(e.get("reason", "not found")),
-                                    stub=bool(e.get("stub")),
+                                    stub=bool(e.get("stub")), pending=bool(e.get("pending")),
                                     holds_none=role == "sink" and bool(e.get("holds_none"))))
     return Exec(entry=entry, root_cause=root, sink=sink, sites=sites, since=since,
                 unresolved=tuple(unresolved), sites_unmeasured=tuple(sites_unmeasured),
                 blind=blind, lib_found=bool(start.get("lib_found", True)),
-                sink_located=sink_found)
+                located=frozenset(located))
 
 
 def err(r: RunRecord) -> list[ErrorPoint]:

@@ -63,10 +63,11 @@ def test_agents_md_lists_the_lock_and_the_two_rules(seed):
     assert "PyYAML" in md and "5.3.1" in md and "standard library" in md and "app's files" in md
 
 
-def test_the_opencode_config_turns_off_skill_and_question_and_reads_the_key_from_env():
+def test_the_opencode_config_turns_off_skill_question_and_task_and_reads_the_key_from_env():
     c = B.opencode_config("m1")
     assert c["enabled_providers"] == ["qcri"]         # not OpenCode's own openai provider
-    assert c["model"] == "qcri/m1" and c["tools"] == {"skill": False, "question": False}
+    # task: a subagent's tokens are in a session of its own, which the totals would miss
+    assert c["model"] == "qcri/m1" and c["tools"] == {"skill": False, "question": False, "task": False}
     assert c["permission"]["bash"] == c["permission"]["edit"] == "allow"
     opts = c["provider"]["qcri"]["options"]
     assert opts == {"baseURL": "{env:OPENAI_BASE_URL}", "apiKey": "{env:OPENAI_API_KEY}"}
@@ -79,6 +80,7 @@ def test_the_image_drops_vs_code_and_runs_opencode_as_a_plain_user():
     rm = next(line for line in d.splitlines() if line.startswith("RUN rm -rf"))
     assert all(p in rm for p in B.V_PATHS)
     assert f"USER {B.AGENT_USER}" in d and "opencode.json" in d and "models.json" in d
+    assert "procps" in d                              # pkill, so agents need no /proc scans
 
 
 # ------------------------------------------------------------------ the post-session check
@@ -285,6 +287,45 @@ def test_a_transitive_seed_runs_over_its_stored_closure(harness):
     assert (out / "D/synth/sample.json").is_file()
 
 
+def test_a_direct_seed_uses_the_lock_stored_with_its_app(harness, monkeypatch, tmp_path):
+    """V's image installs the versions the app was admitted with, not today's: both the sandbox
+    and the freeze get the stored lock. Without one, the seed resolves as before."""
+    frozen = []
+    real = run._freeze_dependencies
+
+    def freeze(seed, stage):
+        frozen.append(seed.library.lockfile)
+        return real(seed, stage)
+    monkeypatch.setattr(run, "_freeze_dependencies", freeze)
+    stored = tmp_path / "rebuild" / SEED_ID / "shared" / "requirements.lock"
+    stored.parent.mkdir()
+    stored.write_text("pyyaml==5.3.1\n")
+    o, runner, _, _ = harness([write_poc(GOOD_POC)], [_verdict(admitted=True)])
+    assert o.status == "admitted"
+    assert runner.judged.library.lockfile == str(stored.resolve()) and frozen == [str(stored.resolve())]
+
+
+def test_a_direct_seed_without_a_stored_lock_resolves_as_before(harness):
+    _, runner, _, _ = harness([write_poc(GOOD_POC)], [_verdict(admitted=True)])
+    assert runner.judged.library.lockfile is None
+
+
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "no-record"])
+def test_the_app_keeps_the_record_of_the_build_that_wrote_it(harness, tmp_path, recorded):
+    """As --reuse-app does (#182): the sample says which model and prompt wrote the given app;
+    every field is null when that build kept no record."""
+    record = {"prompt_id": "rho_app_v1", "model": "claude-opus-4-6", "version": 3,
+              "prompt_sha": "ab12", "temperature": None}
+    if recorded:
+        (tmp_path / "rebuild" / SEED_ID / "synth" / "sample.json").write_text(
+            json.dumps({"provenance": {"synth": {"app": record}}}))
+    o, _, _, out = harness([write_poc(GOOD_POC)], [_verdict(admitted=True)])
+    assert o.status == "admitted" and o.metrics["app_from"] == "rebuild"
+    synth = json.loads((out / "D" / "synth" / "sample.json").read_text())["provenance"]["synth"]
+    assert synth["app"] == (record if recorded else dict.fromkeys(record))
+    assert synth["poc"]["prompt_id"] == "baseline-opencode" and synth["poc"]["model"] == "m1"
+
+
 def test_an_agent_that_edits_the_wrapper_is_refused_before_v(harness):
     def edit(work):
         (work / "config_ingest" / "__init__.py").write_text(T_M + "# x\n")
@@ -440,7 +481,7 @@ def test_the_runner_reads_errors_and_tokens_from_the_export(tmp_path, monkeypatc
         def __init__(self, cmd, stdout, **kw):
             stdout.write(json.dumps({"type": "text", "sessionID": "ses_1"}) + "\n")
 
-        def communicate(self, timeout=None):
+        def communicate(self, input=None, timeout=None):
             return None, ""
     monkeypatch.setattr(B.subprocess, "Popen", Proc)
     monkeypatch.setattr(B.OpenCodeRunner, "export", lambda self, sid: record)
@@ -940,3 +981,97 @@ def test_the_cli_flow_full_needs_no_reuse_app(monkeypatch, tmp_path, argv, ok):
         return
     assert B.main([SEED_ID, "--out", str(tmp_path / "o"), *argv]) == 0
     assert calls and calls[0]["tries"] == B.TRIES_FULL and calls[0]["timeout_s"] == 30 * 60
+
+
+# ------------------------------------------------------------------ #195 review fixes
+
+@pytest.mark.parametrize("code", [
+    "try:\n    import ujson as json\nexcept ImportError:\n    import json\n",
+    "try:\n    import requests\nexcept (ImportError, OSError):\n    requests = None\n",
+    "try:\n    from requests import get\nexcept ModuleNotFoundError:\n    get = None\n",
+    "def f():\n    try:\n        import requests\n    except Exception:\n        return None\n",
+], ids=["alias", "tuple", "from", "nested"])
+def test_an_optional_import_is_left_to_v(code):
+    assert B.import_problems(code, frozenset()) == []
+
+
+@pytest.mark.parametrize("code", [
+    "try:\n    import requests\nexcept KeyError:\n    pass\n",          # does not catch the import
+    "try:\n    pass\nexcept ImportError:\n    import requests\n",      # in the handler: runs bare
+], ids=["other-error", "in-handler"])
+def test_an_import_a_try_does_not_guard_is_still_refused(code):
+    assert "`requests`" in " ".join(B.import_problems(code, frozenset()))
+
+
+def test_the_app_is_put_back_before_every_session(harness):
+    seen = []
+
+    def edit_app(work):
+        (work / "app.py").write_text(APP + "print('debug')\n")
+        (work / "poc.py").write_text(GOOD_POC)
+
+    def poc_only(work):
+        seen.append((work / "app.py").read_text())
+        (work / "poc.py").write_text(GOOD_POC + "# 2\n")
+    o, runner, verified, _ = harness([edit_app, poc_only], [_verdict(admitted=True)])
+    assert seen == [APP]                              # the edit was undone before session 1
+    assert o.status == "admitted" and o.tries == 2 and verified == [GOOD_POC + "# 2\n"]
+    assert "put back as given" in runner.prompts[1]   # the edit still cost its try
+
+
+def _killed_first(monkeypatch, kills):
+    real, left = FakeRunner.run, [kills]
+
+    def run_(self, n, prompt):
+        s = real(self, n, prompt)
+        if left[0]:
+            left[0] -= 1
+            s.status, s.exit_code = "killed", 137
+        return s
+    monkeypatch.setattr(FakeRunner, "run", run_)
+
+
+def test_a_killed_session_runs_again_without_using_a_try(harness, monkeypatch):
+    _killed_first(monkeypatch, 1)
+    o, runner, verified, _ = harness([lambda w: None, write_poc(GOOD_POC)], [_verdict(admitted=True)])
+    assert o.status == "admitted" and o.tries == 1 and verified == [GOOD_POC]
+    assert [s["status"] for s in o.sessions] == ["killed", "ok"]          # both sessions are counted
+    assert runner.prompts[0] == runner.prompts[1]                        # the same task again
+    assert o.metrics["totals"]["sessions"] == 2 and o.metrics["totals"]["tokens_in"] == 200
+
+
+def test_a_session_killed_twice_in_a_row_ends_the_seed_as_an_error(harness, monkeypatch):
+    _killed_first(monkeypatch, 2)
+    o, runner, verified, out = harness([lambda w: None] * 2, [])
+    assert o.status == "error" and "killed" in o.detail and verified == []
+    assert not (out / "D_rej").exists()
+
+
+@pytest.mark.parametrize("rc,status", [(137, "killed"), (143, "killed"), (1, "failed"), (0, "ok")])
+def test_the_runner_sends_the_prompt_on_stdin_and_names_a_kill(tmp_path, monkeypatch, rc, status):
+    seen = {}
+
+    class Proc:
+        returncode = rc
+
+        def __init__(self, cmd, stdin, stdout, **kw):
+            seen["cmd"], seen["stdin"] = cmd, stdin
+
+        def communicate(self, input=None, timeout=None):
+            seen["input"] = input
+            return None, "Killed"
+    monkeypatch.setattr(B.subprocess, "Popen", Proc)
+    (tmp_path / "h").mkdir()
+    s = B.OpenCodeRunner("img", tmp_path / "w", tmp_path / "h", model="m1").run(0, "kill app.py PROMPT")
+    assert s.status == status and seen["input"] == "kill app.py PROMPT"
+    assert seen["stdin"] == B.subprocess.PIPE and "-i" in seen["cmd"]
+    assert not any("PROMPT" in a for a in seen["cmd"])                   # not on the command line
+    i = seen["cmd"].index("--memory")
+    assert seen["cmd"][i + 1] == B.MEMORY == "8g"
+
+
+def test_a_log_cut_inside_a_character_is_still_read(tmp_path):
+    log = tmp_path / "s.jsonl"
+    log.write_bytes(json.dumps({"type": "text", "sessionID": "ses_1"}).encode() + b"\n{\"type\": \"text\", \"t\": \"\xc3")
+    assert B._first_session_id(log) == "ses_1"
+    assert B.session_problem(log) is None

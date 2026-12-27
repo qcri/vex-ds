@@ -18,10 +18,9 @@ import pytest
 
 from vexds.cli.commands import COMMANDS
 from vexds.sandbox import docker as dockersandbox
-from vexds.spec.models import AppSpec, LibraryFunction, load_seed
+from vexds.spec.models import AppSpec, load_seed
 from vexds.verify import audit
 from vexds.verify.chain.record import DriverRecord, EffectEvent, RunRecord
-from vexds.verify.chain.seedchain import chain_problem
 
 REPO = Path(__file__).resolve().parents[2]
 SPEC = REPO / "datasets/paper10-direct/spec/seeds"
@@ -35,18 +34,10 @@ def _seed_dir(ds: Path, seed_id: str, *, fixed=None, status="affected", app=None
               admission=None) -> Path:
     """A built seed as the store layout keeps it, from the repo's spec, with the fixed
     version the paper build had (none) unless `fixed` is given; `admission`: P_s's answer
-    to the harmless input recorded at admission in its sample.json (none by default). A
-    spec seed whose chain is incomplete (pyyaml-cve-2017-18342 names no root cause) gets
-    api_c's own def as its root cause, entered as the sink."""
+    to the harmless input recorded at admission in its sample.json (none by default)."""
     seed = load_seed(SPEC / seed_id)
     lib = seed.library.model_copy(update={"fixed_version": fixed, "fixed_commit": None})
     seed = seed.model_copy(update={"library": lib, "app": app})
-    if chain_problem(seed):
-        loc = seed.cve.location
-        head, _, name = loc.fq_call.rpartition(".")
-        loc = loc.model_copy(update={"vulnerable_functions": [LibraryFunction(
-            file=f"{loc.module.replace('.', '/')}/__init__.py", function=name)], "harmful_calls": "entry"})
-        seed = seed.model_copy(update={"cve": seed.cve.model_copy(update={"location": loc})})
     d = ds / seed_id
     (d / "D" / "synth" / "code").mkdir(parents=True)
     (d / "shared").mkdir()
@@ -214,6 +205,25 @@ def test_effect_persists(tmp_path, docker):
     row = _one(tmp_path, docker, PY, harmless_run(), {**harmless_run(), "x_a": attack(True)})
     assert (row["outcome"], row["cause"]) == ("effect_persists", None)
     assert row["evidence"]["attack"]["eff"] is True
+
+
+@pytest.mark.parametrize("client", ["acted", "not measured"])
+def test_an_effect_the_poc_may_have_caused_itself_is_no_reading(tmp_path, docker, client):
+    """Mohannad's #189 review, 4: Client was applied to the affected image's attack only, so
+    an effect the PoC made itself on Lib@fix counted as one the fix let through."""
+    att = attack(True, acted=client == "acted")
+    if client == "not measured":
+        att["poc_actions"] = None
+    row = _one(tmp_path, docker, PY, harmless_run(), {**harmless_run(), "x_a": att})
+    assert (row["outcome"], row["cause"], row["stopped_at"]) == (None, "no_reading", "step 2")
+    assert row["no_reading_image"] == "fixed" and row["evidence"]["attack"]["eff"] is True
+    assert row["evidence"]["attack"]["client"] is (False if client == "acted" else None)
+    # The report still adds up: one seed, no verdict, one cause.
+    from vexds.evaluate.metrics import fixed_audit
+    counts = fixed_audit.counts([row])
+    assert (counts["seeds"], counts["with_verdict"]) == (1, 0)
+    assert sum(counts["no_verdict"].values()) == counts["no_verdict"]["no_reading"] == 1
+    assert fixed_audit.csv_row("k", row)["client"] == (False if client == "acted" else "")
 
 
 @pytest.mark.parametrize("kw", [dict(entry_t=None), dict(entry_t=50), dict(delivered=False)])

@@ -68,6 +68,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
     "dataset": [
         ("merge", "vexds.store.merge:main",
          "Merge several built datasets into one folder (copies; ids kept, collisions refused)."),
+        ("carry-provenance", "vexds.store.carry_provenance:main",
+         "Copy a dataset with the generation records of its reused consumers and PoCs carried in."),
     ],
     "audit": [
         ("fixed", "vexds.verify.audit:main",

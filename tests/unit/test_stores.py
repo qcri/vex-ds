@@ -21,7 +21,7 @@ from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.store import db as dbmod
 from vexds.store import progstore
 from vexds.store import rejection
-from vexds.store.migrate_stores import _seed_dirs, migrate
+from vexds.store.migrate_stores import _seed_dirs, copied_from, migrate
 from vexds.verify.dyn import OldVerdict
 from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
 from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
@@ -168,7 +168,6 @@ def test_the_synth_checks_are_the_affected_row_of_table_2():
     ([("x_a", "Pass_H_c")], {"eff": ["fs_region"]}),
     ([("x_h", "Ok")], {}),
     ([("x_h", "notEff")], {}),
-    ([("x_h", "Pass_H_c")], {}),                          # the harmless input misses the sink
 ])
 def test_the_blame_of_a_cause_is_synths(failed, x_a):
     """A cause blames the target SYNTH regenerates (build.run.blame) for the same verdict."""
@@ -561,8 +560,10 @@ def test_attempts_from_a_freeze_fill_a_rebuild_that_reused_its_apps(tmp_path):
     # 2 rejected programs + 1 refused + 1 copied attempt + the attempt of the seed only FREEZE has
     assert counts["D_rej"] == 5
     copied = tmp_path / "new2" / sd.name / "D_rej" / "synth.attempt-3"
-    assert json.loads((copied / "origin.json").read_text()) == {
-        "copied_from": str((freeze / sd.name / "rejected" / "attempt-3").resolve())}
+    # relative to the attempt's folder: no host path in the dataset (2026-12-03, M7)
+    rel = json.loads((copied / "origin.json").read_text())["copied_from"]
+    assert not Path(rel).is_absolute()
+    assert copied_from(copied).resolve() == (freeze / sd.name / "rejected" / "attempt-3").resolve()
     failed = tmp_path / "new2" / "failed-seed"
     assert sorted(p.name for p in failed.iterdir()) == ["D_rej"]      # no metrics.json
     assert (failed / "D_rej" / "synth.attempt-0" / "origin.json").is_file()
