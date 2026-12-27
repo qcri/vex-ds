@@ -467,16 +467,13 @@ class VStatSpec(BaseModel):
     # Requires the `codeql` CLI (and pyre for Pysa) on PATH; if absent, v_stat
     # returns ok=False with a clear detail rather than crashing.
     engine: Literal["bandit", "semgrep", "codeql"] = "bandit"
-    # Admission role of V_stat, set by who wrote the program
-    # (wiki/decisions/2026-11-25-full-runs-and-vstat-rule.md; checked when a v2
-    # seed loads, `spec.v2.vstat_mode_for`):
-    #   "hard" (default), every synthesized program: V_stat must pass for
-    #     admission (V_spec ∧ V_stat ∧ V_dyn).
-    #   "advisory", every provided program (a real project, whose code we do not
-    #     choose): V_stat is still RUN and recorded, but not REQUIRED for admission
-    #     (admission = V_spec ∧ V_dyn).
-    # Stored seed.json files of earlier builds may carry "advisory" on a
-    # synthesized seed (a per-seed choice until 2026-11-25); they still load.
+    # Admission role of V_stat. "hard" (default): V_stat must pass for admission
+    # (V_spec ∧ V_stat ∧ V_dyn), for every program, synthesized or provided
+    # (wiki/decisions/2026-12-27-vstat-gates-provided-apps.md; checked when a v2 seed
+    # loads, `spec.v2.vstat_mode_for`). "advisory": V_stat is run and recorded but not
+    # required. A v2 seed never sets it now; stored seed.json files of earlier builds
+    # carry it (a per-seed choice until 2026-11-25, every provided app until
+    # 2026-12-27) and still load as built.
     mode: Literal["hard", "advisory"] = "hard"
 
     @model_validator(mode="after")

@@ -41,6 +41,8 @@ stores, it lands in `D_rej`).
 
 ## 2. When V_stat gates admission
 
+> **Replaced on 2026-12-27** by [2026-12-27-vstat-gates-provided-apps](2026-12-27-vstat-gates-provided-apps.md): V_stat gates a provided app too.
+
 - **Synthesized program** (`consumer: synthesized`): V_stat always gates. `v_stat.mode` must be `hard`.
 - **Provided program** (`consumer: provided`, a real project): V_stat is run and recorded but never gates.
   `v_stat.mode` must be `advisory`.

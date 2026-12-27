@@ -423,9 +423,11 @@ class VDyn(_Strict):
 
 
 def vstat_mode_for(consumer: str) -> str:
-    """`v_stat.mode` a seed must declare: `hard` (V_stat gates admission) for a synthesized
-    program, `advisory` (run and recorded, never gating) for a provided one (2026-11-25)."""
-    return "advisory" if consumer == "provided" else "hard"
+    """`v_stat.mode` a seed must declare: `hard`, V_stat gates admission, for a synthesized
+    and a provided program alike. The only difference between the two is that we provide
+    the app (decisions/2026-12-27-vstat-gates-provided-apps, which replaces the 2026-11-25
+    rule that made a provided app's V_stat `advisory`)."""
+    return "hard"
 
 
 class VStat(_Strict):
@@ -511,13 +513,13 @@ class SeedBundle(BaseModel):
             if j not in allowed:
                 raise ValueError(f"no built form for {j} in mutation profile {profile} "
                                  "(resources/mutation_profiles.yaml)")
-        # V_stat gates every synthesized program and no provided one: the mode follows
-        # the consumer, it is not a per-seed choice (decisions/2026-11-25-full-runs-and-vstat-rule).
+        # V_stat gates every program, synthesized or provided: the mode is not a per-seed
+        # choice (decisions/2026-12-27-vstat-gates-provided-apps).
         want = vstat_mode_for(self.synth.consumer)
         if self.verification.v_stat.mode != want:
             raise ValueError(f"verification.yaml: v_stat.mode is {self.verification.v_stat.mode}, but "
-                             f"consumer: {self.synth.consumer} requires {want} (V_stat gates a synthesized "
-                             "program, and is recorded only for a provided one)")
+                             f"consumer: {self.synth.consumer} requires {want} (V_stat gates every "
+                             "program, synthesized or provided)")
         return self
 
     # --- derived values the pipeline consumes -------------------------------

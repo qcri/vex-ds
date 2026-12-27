@@ -113,9 +113,9 @@ def _provided(s, transitive=False):
 
 
 def _make_provided(edit, transitive=False):
-    """The seed as a provided app: V_stat is recorded only (2026-11-25-full-runs-and-vstat-rule)."""
+    """The seed as a provided app. V_stat gates it as it gates a synthesized one, so the
+    verification block is unchanged (2026-12-27-vstat-gates-provided-apps)."""
     edit("synth", lambda s: _provided(s, transitive))
-    edit("verification", lambda v: v["v_stat"].update(mode="advisory"))
 
 
 def _cli(s):
