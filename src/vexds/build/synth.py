@@ -234,10 +234,13 @@ class TargetProvenance:
     `prompt_id`, `version`, `prompt_sha`, `model` and `temperature` are what
     `sample.json` records (decision 6; P11 and P13 of the alignment review: one
     record shape, shared with the harvester). A target that no model wrote in
-    this run is a plain marker, never a fake model call:
-    `staged` (a committed fixture) or `reused` (copied from an older dataset,
-    named in `origin`). `backend` and the token counts are for the build's own
-    metrics and the DB run row; they are not written to the sample.
+    this run is `staged` (a committed fixture or a provided app), or reused from
+    an older dataset: then it is the record of the build that generated it, as
+    that build wrote it (`record`, `generation_record`), and a field that build did
+    not record is null (wiki/decisions/2026-12-03-carry-provenance.md). Where it
+    came from is in the build's metrics.json, not in the sample. `backend` and the
+    token counts are for the build's own metrics and the DB run row; they are not
+    written to the sample.
     """
 
     prompt_id: str
@@ -245,31 +248,59 @@ class TargetProvenance:
     backend: str | None = None
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
-    origin: str | None = None
     version: int | None = None
     prompt_sha: str | None = None
     #: Sent temperature; None = not sent (the backend's default), recorded as such.
     temperature: float | None = None
+    #: A reused target's record as the build that generated it wrote it
+    #: (`generation_record`); written to the sample as is.
+    record: dict | None = None
 
     @classmethod
     def staged(cls) -> "TargetProvenance":
         return cls(prompt_id="staged", model=None, backend="staged")
 
     @classmethod
-    def reused(cls, origin: str) -> "TargetProvenance":
-        return cls(prompt_id="reused", model=None, backend="reused", origin=origin)
+    def reused(cls, entry: dict | None = None) -> "TargetProvenance":
+        """A target copied from an older dataset, whose sample recorded `entry` for
+        it: a generation record is carried unchanged, so the reused program's record
+        is the generating build's; a staged fixture stays staged; anything else (no
+        sample, or the `reused` marker of a build before 2026-12-03) is a record
+        whose every field is null (unknown)."""
+        if isinstance(entry, dict) and entry.get("prompt_id") == "staged":
+            return cls.staged()
+        record = generation_record(entry) or dict(NULL_RECORD)
+        return cls(prompt_id=record["prompt_id"], model=record["model"],
+                   backend="reused", record=record)
 
     def to_sample(self) -> dict:
+        if self.record is not None:
+            return dict(self.record)
         d: dict = {"prompt_id": self.prompt_id, "model": self.model}
-        if self.version is not None:          # a model call; markers carry none of these
+        if self.version is not None:          # a model call; `staged` carries none of these
             d["version"] = self.version
             d["prompt_sha"] = self.prompt_sha
             # None = not sent (the backend's own default), as the harvester's
             # safe-alt record writes it (#42 review, round 2).
             d["temperature"] = self.temperature
-        if self.origin:
-            d["from"] = self.origin
         return d
+
+
+#: The fields of a generation record, in the order a model call writes them.
+RECORD_KEYS = ("prompt_id", "model", "version", "prompt_sha", "temperature")
+#: A generated target whose record is lost: every field unknown.
+NULL_RECORD = dict.fromkeys(RECORD_KEYS)
+
+
+def generation_record(entry: dict | None) -> dict | None:
+    """The generation record in a sample's `synth` entry, in the shape a model call
+    writes (`RECORD_KEYS`), or None when the entry is not one (a `staged` or `reused`
+    marker, or nothing). A reused program carries this unchanged
+    (wiki/decisions/2026-12-03-carry-provenance.md)."""
+    if (isinstance(entry, dict) and entry.get("version") is not None
+            and entry.get("prompt_id") not in ("reused", "staged")):
+        return {k: entry.get(k) for k in RECORD_KEYS}
+    return None
 
 
 @dataclass
