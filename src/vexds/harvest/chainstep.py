@@ -219,10 +219,23 @@ def apply(seed_dir: Path, c: Chain) -> list[str]:
     return written
 
 
-def run(seed_dir: Path, out_dir: Path, rounds: int | None = None, report: bool = True) -> Chain:
+def load_found(path: Path):
+    """A sink-find result (found.json) as `Found`, keys a newer or older run does not have left out."""
+    from dataclasses import fields
+
+    from .sinkdriver import Found
+    d = json.loads(Path(path).read_text())
+    names = {f.name for f in fields(Found)}
+    return Found(**{k: v for k, v in d.items() if k in names})
+
+
+def run(seed_dir: Path, out_dir: Path, rounds: int | None = None, report: bool = True,
+        from_found: Path | None = None) -> Chain:
     """sink-find on `seed_dir`, the verdict, and a verified chain written into it; the run under
     `out_dir/<seed id>/`, the verdict as `out_dir/<seed id>.json`. seed.yaml is put back when the
-    written seed does not validate (the verdict then says why)."""
+    written seed does not validate (the verdict then says why). With `from_found`, a folder of
+    earlier sink-find runs (`<from_found>/<seed id>/found.json`, a replay's too), that result is
+    judged and no model is called; a seed with none there is not verified."""
     import yaml
 
     from . import emit_v2
@@ -231,8 +244,17 @@ def run(seed_dir: Path, out_dir: Path, rounds: int | None = None, report: bool =
     seed_dir, out_dir = Path(seed_dir), Path(out_dir)
     seed = yaml.safe_load((seed_dir / "seed.yaml").read_text())
     lib = seed.get("library") or {}
-    rd = out_dir / seed_dir.name
-    found = SD.find(seed_dir, rd, rounds or SD.ROUNDS, report)
+    if from_found is not None:
+        rd = Path(from_found) / seed_dir.name
+        if not (rd / "found.json").is_file():
+            c = Chain(seed_dir.name, why=f"no sink-find result at {rd}/found.json", run=str(rd))
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / f"{seed_dir.name}.json").write_text(json.dumps(c.to_dict(), indent=1))
+            return c
+        found = load_found(rd / "found.json")
+    else:
+        rd = out_dir / seed_dir.name
+        found = SD.find(seed_dir, rd, rounds or SD.ROUNDS, report)
     files = release_files(lib.get("purl", "").split("/")[-1], str(lib.get("affected_version"))) if found.found else {}
     c = judge(seed, found, files)
     c.run = str(rd)
@@ -260,10 +282,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True, help="where the runs and verdicts go")
     ap.add_argument("--rounds", type=int, default=None, help="sink-find rounds (default its own)")
     ap.add_argument("--no-report", action="store_true", help="do not show the model the CVE's report")
+    ap.add_argument("--from-found", type=Path, default=None,
+                    help="judge the sink-find runs already in this folder (<seed id>/found.json, e.g. a "
+                         "`sink-find --replay` output) instead of running sink-find: no model call")
     a = ap.parse_args(argv)
     n = 0
     for d in a.seeds:
-        c = run(d, a.out, a.rounds, not a.no_report)
+        c = run(d, a.out, a.rounds, not a.no_report, a.from_found)
         n += c.verified
         print(f"{d.name}: {'VERIFIED' if c.verified else 'not verified'}"
               + (f": {c.entry} -> {c.root_cause} ({c.rc_via}) -> {c.effect}"

@@ -220,3 +220,19 @@ def test_a_verified_chain_names_the_entry_the_seed_calls(tmp_path):
                outer=[["ply/yacc.py", "g.<locals>.wrapper"], ["ply/yacc.py", "yacc"]])
     c = C.judge(seed, f, files)
     assert c.verified and c.entry == "ply/yacc.py: yacc"
+
+
+def test_verify_chain_judges_saved_runs_without_a_model(tmp_path, monkeypatch):
+    from dataclasses import asdict
+    monkeypatch.setattr("vexds.harvest.sinkdriver.find", lambda *a, **k: pytest.fail("model called"))
+    monkeypatch.setattr("vexds.harvest.vulnfuncs.release_files", lambda name, version: dict(FILES))
+    d = _seed(tmp_path)
+    runs = tmp_path / "runs"
+    (runs / d.name).mkdir(parents=True)
+    (runs / d.name / "found.json").write_text(json.dumps({**asdict(_found()), "old_key": 1}))
+    assert C.main([str(d), "--out", str(tmp_path / "v"), "--from-found", str(runs)]) == 0
+    v = json.loads((tmp_path / "v" / f"{d.name}.json").read_text())
+    assert v["verified"] and v["run"] == str(runs / d.name) and v["harmful_call"] == "pickle.load"
+    other = _seed(tmp_path / "b")
+    c = C.run(other, tmp_path / "v", from_found=tmp_path / "none")
+    assert not c.verified and "no sink-find result" in c.why
