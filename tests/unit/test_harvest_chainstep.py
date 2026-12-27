@@ -1,0 +1,174 @@
+"""The harvester's chain step (harvest/chainstep.py): a seed is kept only when sink-find ran its
+chain entry -> root cause -> sink; a verified chain marks the sink fields verified."""
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from vexds.harvest import chainstep as C
+from vexds.harvest import cli as H
+from vexds.harvest import emit_v2
+from vexds.harvest.sinkdriver import Found
+
+PLY = Path(__file__).resolve().parents[1] / "fixtures" / "seeds_v2" / "ply-cve-2025-56005"
+
+# A small stand-in for ply 3.11: the public entry `yacc.yacc` reaches the root cause, which
+# unpickles the table file.
+YACC = '''\
+import pickle
+
+
+def _join(a, b):
+    return a + "/" + b
+
+
+class LRTable:
+    def read_pickle(self, filename):
+        with open(filename, "rb") as in_f:
+            return pickle.load(in_f)
+
+
+def yacc(picklefile=None):
+    t = LRTable()
+    return t.read_pickle(picklefile)
+'''
+FILES = {"ply/__init__.py": "", "ply/yacc.py": YACC}
+LOAD_LINE = YACC.splitlines().index("            return pickle.load(in_f)") + 1
+ROOT = "ply/yacc.py: LRTable.read_pickle"
+
+
+def _seed(tmp_path, **sink):
+    """The ply fixture as harvested: an [llm] sink, the root-cause judge's draft list."""
+    d = tmp_path / "v2" / PLY.name
+    shutil.copytree(PLY, d)
+    p = d / "seed.yaml"
+    s = yaml.safe_load(p.read_text())
+    s["sink"].update({"vulnerable_functions": [{"ply/yacc.py": "LRTable.read_pickle"}], **sink})
+    s["library"]["upstream_fix"] = "none"
+    for f in ("sink.module", "sink.fq_call"):
+        s["provenance"][f] = {"by": "llm", "model": "m", "source": "harvest"}
+    s["provenance"]["sink.vulnerable_functions"] = {"by": "llm", "model": "m", "source": "root-cause judge"}
+    s["provenance"]["library.upstream_fix"] = {"by": "auto", "source": "vulnfuncs"}
+    s["unverified"] = ["sink.module", "sink.fq_call", "sink.vulnerable_functions", "library.upstream_fix"]
+    p.write_text("# header kept\n" + yaml.safe_dump(s, sort_keys=False))
+    assert emit_v2.check(d)["valid"], emit_v2.check(d)
+    return d
+
+
+def _found(**kw):
+    f = Found(seed=PLY.name, found=True, sink=["ply/yacc.py", "LRTable.read_pickle", LOAD_LINE, ""],
+              entry=["ply/yacc.py", "yacc"], effect={"event": "pickle.find_class", "args": ["VEXMARK"]},
+              root_cause=ROOT, rc_via="stack", rc_at=[LOAD_LINE, None], model="m")
+    for k, v in kw.items():
+        setattr(f, k, v)
+    return f
+
+
+@pytest.fixture
+def fake_find(monkeypatch):
+    """sinkdriver.find and the release's files without a model or a sandbox."""
+    box = {"found": _found()}
+
+    def find(seed_dir, out_dir, rounds=3, report=True):
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        (Path(out_dir) / "found.json").write_text("{}")
+        return box["found"]
+    monkeypatch.setattr("vexds.harvest.sinkdriver.find", find)
+    monkeypatch.setattr("vexds.harvest.vulnfuncs.release_files", lambda name, version: dict(FILES))
+    return box
+
+
+def test_the_harmful_call_is_the_call_the_root_cause_made_on_the_effects_stack():
+    # a C call (pickle.load runs no Python frame): the call on the line named like the event
+    assert C.harmful_call(FILES, ROOT, [LOAD_LINE, None], "pickle.find_class") == "pickle.load"
+    # a Python callee: the call on the line named by it
+    open_line = LOAD_LINE - 1
+    assert C.harmful_call(FILES, ROOT, [open_line, "open"], "open") == "open"
+    # a line with no call, an unknown function, no rc_at: cannot be told
+    assert C.harmful_call(FILES, ROOT, [1, None], "x") is None
+    assert C.harmful_call(FILES, "ply/yacc.py: Nope.f", [LOAD_LINE, None], "x") is None
+    assert C.harmful_call(FILES, ROOT, None, "x") is None
+
+
+@pytest.mark.parametrize("change, why", [
+    ({"found": False, "error": "no effect"}, "found no marked effect"),
+    ({"rc_via": "passed"}, "#190"),
+    ({"root_cause": "ply/yacc.py: yacc"}, "not in sink.vulnerable_functions"),
+    ({"entry": ["ply/yacc.py", "_join"]}, "not the seed's sink.fq_call"),
+])
+def test_a_chain_is_not_verified_unless_all_three_hold(tmp_path, change, why):
+    seed = yaml.safe_load((_seed(tmp_path) / "seed.yaml").read_text())
+    c = C.judge(seed, _found(**change), FILES)
+    assert not c.verified and why in c.why
+
+
+def test_a_verified_chain_marks_the_sink_fields_verified_and_writes_the_harmful_call(tmp_path, fake_find):
+    d = _seed(tmp_path)
+    c = C.run(d, tmp_path / "chain")
+    assert c.verified, c.why
+    assert c.harmful_call == "pickle.load"
+    s = yaml.safe_load((d / "seed.yaml").read_text())
+    assert s["sink"]["harmful_calls"] == ["pickle.load"]
+    for f in ("sink.fq_call", "sink.module", "sink.vulnerable_functions", "sink.harmful_calls"):
+        assert s["provenance"][f]["verified"] is True
+        assert "sink-find" in s["provenance"][f]["source"]
+    assert s["provenance"]["sink.fq_call"]["by"] == "llm"           # who wrote it stays
+    assert s["unverified"] == ["library.upstream_fix"]               # only what the chain shows leaves
+    assert (d / "seed.yaml").read_text().startswith("# header kept\n")
+    assert emit_v2.check(d)["valid"]
+    assert json.loads((tmp_path / "chain" / f"{d.name}.json").read_text())["verified"] is True
+
+
+def test_a_harmful_call_already_set_is_left_as_it_is(tmp_path, fake_find):
+    d = _seed(tmp_path, harmful_calls=["open"])
+    s0 = yaml.safe_load((d / "seed.yaml").read_text())
+    s0["provenance"]["sink.harmful_calls"] = {"by": "human", "source": "read the code"}
+    (d / "seed.yaml").write_text(yaml.safe_dump(s0, sort_keys=False))
+    assert C.run(d, tmp_path / "chain").verified
+    s = yaml.safe_load((d / "seed.yaml").read_text())
+    assert s["sink"]["harmful_calls"] == ["open"]
+    assert s["provenance"]["sink.harmful_calls"] == {"by": "human", "source": "read the code"}
+
+
+def test_a_chain_that_does_not_run_leaves_the_seed_as_it_was(tmp_path, fake_find):
+    d = _seed(tmp_path)
+    before = (d / "seed.yaml").read_text()
+    fake_find["found"] = _found(rc_via="passed")
+    c = C.run(d, tmp_path / "chain")
+    assert not c.verified and (d / "seed.yaml").read_text() == before
+
+
+def test_the_harvest_moves_a_seed_whose_chain_is_not_verified(tmp_path, fake_find):
+    d = _seed(tmp_path)
+    fake_find["found"] = _found(found=False, error="no effect")
+    path, res, c = H._chain(d, tmp_path, None, {"valid": True}, {"applied": True})
+    assert path == tmp_path / "v2-unverified" / PLY.name and not d.exists()
+    assert json.loads((path / "chain.json").read_text())["verified"] is False
+    assert res["valid"]
+
+
+def test_the_harvest_keeps_a_seed_whose_chain_is_verified(tmp_path, fake_find):
+    d = _seed(tmp_path)
+    path, res, c = H._chain(d, tmp_path, None, {"valid": True}, {"applied": True})
+    assert path == d and c["verified"] and res["valid"]
+    assert "sink.fq_call" not in res["unverified"]
+
+
+def test_the_harvest_does_not_run_sink_find_without_a_root_cause(tmp_path, monkeypatch):
+    d = _seed(tmp_path)
+    monkeypatch.setattr("vexds.harvest.sinkdriver.find", lambda *a, **k: pytest.fail("ran"))
+    path, _, c = H._chain(d, tmp_path, None, {"valid": True}, {"applied": False, "why": "judge abstained"})
+    assert not c["verified"] and "judge abstained" in c["why"]
+    assert path.parent.name == "v2-unverified"
+
+
+def test_chain_needs_root_cause():
+    with pytest.raises(SystemExit):
+        H.harvest_main(["CVE-1", "--chain", "--out", "x"])
+
+
+def test_verify_chain_is_a_seed_subcommand():
+    from vexds.cli.commands import COMMANDS
+    assert any(n == "verify-chain" and t == "vexds.harvest.chainstep:main" for n, t, _ in COMMANDS["seed"])

@@ -54,6 +54,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "The database engines a CWE-89 seed's library uses or supports (requires_dist, imports, URLs)."),
         ("chain-check", "vexds.harvest.chaincheck:main",
          "V_stat for the library: static paths entry point -> root cause -> sink; logs what it saw if none."),
+        ("verify-chain", "vexds.harvest.chainstep:main",
+         "Run sink-find on v2 seeds; mark the chain entry -> root cause -> sink verified where it ran."),
         ("import-cwe", "vexds.spec.cwe:import_main",
          "Rebuild resources/cwe_catalog.json from MITRE's CWE and CAPEC catalogues."),
     ],

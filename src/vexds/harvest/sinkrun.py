@@ -251,34 +251,40 @@ def _rc_code(code):
     return r
 
 def _rc_on_stack(f):
+    """(root-cause function, [its line, the name of the function it called there]) for the
+    innermost root-cause frame on the stack; the callee is None when the effect came from a
+    C call made on that line (os.system). None when no root-cause frame is on the stack."""
+    child = None
     while f is not None:
         r = _rc_code(f.f_code)
         if r:
-            return r
+            return r, [f.f_lineno, child]
+        child = f.f_code.co_name
         f = f.f_back
     return None
 
 def _rc_of(a, f, via):
-    """(root-cause function, how) for an effect with args `a` at frame `f`; (None, None) if none."""
+    """(root-cause function, how, where) for an effect with args `a` at frame `f`, `where` the
+    root-cause frame's [line, callee] when it was on the stack; (None, None, None) if none."""
     if not ROOTS:
-        return None, None
-    r = _rc_on_stack(f)
-    if r:
-        return r, "stack"
+        return None, None, None
+    on = _rc_on_stack(f)
+    if on:
+        return on[0], "stack", on[1]
     for fr in (via or ()):
         r = _root_of(fr[0], fr[1])
         if r:
-            return r, "returned"
+            return r, "returned", None
     for o, r in RC_OUT.items():
         if any(o in x for x in a):
-            return r, "output"
+            return r, "output", None
     # Weaker: a root-cause function was called with the marked value earlier in the run and let it
     # through (a check that does not refuse it, a setter that stores it), and the library then made
     # an effect carrying the same marked value (gitpython: Git.check_unsafe_options, set_value).
     for piece, r in RC_PASSED.items():
         if any(piece in x for x in a):
-            return r, "passed"
-    return None, None
+            return r, "passed", None
+    return None, None, None
 
 def _code_in_pkg(code):
     r = _IN_PKG.get(code)
@@ -376,9 +382,9 @@ def record(event, a, f, via=None):
         sink, entry, how = list(via[0]), list(via[1]), "returned"
     else:
         return False
-    rc, rc_via = _rc_of(a, f, via if how == "returned" else None)
+    rc, rc_via, rc_at = _rc_of(a, f, via if how == "returned" else None)
     events.append({"event": event, "args": a, "sink": sink, "entry": entry, "via": how,
-                   "root_cause": rc, "rc_via": rc_via})
+                   "root_cause": rc, "rc_via": rc_via, "rc_at": rc_at})
     return True
 
 def hook(event, args):
@@ -460,9 +466,10 @@ class _Canary(BaseHTTPRequestHandler):
         # A request made while no thread is in the package came from the driver itself: it is
         # answered (so the driver does not hang) but is not the package's effect.
         if caller:
-            rc, rc_via = _rc_of(a, cf, None)
+            rc, rc_via, rc_at = _rc_of(a, cf, None)
             events.append({"event": "canary.request", "args": a, "sink": list(caller[0]),
-                           "entry": list(caller[-1]), "via": "canary", "root_cause": rc, "rc_via": rc_via})
+                           "entry": list(caller[-1]), "via": "canary", "root_cause": rc, "rc_via": rc_via,
+                           "rc_at": rc_at})
         to = parse_qs(urlsplit(self.path).query).get("to")
         if urlsplit(self.path).path == "/redirect" and to:
             self.send_response(302)
@@ -549,6 +556,9 @@ class Effect:
     # called with the marked value earlier and let it through). None: no root-cause function.
     root_cause: str | None = None
     rc_via: str | None = None
+    # With rc_via "stack": the root-cause frame's [line, name of the function it called there],
+    # the callee None for a C call (os.system): where the harmful call H_c is.
+    rc_at: list | None = None
 
 
 @dataclass
@@ -711,7 +721,8 @@ def compare(package: str, affected: Run, fixed: Run, opt_in: bool = False) -> Re
             continue
         only.append(Effect(e["event"], e["args"], e["sink"], e["entry"],
                            any(MARKER in a for a in e["args"]), witness_of(e["event"], e["args"], "$W"),
-                           e.get("via", "frame"), opt_in, e.get("root_cause"), e.get("rc_via")))
+                           e.get("via", "frame"), opt_in, e.get("root_cause"), e.get("rc_via"),
+                           e.get("rc_at")))
     only.sort(key=lambda x: (not x.marked, x.witness == "other"))
     return Result(package, affected, fixed, only,
                   both=len(aff_sigs & fixed_sigs), only_fixed=len(fixed_sigs - aff_sigs),

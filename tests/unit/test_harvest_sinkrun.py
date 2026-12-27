@@ -122,6 +122,19 @@ def test_each_effect_says_which_root_cause_function_caused_it(tmp_path):
     assert by["VEXMARK_stack"] == ("demo/__init__.py: _join", "output")
 
 
+def test_a_root_cause_on_the_stack_says_where_it_called_down(tmp_path):
+    """`rc_at`: the root-cause frame's line and the function it called there, where the harmful
+    call H_c is; the callee is None when the effect came from a C call on that line (open)."""
+    roots = [["demo/__init__.py", "save"], ["demo/__init__.py", "save_nested"]]
+    r = _trace(tmp_path, LIB_RC, "rcat", driver=DRIVER_RC, roots=roots)
+    at = {e["args"][0].rsplit("/", 1)[-1]: e["rc_at"] for e in r.events if e["event"] == "open"}
+    lines = LIB_RC.splitlines()
+    line_of = lambda text: next(i for i, ln in enumerate(lines, 1) if text in ln)  # noqa: E731
+    assert at["VEXMARK_stack"] == [line_of("_write(_join(root, name), data)"), "_write"]
+    assert at["VEXMARK_nested"] == [line_of('with open(os.path.join(root, name), "w")'), None]
+    assert at["VEXMARK_other"] is None
+
+
 LIB_CHECK = '''
 import subprocess
 def check_options(opts):               # the root cause: lets "--upload-pack=..." through
