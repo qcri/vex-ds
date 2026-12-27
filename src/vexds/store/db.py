@@ -323,17 +323,9 @@ def _new_program_id() -> str:
 def verdict_evidence(breakdown: VerdictBreakdown) -> dict:
     """Per-oracle observations of a verdict, as stored in `verdicts.evidence`."""
     return {
-        "v_dyn": {
-            "location_reached": breakdown.v_dyn.location_reached,
-            "side_effect_observed": breakdown.v_dyn.side_effect_observed,
-            "runnable": breakdown.v_dyn.runnable,
-            "duration_s": round(breakdown.v_dyn.duration_s, 3),
-            "detail": breakdown.v_dyn.detail,
-            # Which property broke, not just pass/fail. Additive inside the
-            # existing JSON blob -- no schema change; per-probe COLUMNS are a
-            # later phase.
-            "probes": [p.to_dict() for p in breakdown.v_dyn.probes],
-        },
+        # The row of Table 2 V_dyn checked, its failed predicates (`causes`) and every
+        # run's observations (dyn.VDynResult.to_dict); what P printed is left out.
+        "v_dyn": {k: v for k, v in breakdown.v_dyn.to_dict().items() if k != "app_output"},
         "v_stat": {
             "rule": breakdown.v_stat.rule,
             "issues_for_rule": breakdown.v_stat.issues_for_rule,

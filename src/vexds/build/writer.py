@@ -27,7 +27,6 @@ from vexds.spec.cwe import labels as cwe_labels
 from vexds.sandbox.docker import effective_pyver
 from vexds.verify import VerdictBreakdown
 from vexds.verify.stat import engine_verdicts
-from vexds.verify.probes.registry import COMPONENT_PROBE
 
 
 def _sha(text: str) -> str:
@@ -108,7 +107,11 @@ VSTAT_TOOL_VERSIONS_BEFORE_78 = {"bandit": "1.7.x", "semgrep": "1.161.0", "codeq
 
 #: The not_affected witness's checkers (#99 point 1), as in provenance.verifier_versions.
 VSPEC_TOOL = {"name": "V_spec", "version": "libcst 1.1.x"}
-VDYN_TOOL = {"name": "vexds-dyn", "version": "0.1.0"}
+VDYN_TOOL = {"name": "vexds-dyn", "version": "0.2.0"}
+#: The tracer behind an affected sample's execution trace (verify/chain/tracer.py).
+CHAIN_TRACER_TOOL = {"name": "vexds-chain-tracer", "version": "1.0"}
+#: The witness check of a component_not_present sample: Lib not in E(P) on both runs.
+LIB_ABSENT_CHECK = "V_dyn:Lib_absent"
 
 
 def vstat_tool(engine: str, *, before_78: bool = False) -> dict:
@@ -150,20 +153,20 @@ def _build_witness(
     if status == VexStatus.affected:
         return Witness(
             kind="execution_trace",
-            tool={"name": "coverage.py", "version": "7.x"},
+            tool=dict(CHAIN_TRACER_TOOL),
             query={"location": location_symbol},
             result="reach_observed" if breakdown.v_dyn.side_effect_observed else "no_reach",
             struct=None,
         )
     # not_affected (and fixed / under_investigation placeholders): the witness is the
     # check that establishes struct.rule, V_spec, and for component_not_present also
-    # V_dyn's `component_absent` probe (the library is not in the image). V_stat's
+    # V_dyn's Lib ∉ E(P) on both runs (the library is not in the image). V_stat's
     # outcome is evidence: it is expected to alert when the call stays (#99 point 1).
     checks = {"V_spec": breakdown.v_spec.ok}
     tool = dict(VSPEC_TOOL)
     if justification == VexJustification.component_not_present:
-        absent = next((p for p in breakdown.v_dyn.probes if p.name == COMPONENT_PROBE), None)
-        checks[f"V_dyn:{COMPONENT_PROBE}"] = absent is not None and absent.measured and absent.triggered
+        runs = breakdown.v_dyn.runs
+        checks[LIB_ABSENT_CHECK] = bool(runs) and all(r.get("env") is False for r in runs)
         tool = {"name": "V_spec+V_dyn",
                 "version": f"{VSPEC_TOOL['version']}, {VDYN_TOOL['name']} {VDYN_TOOL['version']}"}
     return Witness(
@@ -188,14 +191,10 @@ def _build_evidence(breakdown: VerdictBreakdown, *, poc_py: str | None,
         v_dyn_runs=[
             {
                 **({"input_uri": _sha(poc_py)} if poc_py is not None else {}),
-                "location_reached": breakdown.v_dyn.location_reached,
-                "side_effect_observed": breakdown.v_dyn.side_effect_observed,
-                "runnable": breakdown.v_dyn.runnable,
+                # The row of Table 2 checked and every run's observations, so a sample
+                # stays re-auditable against the oracle that judged it (suggestion page Q4).
+                **{k: v for k, v in breakdown.v_dyn.to_dict().items() if k != "app_output"},
                 "duration_s": round(breakdown.v_dyn.duration_s, 3),
-                # The resolved probe set and each probe's reading, so a sample
-                # stays re-auditable against the oracle that actually judged it
-                # (suggestion page Q4).
-                "probes": [p.to_dict() for p in breakdown.v_dyn.probes],
             }
         ],
         v_stat_alerts=[

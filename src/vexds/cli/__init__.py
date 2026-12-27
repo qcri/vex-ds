@@ -38,16 +38,16 @@ from vexds.store import rejection as rejmod
 from vexds.store import replay as replaymod
 from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.build.mutate import apply_mutation
-from vexds.build.run import (_archive_program, _refuse_variant, blame, parent_output,
-                             parent_sink_calls, patched_sandbox, uninstalled_sandbox,
+from vexds.build.run import (_archive_program, _refuse_variant, blame,
+                             parent_c_p_calls, parent_c_p_files, patched_sandbox, uninstalled_sandbox,
                              vcnp_installed, verify_twin)
 from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supported_obfuscators
 from vexds.sandbox import open_sandbox
 from vexds.build.prompt import TARGET_APP, TARGET_POC
 from vexds.build.synth import synthesize
 from vexds.verify import verify
-from vexds.verify.gate import apply_fixed_reading, fixed_run
-from vexds.verify.probes import library_reach_missing
+from vexds.verify.gate import fixed_run, record_fixed_reading
+from vexds.verify.chain.seedchain import chain_problem
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample
 
 
@@ -72,20 +72,20 @@ def main() -> None:
 @click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True)
 @click.option("--db/--no-db", "use_db", default=True,
               help="Index every generated program in <out>/vexds.db (default on).")
+@click.option("--fixed-run/--no-fixed-run", "fixed_run_on", default=False,
+              help="Also fire the admitted parent's PoC with the library at its fixed version "
+                   "and record the reading (default off; it never rejects, #186).")
 @click.option("--verbose/--quiet", default=False)
-def run(seed_path: Path, out_dir: Path, use_db: bool, verbose: bool) -> None:
+def run(seed_path: Path, out_dir: Path, use_db: bool, fixed_run_on: bool, verbose: bool) -> None:
     """Run one vertical slice pass on a single seed."""
     _setup_logging(verbose)
     seed = load_seed(seed_path)
     log.info("loaded seed %s", seed.seed_id)
-    # As `vexds build`: library_reach is decisive unless the probe catalogue
-    # excepts the seed, so a seed that does not say where to look is refused here,
-    # before any sandbox or model call (#42 review).
-    missing = library_reach_missing(seed)
-    if missing:
-        raise click.UsageError(
-            f"cannot measure library reach for {seed.seed_id}: set {', '.join(missing)}, "
-            "or list it under `exceptions: library_reach:` in resources/probes.yaml")
+    # As `vexds build`: V_dyn checks the seed's chain, so a seed whose chain is
+    # incomplete is refused here, before any sandbox or model call (chain_incomplete).
+    problem = chain_problem(seed)
+    if problem:
+        raise click.UsageError(f"the chain cannot be checked (chain_incomplete): {problem}")
 
     recorder = None
     if use_db:
@@ -98,8 +98,9 @@ def run(seed_path: Path, out_dir: Path, use_db: bool, verbose: bool) -> None:
         seed.library.version,
         python_version=seed.library.python_version,
         extra_reqs=seed.library.extra_reqs,
+        lockfile=seed.library.lockfile,
     ) as sandbox:
-        _run_pipeline(seed, sandbox, out_dir, recorder)
+        _run_pipeline(seed, sandbox, out_dir, recorder, fixed_run_on=fixed_run_on)
 
 
 def _archive(recorder, run_id, step, program_dir: Path, **kw):
@@ -108,7 +109,7 @@ def _archive(recorder, run_id, step, program_dir: Path, **kw):
     return _archive_program(recorder, run_id, step, program_dir, **kw)
 
 
-def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
+def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None, fixed_run_on: bool = False) -> None:
     # Same dataset layout as `vexds build` (store/progstore.py): one folder per
     # seed, one lineage-named folder per program in its store. The parent is
     # archived once V has decided, in D or (rejected) D_rej.
@@ -129,15 +130,12 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         run_id = recorder.start_run(seed, synth_model=synth.model, synth_backend=synth.backend)
 
     log.info("verifying as `affected`")
-    aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
+    aff_verdict = verify(sandbox, seed, synth.app_py, expect_affected=True)
     rejected = None
     if aff_verdict.admitted:
-        # The fixed run (#34), as in `vexds build`: a parent that still fires with
-        # the library at its fixed version is rejected (#42 review).
-        if not apply_fixed_reading(aff_verdict, fixed_run(sandbox, seed)):
-            # Blamed on the seed: the effect also fires on the fixed release.
-            rejected = rejmod.record(rejmod.SYNTH_REJECTED, rejmod.FIXED_RUN,
-                                     rejmod.BLAMED_BY_CAUSE[rejmod.FIXED_RUN])
+        # The fixed run (#34), as in `vexds build`: off by default, recorded only (#186).
+        if fixed_run_on:
+            record_fixed_reading(aff_verdict, fixed_run(sandbox, seed))
     else:
         # Rejected by V: its first failed check, blamed as `vexds build` blames an attempt.
         rejected = rejmod.record(rejmod.SYNTH_REJECTED,
@@ -216,6 +214,7 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         run_id=run_id,
         parent_program_id=synth_pid,
         parent_name=synth_dir.name,
+        fixed_run_on=fixed_run_on,
     )
 
     # Iterate over every mutation declared in the seed.
@@ -226,9 +225,11 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
         try:
             if spec.target_justification == VexJustification.vulnerable_code_not_present:
                 installed = vcnp_installed(sandbox, seed)
+            calls = parent_c_p_calls(aff_verdict, seed)
             mut = apply_mutation(synth.app_py, spec, seed,
                                  manifest=progstore.build_manifest(seed, sandbox.workdir),
-                                 sink_calls=parent_sink_calls(aff_verdict), installed=installed)
+                                 c_p_calls=calls, c_p_files=parent_c_p_files(calls, sandbox.workdir),
+                                 installed=installed)
         except (ValueError, NotImplementedError) as exc:     # as build/run.py: a refused form is skipped
             log.warning("mutation %s skipped: %s", spec.id, exc)
             continue
@@ -252,10 +253,6 @@ def _run_pipeline(seed, sandbox, out_dir: Path, recorder=None) -> None:
             mut.new_source,
             expect_affected=False,
             justification=spec.target_justification,
-            # The benign run decides for not_affected, as in `vexds build`: a mutant
-            # must handle the harmless input (#42 review).
-            baseline=True,
-            parent_output=parent_output(aff_verdict),
             vcnp=mut.vcnp,
         )
         log.info("V_spec: %s", na_verdict.v_spec.detail)
@@ -354,6 +351,7 @@ def _emit_obfuscations(
     parent_name: str = "synth",
     vcnp: dict | None = None,
     library=None,
+    fixed_run_on: bool = False,
 ) -> None:
     """Produce a held-out obfuscated variant per registered obfuscator,
     written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
@@ -364,6 +362,10 @@ def _emit_obfuscations(
     fresh witness, and a rewrite that accidentally changed behavior is
     recorded as a disagreement (under_investigation) instead of being
     admitted on faith.
+
+    As in `vexds build` (2026-11-25-full-runs-and-vstat-rule): each variant gets the
+    harmless run, checked against its source's row of Table 2, and an affected one
+    also the fixed run.
     """
     expect_affected = status == VexStatus.affected
     refuse = dict(seed=seed, parent_name=parent_name, poc_py=poc_py,
@@ -408,6 +410,8 @@ def _emit_obfuscations(
                             detail=obf_verdict.v_dyn.detail[:600], verdict=obf_verdict,
                             **refuse)
             continue
+        if expect_affected and obf_verdict.admitted and fixed_run_on:
+            record_fixed_reading(obf_verdict, fixed_run(sandbox, seed))
         admitted = obf_verdict.admitted
         obf_store = progstore.store_of(admitted, held_out=True)
         obf_dir = progstore.store_path(out_dir, obf_store, progstore.lineage_name(

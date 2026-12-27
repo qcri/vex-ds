@@ -938,6 +938,83 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 - `build_of` takes a run's build from its seed.json through nat-failures' new `seed_build` (`app.consumer: provided` -> real-world, else `cve.location.transitive`), the part's name only as a fallback: a `vexds dataset merge` folder (`all`) counted every run as synthetic direct. `report figure` unchanged: Fig. 11 reads `groups.pooled.causes` and already refuses a JSON with real-world runs, a check a merged folder used to slip past.
 - On the 2026-11-26 OWASP run (post-11-23 seeds, one folder per part) both JSON files of both versions are byte-identical before and after; synthetic.json equals the data of record. concepts/report-figures updated.
 
+## [2026-11-25] decision | full runs for OBF variants; V_stat gates every synthesized program | claude (vex-ds-v4-65)
+- decisions/2026-11-25-full-runs-and-vstat-rule (Jawed, 2026-11-25): every OBF variant gets the harmless run with the roles of its source; the fixed run only where the attack shows the effect (affected parent, its OBF variants); mutants and their variants record `fixed_run: n/a`. `v_stat.mode` stays, checked against `consumer` (synthesized `hard`, provided `advisory`); the 7 synthesized advisory seeds become hard; snorkel-T expected to drop at the rebuild.
+
+## [2026-12-10] ingest | why 4 paper seeds have no fixed_version (the 7 programs with no fixed run) | claude (vex-ds-v4-ea)
+- sources/2026-12-10-unset-fixed-version (new): from the seed files' history, every empty `fixed_version` of the 4 seeds was set by hand: linuxfabrik-lib (harvested 5.0.0, removed in #120 review: TypeError on the app's string) and templated_dictionary (harvested 1.4.1, not on PyPI, removed in #120 review); terminal-controller and snorkel are hand-written seeds with no advisory-named fix (decision 23). The advisory step today gives 5.0.0, 1.4.1 (not on PyPI), none, none.
+
+## [2026-12-10] update | the admitted parents with no fixed-version run are counted, with the reason | claude (vex-ds-v4-ea)
+- A missing fixed version still never rejects. `gate.fixed_run_summary` counts the admitted parents whose fixed run was unavailable, by kind of reason (`gate.unavailable_kind`: no fixed version, image did not build, no reading, not docker). The build keeps the reason in metrics.json (`fixed_run_reason`) and rq1_metrics.json gets a `fixed_run` block; `vexds report paper` writes numbers.json `fixed_run` (overall and per kind, reading the affected sample's stored probe for builds made before) and prints "N of M admitted parents had no fixed-version run".
+- On rebuild-2026-11-25/all-repack-35c01bab: 7 of 39 admitted parents, all "no fixed version" (4 synthetic-direct of 15, 3 synthetic-transitive of 14, none of the 10 real-world).
+
+## [2026-12-10] decision | the fixed run installs the fix commit when no fixed release is on PyPI | claude (vex-ds-v4-ea)
+- decisions/2026-12-10-fixed-commit (new, draft; Jawed's approval relayed): `library.fixed_commit` {repo, full hash}, installed as `dist @ git+<repo>@<hash>` in the CVE image, or as a forced, no-deps pin over an app closure's lock with resolved.json checking the commit; tag part `git_<hash>`; evidence and report show what was installed. The harvester fills it from the OSV range's fixed commit, else a fix-commit link in the project's repository.
+- templated_dictionary: bcd90f0dafa365575c4b101e6f5d98c4ef4e4b69 (the sandboxing fix, two commits after the 1.2 tag) and 0740bd0ca8d487301881541028977d120f8b8933 (OSV's boundary, one commit later) are in https://github.com/xsuchy/templated-dictionary; setup.py there still says 1.2. No image built: the slow suite is pending.
+
+## [2026-12-10] decision | the fixed run also runs the harmless input | claude (vex-ds-v4-ea)
+- decisions/2026-12-10-fixed-run-harmless-input (new, draft; Jawed's rule relayed): linuxfabrik-lib at 5.0.0 read as a pass (no effect, app_ran) while its handler raised TypeError. The fixed container now runs V_dyn's benign run after the PoC; `benign_handled` failed there makes the reading unavailable ("app fails on the fixed version"), handled keeps it as before, no reading keeps it as before. Evidence and metrics.json (`fixed_run_harmless`) keep the harmless reading, for parents and obfuscated variants. Unit-tested with the container stubbed; no Docker run.
+
+## [2026-12-13] decision | no fixed-version reading rejects (part G) | claude (vex-ds-v4-ea)
+- decisions/2026-12-13-no-fixed-reading-rejects (new, draft; Jawed's decision relayed after a `vexds build --reuse-app` on main admitted linuxfabrik at 5.0.0 with "fixed run: clean"): any unavailable fixed reading rejects, cause `fixed_run_unavailable` (store/rejection.py), blamed on the seed, the reason in rejection.json `detail`; obfuscated variants as before (`obf_rejected`, `v_dyn`). `report paper` and the build summary count checked / clean / fires / no reading (rejected or admitted); `report rejections` has the pattern `fixed_unavailable`. decisions/2026-12-10-fixed-run-harmless-input notes the change.
+
+## [2026-12-13] decision | an effect on the fixed version rejects even when the harmless input fails (part H) | claude (vex-ds-v4-ea)
+- decisions/2026-12-13-no-fixed-reading-rejects: section H. `gate.with_harmless` keeps the PoC's measured effect as a `fixed_run` rejection whatever the harmless input did; a failed harmless input with no effect stays unavailable, which G rejects ("app fails on the fixed version"). decisions/2026-12-10-fixed-run-harmless-input's table notes it.
+
+## [2026-12-13] update | the harvester writes no seed for a CVE with no fix to install (part I) | claude (vex-ds-v4-ea)
+- `vexds seed harvest`: neither a fixed release on PyPI nor a fix commit means no seed; harvest.json's row gets `skipped: {reason: no fix, case, detail}` and stderr counts them. On today's advisories terminal-controller and snorkel are skipped. decisions/2026-12-13-no-fixed-reading-rejects section I.
+
+## [2026-12-13] update | paper seeds: linuxfabrik 5.0.0 restored, templated_dictionary's fix commit (part J) | claude (vex-ds-v4-ea)
+- datasets/paper10-direct and paper10 (transitive twins): linuxfabrik-lib CVE-2026-55426 `fixed_version: 5.0.0` again (the #120 comment updated: the fixed run now records "the app fails on the fixed version" and the gate rejects it); templated_dictionary CVE-2023-6395 `fixed_commit` https://github.com/xsuchy/templated-dictionary @ bcd90f0dafa365575c4b101e6f5d98c4ef4e4b69 (the upstream_fix). Both with `by: human` provenance. terminal-controller and snorkel unchanged (rejected by the gate). `vexds seed validate --buildable`: 32 seeds, 0 failing; golden prompts unchanged.
+
+## [2026-12-13] update | `vexds recheck fixed` (part K) | claude (vex-ds-v4-ea)
+- New subcommand group `recheck`, command `fixed` (src/vexds/verify/recheck.py): reruns only the fixed check (PoC + harmless input, gate.fixed_run) on a built dataset's admitted parents, read only, one JSON row per parent with the verdict under the 2026-12-13 rules and a summary; `--spec-seeds` (repeatable) for the spec's fixed version or commit, `--seeds`, `--jobs`. Unit-tested with Docker stubbed; dry run of its seed loading on the paper build: 39 parents. decisions/2026-12-13-no-fixed-reading-rejects section K.
+
+## [2026-12-17] decision | #183 re-scoped: the fixed run no longer rejects for a missing reading (#186) | claude (vex-ds-v4-ea)
+- Jawed (2026-12-17, #186): the fixed-release run becomes an audit of the admitted PoCs. On the #183 branch, parts G (no reading rejects, `fixed_run_unavailable`), H (an effect over a failed harmless input rejects) and I (the harvester skips a CVE with no fix) are reverted; B, C (counts as reporting only), E, F (recorded, not rejecting), J and K stay. decisions/2026-12-13-no-fixed-reading-rejects marked superseded; 2026-12-10-fixed-run-harmless-input says unavailable never rejects. Main's rule that a reading which fires rejects stays until the #186 branch.
+
+## [2026-12-17] decision | #186: the fixed-release run is an audit, not a gate | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit (draft). Builds: `--fixed-run` off by default, recorded only at every call site (parent, P12, variants, `vexds run`); `fixed_no_effect` leaves the SYNTH causes; old builds' `fixed_run` cause still read. `vexds recheck fixed` becomes the two-step audit (harmless input on Lib@fix against a fresh run on Lib@vuln, then the attack with `poc_sink_args` captured); `vexds report fixed-audit` gives the RQ's per-seed table and counts and replaces the fixed-run half of paper-figs-tmp/count_vstat_fixed.py. Not done: the PyYAML CVE-2017-18342 rebuild, the audit run and the paper tables.
+
+## [2026-12-20] decision | #186 review: `vexds audit fixed`, effect_not_reproduced | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit updated (Jawed's review, Mohannad's #186 comment): `vexds recheck fixed` renamed `vexds audit fixed` (module vexds.verify.audit); step 2 also runs the attack on the affected image in the same audit run, no effect there gives `effect_not_reproduced`; an unmeasured fixed effect gives `no_reading`; a captured api_c call is `valid` even with dropped calls. `report fixed-audit` counts the new cause.
+
+## [2026-12-20] decision | #186 revised text: blocked, program_broken, affected_run_failed, answer_unstable | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit follows Mohannad's revised #186 text: `valid` -> `blocked`, `program_changed` -> `program_broken`; a harmless input failing on the affected image stops (`affected_run_failed`, checked first); the affected answer is the reference only when it reproduces P_s's admission `benign_answer`, else the flag `answer_unstable`. Dropped-calls rule, `harmless_not_measured` and `no_reading` unchanged.
+
+## [2026-12-20] decision | #186 open questions decided | claude (vex-ds-v4-hs)
+- decisions/2026-12-17-fixed-run-audit, section "Decided" (Jawed): dropped calls give `delivery_not_recorded` even with an api_c call; only api_c's own calls count (the Head class's constructor only when api_c is the class); a container with no reading is `no_reading` with `no_reading_image`; `harmless_not_measured`, `no_reading` and the old-build report rows stay; RQ4 checks every `attack_not_delivered` row by hand.
+
+## [2026-12-23] decision | a seed keeps its lock (reproducible per-CVE image) | claude (session fec4c9dd)
+- decisions/2026-12-23-seed-lock (new, draft; option A, Jawed 2026-12-23): `<seed folder>/requirements.lock` pins the per-CVE image (`--no-deps`, tag `_l<hash>`), synthetic transitive freezes reproduce it, the fixed run installs the fix over it; without one the build resolves as before and writes the admitted parent's frozen lock into the seed folder. decisions/2026-11-10-direct-replay-lock: "build-time images" under Not changed marked superseded; 2026-11-09-transitive-seeds-no-app-block notes that today's dependencies now apply to a seed's first build only. No seed lock backfilled yet.
+
+## [2026-12-21] decision | V_dyn chain trace and the paper's observations | claude (vex-ds-v4-hs)
+- Added decisions/2026-12-21-vdyn-chain-observations (Jawed's 12-20/12-21 decisions from the "V_dyn Chain Redesign" whiteboard): one function per observation of Def. run, Blocked_t kept, Exploit new, Table 2 rows in full, the #188 audit re-expressed, the stdlib tracer, the list of what is removed, the paper changes for Mohannad.
+
+## [2026-12-21] code | V_dyn chain integration (WP3) | claude (vex-ds-v4-hs)
+- V_dyn reads the paper's observations from one chain trace per run and admits by the rows of Table 2 (decisions/2026-12-21-vdyn-chain-observations); the 20 probes, probes.yaml and coverage.py are gone; the sink may lie outside F_c and a `file_delete` witness exists; handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-22] code | x_a:Exploit split by reason | claude (vex-ds-v4-hs)
+- x_a:Exploit is split by reason into Exploit_no_effect / Exploit_poc_acted (PoC) and Exploit_no_sink_before_effect (consumer); not measured keeps x_a:Exploit (Jawed's blame decision).
+
+## [2026-12-22] code | the consumer call c_P and D6/P8 in the tracer | claude (vex-ds-v4-hs)
+- Args and VCCA's constant are read at c_P (api_c, or the reach_via wrapper M.f); the tracer saves c_P's file and loopback-URL arguments on the harmless run and VCCA ships them (decisions/2026-12-21-vdyn-chain-observations, rows 12-22); handoff/2026-12-21-vdyn-chain interface updated.
+
+## [2026-12-22] code | Table 2 written over the chain | claude (vex-ds-v4-hs)
+- V_dyn's rows are Reach/Halt over σ = (recv, c_P, api_c, F_c, H_c, eps) (verify/chain/reach.py); causes name the failing step (x_a:Reach_F_c, x_a:Reach_eps_order, x_a:Halt_H_c), blame kept per old cause (decisions/2026-12-21-vdyn-chain-observations, 12-22 table); handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-22] code | Blocked_t over the mutant's chain | claude (vex-ds-v4-hs)
+- Blocked_t = Halt(site_t) ∧ Err ⊆ Sites_t along σ_t (cut(t): c_P for CNP/VCNIEP, F_c for VCNP), a start-up site no longer counts; the feature-off rows and Exploit follow the decision page's 12-22 table; causes Blocked_site, Blocked_halt_<step>, Blocked_err, noSite_*; handoff/2026-12-21-vdyn-chain updated.
+
+## [2026-12-23] code | blame of the chain stopping inside P | claude (vex-ds-v4-hs)
+- x_a:Pass_c_P .. Pass_H_c(_order) with no effect blame the PoC again (Jawed, 12-23; 456aeb5a had sent them to the app), with an effect the app; x_h:Ok decides before a PoC fallback; one table `rejection.BLAMED_BY_CAUSE` with `<cause>+effect` keys, read through `blamed_by` / `deciding_cause` by blame(), retry_feedback() and synth_cause (decisions/2026-12-21-vdyn-chain-observations, 12-23 row).
+
+## [2026-12-24] code | #189 review fixes; the affected harmless run is Pass(api_c) | claude (vex-ds-v4-hs)
+- decisions/2026-12-21-vdyn-chain-observations, rows 12-24: sinks hit at their call, Halt after a CNP site, VCCA with a loose M, reprs without addresses, pending entry points, `Pass_<step>_unlocated` blames the seed (the app for c_P = M.f), failed tracer installs, Client on Lib@fix, image version v0-2-1, and Pass(api_c) on the affected harmless run (Jawed).
+
+## [2026-12-24] code | #189 approving review: VCNIEP with a loose M | claude (vex-ds-v4-hs)
+- decisions/2026-12-21-vdyn-chain-observations: new 12-24 row (after a VCNIEP site Halt forbids api_c, F_c and H_c, not c_P; `Blocked_halt_c_P` is gone), and Pass(api_c) on the affected harmless run is a new rule, not the paper's "same entry point"; handoff/2026-12-21-vdyn-chain updated.
+
 ## [2026-12-03] update | VCNP V_spec checks that the manifest still declares L (#180, METH-12) | claude (subagent, vex-ds-v4-0b/vcnp-manifest-check)
 - `verify.vcnp.check_installed` takes `manifest` and `library` and, after the library and app checks, fails with "manifest: no longer declares `L`" (or "manifest: no manifest supplied to check") through `spec.manifest_mentions`, the CNP check; `verify.gate.verify` passes it the same `build_manifest` and `_purl_project` CNP gets. The writer's rule (`build.writer.STRUCT_RULES`) and the paper already said so; the code did not read the manifest.
 - On the data of record (rebuild-2026-11-25/all-repack-35c01bab), all 89 admitted VCNP programs (33 seeds; 47 of the programs transitive) declare L, both in `programs.manifest` and in the seed's `shared/requirements.lock`: no admitted sample changes. concepts/mutation-vcnp updated.

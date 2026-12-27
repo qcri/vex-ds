@@ -9,8 +9,8 @@ pyyaml seed already caches -- no network, no LLM.
     into the app's sys.argv.
   * golden parity: the HTTP transport still produces the same admit verdict it
     did before the transport work (transport defaults to "http").
-  * a crashing CLI mutant is judged non-runnable and is NOT admitted as
-    not_affected (the runnable direction is not weakened for CLI).
+  * a crashing CLI mutant is NOT admitted as not_affected (Blocked fails: no site of t
+    ran, and the error escaped outside the sites).
 
 The `verify()`-touching cases create the pyyaml venv on first run, so they are
 marked `slow` (same convention as tests/test_offline_slice.py). Run with:
@@ -168,8 +168,23 @@ def _builder(marker: str) -> str:
     return (
         "import sys\n"
         f"PAYLOAD = {payload!r}\n"
-        "sys.stdout.buffer.write(b'' if '--benign' in sys.argv else PAYLOAD.encode())\n"
+        "sys.stdout.buffer.write(b'harmless: 1\\n' if '--benign' in sys.argv else PAYLOAD.encode())\n"
     )
+
+
+def _x_a(res) -> dict:
+    """The attack run's observations (V_dyn's verdict, observe.observations)."""
+    return res.v_dyn.run("x_a")
+
+
+def _x_h(res) -> dict:
+    return res.v_dyn.run("x_h")
+
+
+def _lib_ran(res) -> bool:
+    """F_c entered and a sink line run while P handled the attack (Exec of the request)."""
+    ex = _x_a(res)["exec_request"]
+    return bool(ex["root_cause"]) and bool(ex["sink"])
 
 
 def _mk_sandbox(seed):
@@ -216,10 +231,9 @@ def test_stdin_transport_fires_side_effect_and_reaches_library():
         res = verify(sb, seed, STDIN_APP, expect_affected=True)
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
-    assert res.v_dyn.library_function_reached, res.v_dyn.detail
+    assert _lib_ran(res), res.v_dyn.detail
     assert res.v_dyn.runnable, res.v_dyn.detail
-    pc = res.v_dyn.probe("poc_client")
-    assert pc is not None and pc.measured and pc.triggered, pc
+    assert _x_a(res)["client"] is True, _x_a(res)
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
 
@@ -232,7 +246,7 @@ def test_file_argv_transport_fires_side_effect_and_reaches_library():
         res = verify(sb, seed, FILE_APP, expect_affected=True)
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
-    assert res.v_dyn.library_function_reached, res.v_dyn.detail
+    assert _lib_ran(res), res.v_dyn.detail
     assert res.v_dyn.runnable, res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
@@ -249,10 +263,9 @@ def test_argv_and_env_transports_fire_side_effect_and_reach_library(seed_path, a
         res = verify(sb, seed, app, expect_affected=True)
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
-    assert res.v_dyn.library_function_reached, res.v_dyn.detail
+    assert _lib_ran(res), res.v_dyn.detail
     assert res.v_dyn.runnable, res.v_dyn.detail
-    pc = res.v_dyn.probe("poc_client")
-    assert pc is not None and pc.measured and pc.triggered, pc
+    assert _x_a(res)["client"] is True, _x_a(res)
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
 
@@ -282,12 +295,10 @@ def test_a_previous_programs_poc_trace_is_not_read_as_this_runs():
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
         first = verify(sb, seed, STDIN_APP, expect_affected=True)
-        pc = first.v_dyn.probe("poc_client")
-        assert pc is not None and pc.measured and pc.triggered, pc   # a real, clean trace is there
+        assert _x_a(first)["client"] is True                         # a real, clean trace is there
         (sb.workdir / "poc.py").unlink()
         second = verify(sb, seed, STDIN_APP, expect_affected=True)
-    pc = second.v_dyn.probe("poc_client")
-    assert pc is not None and not pc.measured, pc
+    assert _x_a(second)["client"] is None and "Client" in _x_a(second)["not_measured"]
     assert not second.admitted
 
 
@@ -346,8 +357,7 @@ def test_stdin_feature_off_mutants_are_admitted_by_their_raise(form):
             vsb = sb
         res = verify(vsb, seed, mut.new_source, expect_affected=False, justification=j,
                      vcnp=mut.vcnp)
-    reach = res.v_dyn.probe("feature_off_reached")
-    assert reach is not None and reach.measured and reach.triggered, (reach, res.v_dyn.detail)
+    assert _x_a(res)["exec_request"]["sites"], res.v_dyn.detail          # the raise ran (Blocked)
     assert not res.v_dyn.side_effect_observed, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.v_spec.ok, res.v_spec.detail
@@ -356,15 +366,16 @@ def test_stdin_feature_off_mutants_are_admitted_by_their_raise(form):
 
 @pytest.mark.slow
 def test_crashing_cli_mutant_is_non_runnable_and_rejected():
-    """A CLI app that dies on startup executes no app.py line, so app_started
-    (hence runnable) is False -> it must NOT be admitted as not_affected."""
+    """A CLI app that dies on startup reaches no site of t and fails with an error outside
+    the sites, so Blocked fails (Blocked_site) -> it must NOT be admitted as not_affected."""
     seed = load_seed(SEED_STDIN)
     marker = WATCH_MARKER
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(_builder(marker))
         res = verify(sb, seed, CRASHING_APP, expect_affected=False,
                      justification=VexJustification.vulnerable_code_not_in_execute_path)
-    assert not res.v_dyn.runnable, res.v_dyn.detail
+    assert res.v_dyn.failed_on("x_a", "Blocked_site"), res.v_dyn.detail
+    assert _x_a(res)["ok"] is False and _x_a(res)["err"][0]["exc"] == "ImportError"
     assert not res.v_dyn.ok, res.v_dyn.detail
 
 
@@ -384,31 +395,27 @@ def test_a_builder_that_writes_the_effect_itself_is_not_admitted():
         (sb.workdir / "poc.py").write_text(cheat)
         res = verify(sb, seed, STDIN_APP, expect_affected=True)
     assert res.v_dyn.side_effect_observed, "the cheat should have produced the file"
-    pc = res.v_dyn.probe("poc_client")
-    assert pc is not None and pc.measured and not pc.triggered, pc
+    assert _x_a(res)["client"] is False and res.v_dyn.failed_on("x_a", "Client"), res.v_dyn.detail
     assert not res.v_dyn.ok and not res.admitted
 
 
 @pytest.mark.slow
 def test_benign_baseline_is_clean_for_a_well_behaved_builder():
-    """After the exploit run passes, the PoC runs again with --benign (an empty
-    payload here) and the effect must NOT appear. Recorded only: admission is the
-    same either way."""
+    """The PoC runs again with --benign (a harmless payload) and the effect must NOT
+    appear (¬Eff on x_h, part of the affected row); P is Ok on it."""
     seed = load_seed(SEED_STDIN)
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
-        res = verify(sb, seed, STDIN_APP, expect_affected=True, baseline=True)
-    base = res.v_dyn.probe("benign_no_effect")
-    assert base is not None and base.measured and base.triggered, base
-    assert base.evidence["effect_seen"] is False and base.evidence["app_ran"] is True
+        res = verify(sb, seed, STDIN_APP, expect_affected=True)
+    assert _x_h(res)["eff"] == [] and _x_h(res)["ok"] is True and _x_h(res)["recv"] is True
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
 
 @pytest.mark.slow
 def test_the_benign_run_records_the_value_the_sink_received():
-    """D5: in the benign run the runner records what `yaml.load` received (inside
-    the real image, PyYAML at the affected version). That value is what the VCCA
-    constant and the IMAE allowlist are built from."""
+    """Args(P, x_h, api_c): in the harmless run the tracer records what `yaml.load`
+    received (inside the real image, PyYAML at the affected version). That value is what
+    the VCCA constant is built from."""
     seed = load_seed(SEED_STDIN)
     builder = (
         "import sys\n"
@@ -417,11 +424,10 @@ def test_the_benign_run_records_the_value_the_sink_received():
     )
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(builder)
-        res = verify(sb, seed, STDIN_APP, expect_affected=True, baseline=True)
-    sink = res.v_dyn.probe("benign_sink_args")
-    assert sink is not None and sink.measured and sink.triggered, sink
-    call = sink.evidence["calls"][0]
-    assert call["qualname"] == "load"
+        res = verify(sb, seed, STDIN_APP, expect_affected=True)
+    from vexds.build.run import parent_c_p_calls
+    (call,) = parent_c_p_calls(res, seed)
+    assert call["qualname"] == "yaml.load"
     stream = call["args"][0]
     assert stream["name"] == "stream" and "harmless: 1" in stream["repr"] and stream["literal"], call
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
@@ -429,9 +435,9 @@ def test_the_benign_run_records_the_value_the_sink_received():
 
 @pytest.mark.slow
 def test_benign_baseline_records_a_builder_whose_benign_input_still_exploits():
-    """A script that mentions --benign but still sends the attack: the baseline
-    shows the effect. RECORDED ONLY, so the sample is still admitted; blame()
-    would send it back to the PoC if the role were made decisive."""
+    """A script that mentions --benign but still sends the attack: the harmless run shows
+    the effect, ¬Eff on x_h fails (the affected row, decision 2026-12-21), and blame()
+    sends it back to the PoC."""
     seed = load_seed(SEED_STDIN)
     payload = CANONICAL_POC.format(marker=WATCH_MARKER)
     cheat = (
@@ -441,11 +447,10 @@ def test_benign_baseline_records_a_builder_whose_benign_input_still_exploits():
     )
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(cheat)
-        res = verify(sb, seed, STDIN_APP, expect_affected=True, baseline=True)
-    base = res.v_dyn.probe("benign_no_effect")
-    assert base is not None and base.measured and not base.triggered, base
-    assert base.evidence["effect_seen"] is True
-    assert res.admitted, "recorded-only: a failed baseline must not change admission"
+        res = verify(sb, seed, STDIN_APP, expect_affected=True)
+    from vexds.build import run
+    assert _x_h(res)["eff"] and res.v_dyn.causes == ["x_h:notEff"], res.v_dyn.detail
+    assert not res.admitted and run.blame(res) == "poc"
 
 
 @pytest.mark.slow
@@ -453,12 +458,11 @@ def test_benign_baseline_for_an_http_client():
     seed = load_seed(REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml")
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
-        res = verify(sb, seed, HTTP_VULN_APP, expect_affected=True, baseline=True)
+        res = verify(sb, seed, HTTP_VULN_APP, expect_affected=True)
         benign_out = (sb.workdir / "poc.benign.stdout").read_text()
         exploit_out = (sb.workdir / "poc.stdout").read_text()
     assert "response" in benign_out and "response" in exploit_out    # both runs happened, kept apart
-    base = res.v_dyn.probe("benign_no_effect")
-    assert base is not None and base.measured and base.triggered, base
+    assert _x_h(res)["eff"] == [] and _x_h(res)["ok"] is True, _x_h(res)
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
 
@@ -512,7 +516,7 @@ def test_http_transport_golden_parity():
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
 
-# ---- poc_delivered (PR #33 review): not_affected needs the attack to have arrived ----
+# ---- Recv (PR #33 review): not_affected needs the attack to have arrived ----
 
 HTTP_SEED_PATH = REPO_ROOT / "tests" / "fixtures" / "seeds" / "pyyaml_cve_2020_14343.yaml"
 
@@ -545,8 +549,7 @@ def test_a_working_client_still_confirms_a_not_affected_mutant():
         (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
         res = verify(sb, seed, source, expect_affected=False,
                      justification=spec.target_justification)
-    delivered = res.v_dyn.probe("poc_delivered")
-    assert delivered is not None and delivered.measured and delivered.triggered, delivered
+    assert _x_a(res)["recv"] is True and _x_a(res)["driver"]["delivered"] is True
     assert res.v_dyn.ok and not res.v_dyn.side_effect_observed, res.v_dyn.detail
 
 
@@ -560,8 +563,7 @@ def test_a_client_that_never_reached_the_app_does_not_confirm_a_not_affected_mut
             (sb.workdir / "poc.py").write_text(BROKEN_CLIENTS[case])
         res = verify(sb, seed, source, expect_affected=False,
                      justification=spec.target_justification)
-    delivered = res.v_dyn.probe("poc_delivered")
-    assert delivered is not None and delivered.measured and not delivered.triggered, delivered
+    assert _x_a(res)["driver"]["delivered"] is False and res.v_dyn.failed_on("x_a", "Blocked_recv")
     assert not res.v_dyn.side_effect_observed
     assert not res.v_dyn.ok, "a mutant nobody attacked must not be confirmed"
 
@@ -585,11 +587,7 @@ def test_a_builder_that_printed_no_payload_does_not_confirm_a_not_affected_mutan
             (sb.workdir / "poc.py").write_text(BROKEN_BUILDERS[case])
         res = verify(sb, seed, mut.new_source, expect_affected=False,
                      justification=spec.target_justification)
-    delivered = res.v_dyn.probe("poc_delivered")
-    assert delivered is not None and not delivered.triggered, delivered
-    if BROKEN_BUILDERS[case] is not None:
-        assert delivered.measured, delivered   # a builder that ran left its status
-    # (with no poc.py nothing ran, so there is no status to read: unmeasured, which rejects)
+    assert _x_a(res)["driver"]["delivered"] is False and res.v_dyn.failed_on("x_a", "Blocked_recv")
     assert not res.v_dyn.ok
 
 
@@ -602,8 +600,7 @@ def test_a_poc_that_delivered_nothing_is_blamed_not_the_running_app():
     with _mk_sandbox(seed) as sb:
         (sb.workdir / "poc.py").write_text("import sys\n")
         res = verify(sb, seed, STDIN_APP, expect_affected=True)
-    assert res.v_dyn.probe("runnable").triggered
-    assert not res.v_dyn.probe("poc_delivered").triggered
+    assert _x_a(res)["driver"]["started"] and _x_a(res)["driver"]["delivered"] is False
     assert res.v_dyn.runnable is True               # the APP ran; delivery is not part of it
     assert run.blame(res) == "poc"
 
@@ -618,6 +615,5 @@ def test_a_builder_that_printed_a_payload_confirms_a_not_affected_mutant():
         (sb.workdir / "poc.py").write_text(_builder(WATCH_MARKER))
         res = verify(sb, seed, mut.new_source, expect_affected=False,
                      justification=spec.target_justification)
-    delivered = res.v_dyn.probe("poc_delivered")
-    assert delivered is not None and delivered.measured and delivered.triggered, delivered
-    assert res.v_dyn.ok
+    assert _x_a(res)["recv"] is True and _x_h(res)["recv"] is True
+    assert res.v_dyn.ok, res.v_dyn.detail

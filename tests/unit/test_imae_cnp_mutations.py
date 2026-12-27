@@ -341,8 +341,7 @@ def _seed(tmp_path, category, cwe, fq_call, module, purl, transitive=False):
                   "expected_port": 8000,
                   "poc": {"method": "POST", "path": "/", "content_type": "application/json"}},
         "verification": {
-            "v_dyn": {"location_filename_substring": "app.py",
-                      "location_function_name": "do_POST"},
+            "v_dyn": {},
             "v_stat": {"bandit_rule": "B602"},
             "v_spec": {"affected_must_contain_call_to": fq_call},
         },
@@ -466,15 +465,8 @@ def test_cnp_of_a_transitive_app_whose_m_imports_l_only_when_called():
     ns["parse_config"] = lazy_m.parse_config                       # M imported fine; L missing at call
     with pytest.raises(NotImplementedError, match=MESSAGE):
         ns["ingest"]("a: 1")
-    import ast
-    from vexds.verify.dyn import _COVERAGE_RUNNER
-    from vexds.verify.feature_off import raise_lines
-    assert len(raise_lines(src)) == 2                            # the else, and the except at the call
-    fns = [f for f in ast.walk(ast.parse(_COVERAGE_RUNNER))      # the runner's own copy agrees
-           if isinstance(f, ast.FunctionDef) and f.name in ("_feature_off_lines", "_is_off_raise")]
-    runner: dict = {"ast": ast}
-    exec(compile(ast.Module(body=fns, type_ignores=[]), "runner", "exec"), runner)
-    assert runner["_feature_off_lines"](src) == raise_lines(src)
+    from vdyn_fakes import site_lines
+    assert len(site_lines(src)) == 2                             # the else, and the except at the call
     direct, _ = _apply_uninstall_from_image(BANKS_WRAPPER, _loc("banks.Prompt", "banks"))
     assert direct.count("except ImportError:") == 1              # a direct seed: the import guard only
 
@@ -513,7 +505,7 @@ def test_uninstall_from_image_keeps_the_manifest_and_names_the_image_change(tmp_
 def test_uninstall_from_image_raises_the_feature_off_error_on_the_absent_path(tmp_path):
     """Every guarded line gets `else: raise NotImplementedError("feature disabled")`,
     whether it binds a name or returns (decision 2026-10-21-feature-off-expected-error)."""
-    from vexds.verify.feature_off import raise_lines
+    from vdyn_fakes import site_lines as raise_lines
     binding = BANKS_WRAPPER.replace("    return Prompt(template_str).text()\n",
                                     "    rendered = Prompt(template_str).text()\n    return rendered\n")
     for app in (binding, BANKS_WRAPPER):

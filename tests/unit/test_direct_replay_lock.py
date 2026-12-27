@@ -79,7 +79,7 @@ def test_replay_installs_the_lock_without_resolving(tmp_path, seed, monkeypatch)
     lines = dockerfile.splitlines()
     pip = [ln for ln in lines if "pip install" in ln]
     assert pip == [f"RUN {dockersandbox.pip_cache(LOCK)} pip install --disable-pip-version-check "
-                   "--no-deps -r /tmp/requirements.lock 'coverage>=7.4' && rm /tmp/requirements.lock"]
+                   "--no-deps -r /tmp/requirements.lock && rm /tmp/requirements.lock"]
     assert "requirements.txt" not in dockerfile
     # The lock leaves /app before the app's user gets it.
     assert lines.index("COPY . .") < lines.index(
@@ -125,7 +125,7 @@ class _Stop(Exception):
 
 def _stub_build(monkeypatch, tmp_path, freeze):
     """A direct seed's build up to its admitted parent, stubbed: SYNTH admits, the
-    fixed run is clean, `freeze` stands in for `freeze_cve_image`. Returns the order
+    fixed run (when asked for) is clean, `freeze` stands in for `freeze_cve_image`. Returns the order
     of the steps; the build stops at the parent's archive, the first record."""
     order = []
 
@@ -140,9 +140,9 @@ def _stub_build(monkeypatch, tmp_path, freeze):
     monkeypatch.setattr(run_rq1, "open_sandbox", fake_open_sandbox)
     monkeypatch.setattr(run_rq1, "synth_with_retry", lambda *a, **kw: {
         "synth": synth, "aff_verdict": SimpleNamespace(), "attempts": []})
-    monkeypatch.setattr(run_rq1, "fixed_run", lambda sb, seed: order.append("fixed_run"))
+    monkeypatch.setattr(run_rq1, "fixed_run", lambda sb, seed: order.append("fixed_run") or {"state": "clean"})
     monkeypatch.setattr(run_rq1, "fixed_state", lambda reading: "clean")
-    monkeypatch.setattr(run_rq1, "apply_fixed_reading", lambda aff, reading: True)
+    monkeypatch.setattr(run_rq1, "record_fixed_reading", lambda aff, reading: None)
 
     def fake_freeze(purl, version, **kw):
         order.append("freeze")
@@ -161,7 +161,7 @@ def test_run_seed_freezes_an_admitted_direct_parent_after_the_fixed_run(tmp_path
     order = _stub_build(monkeypatch, tmp_path, lambda: LOCK)
     with pytest.raises(_Stop):
         run_rq1.run_seed(seed.seed_id, tmp_path / "out", retry_app=1, retry_poc=1,
-                         cost_in=0, cost_out=0)
+                         cost_in=0, cost_out=0, fixed_run_on=True)
     assert order == ["fixed_run", "freeze", "archive"]
     assert (tmp_path / "out" / seed.seed_id / "shared" / "requirements.lock").read_text() == LOCK
 
@@ -173,6 +173,6 @@ def test_a_freeze_failure_stops_the_build_before_any_record(tmp_path, seed, monk
     with pytest.raises(RuntimeError, match="not name==version"):
         run_rq1.run_seed(seed.seed_id, tmp_path / "out", retry_app=1, retry_poc=1,
                          cost_in=0, cost_out=0)
-    assert order == ["fixed_run", "freeze"]                # no program archived, no sample
+    assert order == ["freeze"]          # no fixed run by default (#186); no program archived, no sample
     shared = tmp_path / "out" / seed.seed_id / "shared"
     assert not (shared / "requirements.lock").exists()

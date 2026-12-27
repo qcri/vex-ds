@@ -11,14 +11,13 @@ the rest of the pipeline.
 
 Reference-implementation instantiations:
 
-V_dyn (exploitability)  -- PoC execution: launch P in the sandbox,
-                           fire pi at it, observe the seed-declared
-                           canonical side-effect under coverage.py
-                           instrumentation. The side-effect, not raw
-                           location reach, is the verdict criterion
-                           (reach via coverage instrumentation is
-                           unsound when safer wrappers internally
-                           invoke the same underlying function).
+V_dyn (exploitability)  -- PoC execution: launch P in the sandbox
+                           under a stdlib chain tracer, fire the attack
+                           and the harmless input at it, and check the
+                           row of Table 2 of the label's class over the
+                           paper's observations (api_c -> F_c -> H_c ->
+                           the seed's effect, in time order; decision
+                           2026-12-21-vdyn-chain-observations).
                            Emits witnesses with kind="execution_trace".
 V_stat (reachability)   -- Bandit configured with the seed's declared
                            rule id. Bandit is a presence detector, not

@@ -28,7 +28,6 @@ with that reason rather than pretending to pass.
 from __future__ import annotations
 
 import ast
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -82,8 +81,8 @@ def _imported_roots(tree: ast.AST) -> set[str]:
 
 
 def _assert_client_not_driver(src: str, who: str) -> None:
-    """V_dyn owns the launch, because its coverage runner is what produces
-    `library_function_reached`. A poc.py that starts its own app.py races the
+    """V_dyn owns the launch, because its chain tracer is what records api_c, F_c and
+    the sink. A poc.py that starts its own app.py races the
     port bind; if the fixture's copy ever won, the exploit would fire untraced
     and a correct sample would be rejected for a misleading reason."""
     tree = ast.parse(src)
@@ -140,7 +139,7 @@ def _skip_without_docker():
 @pytest.mark.slow
 def test_transitive_pyyaml_fixture_is_admitted_through_the_real_gate():
     """The `app:`-mode path end to end: V_dyn launches the staged fixture under
-    its coverage runner, the fixture's OWN poc.py fires as a client, and the
+    its chain tracer, the fixture's OWN poc.py fires as a client, and the
     sample is admitted.
 
     Nothing in tests/integration/ exercised this before, which is how the
@@ -156,20 +155,25 @@ def test_transitive_pyyaml_fixture_is_admitted_through_the_real_gate():
         app_py = (sb.workdir / "app.py").read_text()
         # The fixture ships its own poc.py; it must have been staged.
         assert (sb.workdir / "poc.py").is_file()
-        res = verify(sb, seed, app_py, expect_affected=True, baseline=True)
+        res = verify(sb, seed, app_py, expect_affected=True)
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
-    # the fixture's own script ran under the audit hook and stayed a client
-    pc = res.v_dyn.probe("poc_client")
-    assert pc is not None and pc.measured and pc.triggered, pc
-    # The fixture's script handles `--benign` (2026-10-29): the harmless run is
-    # measured, shows no effect, and the app handles the request.
-    base = res.v_dyn.probe("benign_no_effect")
-    assert base is not None and base.measured and base.triggered, base
-    handled = res.v_dyn.probe("benign_handled")
-    assert handled is not None and handled.measured and handled.triggered, handled
-    assert res.v_dyn.location_reached, res.v_dyn.detail
+    x_a, x_h = res.v_dyn.run("x_a"), res.v_dyn.run("x_h")
+    # the fixture's own script ran under the PoC tracer and stayed a client
+    assert x_a["client"] is True, x_a
+    # The fixture's script handles `--benign` (2026-10-29): the harmless run shows no
+    # effect, and P is Ok on it.
+    assert x_h["eff"] == [] and x_h["ok"] is True, x_h
+    assert x_a["exec_request"]["entry"] is not None, res.v_dyn.detail
     assert res.v_dyn.ok, res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
+    # c_P is the wrapper M.f (decision page 12-22): the staged config_ingest, resolved at run
+    # time, recorded apart from api_c; VCCA's constant is what the harmless request gave it.
+    from vexds.build.run import parent_c_p_calls
+    wrap = x_h["args"]["config_ingest.parse_config"]
+    assert wrap["role"] == "consumer_call" and len(wrap["calls"]) == 1, x_h["args"]
+    (call,) = parent_c_p_calls(res, seed)
+    assert call["qualname"] == "config_ingest.parse_config" and call["args"][0]["name"] == "text", call
+    assert call["args"][0]["literal"], call
 
 
 @pytest.mark.slow
@@ -194,16 +198,15 @@ def test_transitive_banks_fixture_is_admitted_through_the_real_gate():
         app_py = (sb.workdir / "app.py").read_text()
         res = verify(sb, seed, app_py, expect_affected=True)
     assert res.v_dyn.side_effect_observed, res.v_dyn.detail
-    # library_reach is decisive for banks, so the exploit must provably have run
-    # inside V_dyn's traced process.
-    assert res.v_dyn.library_function_reached, res.v_dyn.detail
+    # the sink must have run inside V_dyn's traced process, before the effect (Exploit)
+    assert res.v_dyn.run("x_a")["exec_request"]["sink"], res.v_dyn.detail
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
 
 @pytest.mark.slow
 def test_http_client_script_runs_after_launch_and_its_output_is_captured():
     """An http seed's `poc.py` is a CLIENT run after V_dyn launches the app; what
-    it saw is captured beside it -- the plumbing response-reading probes need."""
+    it saw is captured beside it: P's answer (Ok's record) is read from it."""
     _skip_without_docker()
     from tests.integration.test_cli_transport import HTTP_POC, HTTP_VULN_APP, http_client
 
@@ -215,17 +218,16 @@ def test_http_client_script_runs_after_launch_and_its_output_is_captured():
         # visible on the host after the run.
         out = (sb.workdir / dyn.POC_STDOUT).read_text()
         assert (sb.workdir / dyn.POC_STDERR).is_file()
-        assert (sb.workdir / dyn.POC_NONCE).read_text().strip()
     assert "response 200" in out, out
-    pc = res.v_dyn.probe("poc_client")
-    assert pc is not None and pc.measured and pc.triggered, pc
+    assert res.v_dyn.run("x_a")["answer"] == "response 200"
+    assert res.v_dyn.run("x_a")["client"] is True
     assert res.admitted, (res.v_spec.detail, res.v_stat.detail, res.v_dyn.detail)
 
 
 @pytest.mark.slow
 def test_the_benign_run_records_the_sink_value_in_a_threaded_http_server():
-    """D5 on the http path: a ThreadingHTTPServer handles the harmless request in
-    a new thread, and the runner still records what `yaml.load` received (the
+    """Args on the http path: a ThreadingHTTPServer handles the harmless request in
+    a new thread, and the tracer still records what `yaml.load` received (the
     client sends an empty body with --benign)."""
     _skip_without_docker()
     from tests.integration.test_cli_transport import HTTP_POC, HTTP_VULN_APP, http_client
@@ -235,13 +237,10 @@ def test_the_benign_run_records_the_sink_value_in_a_threaded_http_server():
     seed = load_seed(SEED_PYYAML_HTTP)
     with open_sandbox(seed.library.purl, seed.library.version) as sb:
         (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
-        res = verify(sb, seed, app, expect_affected=True, baseline=True)
-    sink = res.v_dyn.probe("benign_sink_args")
-    assert sink is not None and sink.measured and sink.triggered, sink
-    stream = sink.evidence["calls"][0]["args"][0]
-    # The hash of the whole repr is what VCCA's check compares (#124 review).
-    assert stream.pop("sha256") == hashlib.sha256(b"''").hexdigest(), sink.evidence
-    assert stream == {"name": "stream", "repr": "''", "literal": True}, sink.evidence
+        res = verify(sb, seed, app, expect_affected=True)
+    from vexds.build.run import parent_c_p_calls
+    (call,) = parent_c_p_calls(res, seed)
+    assert call["args"][0] == {"name": "stream", "repr": "''", "literal": True}, call
 
 
 @pytest.mark.slow
@@ -253,7 +252,7 @@ def test_a_cnp_mutant_is_admitted_in_an_image_without_the_library():
     _skip_without_docker()
     from tests.integration.test_cli_transport import HTTP_POC, HTTP_VULN_APP, http_client
     from vexds.build.mutate import apply_mutation
-    from vexds.build.run import parent_output, uninstalled_sandbox
+    from vexds.build.run import uninstalled_sandbox
     from vexds.spec.models import MutationSpec, VexJustification
     from vexds.store.progstore import build_manifest
 
@@ -261,17 +260,14 @@ def test_a_cnp_mutant_is_admitted_in_an_image_without_the_library():
     seed = load_seed(SEED_PYYAML_HTTP)
     with open_sandbox(seed.library.purl, seed.library.version) as sb:
         (sb.workdir / "poc.py").write_text(http_client(seed, HTTP_POC))
-        parent = verify(sb, seed, HTTP_VULN_APP, expect_affected=True, baseline=True)
+        parent = verify(sb, seed, HTTP_VULN_APP, expect_affected=True)
         assert parent.admitted, parent.v_dyn.detail
         mut = apply_mutation(HTTP_VULN_APP, MutationSpec(id="cnp", description="x",
                                                          target_justification=cnp),
                              seed, manifest=build_manifest(seed, sb.workdir))
         assert mut.uninstall == "pyyaml"
         na = verify(uninstalled_sandbox(sb, mut.uninstall), seed, mut.new_source,
-                    expect_affected=False, justification=cnp, baseline=True,
-                    parent_output=parent_output(parent))
-    comp = na.v_dyn.probe("component_absent")
-    assert comp is not None and comp.measured and comp.triggered, comp
-    assert comp.role == "decides_not_affected"
+                    expect_affected=False, justification=cnp)
+    assert [r["env"] for r in na.v_dyn.runs] == [False, False], na.v_dyn.detail   # Lib not in E(P)
     assert na.v_spec.ok, na.v_spec.detail
     assert na.admitted, (na.v_spec.detail, na.v_stat.detail, na.v_dyn.detail)

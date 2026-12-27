@@ -67,6 +67,10 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("merge", "vexds.store.merge:main",
          "Merge several built datasets into one folder (copies; ids kept, collisions refused)."),
     ],
+    "audit": [
+        ("fixed", "vexds.verify.audit:main",
+         "Fixed-release audit (#186): each seed's admitted PoC on Lib@fix, harmless input then attack."),
+    ],
     "report": [
         ("rq1", "vexds.evaluate.metrics.rq1:main", "RQ1 table + FROZEN.json from a built dataset."),
         ("rq2", "vexds.evaluate.metrics.rq2:main", "RQ2 generator metrics from stored verdicts."),
@@ -83,6 +87,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "Paper tables and figures: per-CVE results, Sankeys, complexity, SYNTH failure causes."),
         ("rejections", "vexds.evaluate.metrics.rejections:main",
          "Why SYNTH attempts were rejected (per attempt, patterns) and why mutation forms were refused or skipped."),
+        ("fixed-audit", "vexds.evaluate.metrics.fixed_audit:main",
+         "The fixed-release audit's RQ: per seed, the fixed release, outcome and evidence, plus counts."),
         ("seed-set", "vexds.evaluate.metrics.seed_set:main",
          "Paper seed tables (.tex): the seed set by class and kind, and the list of its CVEs with api_c."),
         ("figure", "vexds.evaluate.figures.cli:main", "One Evaluation figure/table (TikZ) from report JSON named by an inputs file."),
@@ -113,6 +119,8 @@ GROUP_HELP = {
     "relabel": "Independent, tool-disjoint re-labelers (label validity).",
     "crawl": "The transitive crawl: real apps that reach a vulnerable library through another package.",
     "dataset": "Operations on built dataset folders.",
+    "audit": "Audit a built dataset's admitted samples, writing only a report (Docker); "
+             "`fixed` is the fixed-release audit (#186).",
     "report": "Metrics and tables computed from a dataset (no LLM or analyzer calls).",
     "nat": "NVIDIA NAT generator: Docker stack and input building.",
     "nat3": "NVIDIA vulnerability-analysis (3.0.0, or a pinned commit): one clean image per "

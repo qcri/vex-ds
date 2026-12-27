@@ -69,7 +69,7 @@ def test_the_gate_checks_a_staged_apps_files_on_the_affected_parent(tmp_path, mo
             p.relative_to(path).as_posix() for p in Path(path).rglob("*.py"))
         return gate.VStatResult(ok=True, rule="semgrep:fsspec.filesystem(...)", issues_for_rule=1, raw={}, detail="")
     monkeypatch.setattr(gate, "v_stat", fake_stat)
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     wd = _workdir(tmp_path)
     sb = SimpleNamespace(workdir=wd, backend="host")
@@ -84,7 +84,7 @@ def test_a_seed_without_an_app_block_keeps_the_app_py_check(tmp_path, monkeypatc
     seed = _staged_seed().model_copy(update={"app": None})
     monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: gate.VStatResult(
         ok=True, rule="r", issues_for_rule=1, raw={"path": str(path)}, detail=""))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     v = gate.verify(SimpleNamespace(workdir=_workdir(tmp_path), backend="host"), seed, LAUNCHER,
                     expect_affected=True)
@@ -95,7 +95,7 @@ def _verify_mutant(tmp_path, monkeypatch, justification):
     from vexds.verify import gate
     monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: gate.VStatResult(
         ok=True, rule="r", issues_for_rule=0, raw={}, detail=""))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     return gate.verify(SimpleNamespace(workdir=_workdir(tmp_path), backend="host"), _staged_seed(),
                        LAUNCHER, expect_affected=False, justification=justification)
@@ -142,7 +142,7 @@ def _verify_transitive(tmp_path, monkeypatch, files, *, consumer=None, expect_af
         p.write_text(text)
     monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: gate.VStatResult(
         ok=True, rule="r", issues_for_rule=1, raw={"path": str(path)}, detail=""))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyyaml==5.3.1\n")
     # V_stat is stubbed; an empty venv gives #103's closure scan no site-packages.

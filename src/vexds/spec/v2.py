@@ -8,8 +8,8 @@
 
 A seed holds no exploit: SYNTH writes the PoC (`poc.py`) for each program, so
 there is no poc.yaml, no payload and no canary here. The seed says only which
-kind of effect to expect (`v_dyn.witness`); the probe catalogue says how it is
-checked (wiki/decisions/2026-10-05-schema-v2-alignment.md).
+kind of effect to expect (`v_dyn.witness`); V_dyn's effect channels say how it is
+checked (verify/chain/effects.py; wiki/decisions/2026-10-05-schema-v2-alignment.md).
 
 This is the proposal on issue #12, ported from qcri/vex-ds `tools/seedschema/v2`.
 It sits beside `vexds.spec.models.Seed` (the format `vexds build` reads today);
@@ -33,7 +33,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from ..paths import RESOURCES
-from .models import LibraryFunction, disclosure_problem, harmful_calls_problem, upstream_fix_problem
+from .models import (FixedCommit, LibraryFunction, disclosure_problem, harmful_calls_problem,
+                     upstream_fix_problem)
 
 FILES = ("seed", "synth", "verification", "mutation")
 
@@ -95,6 +96,10 @@ class _File(_Strict):
     # one only needs accounting for when it is set.
     LLM_FIELDS: ClassVar[tuple[str, ...]] = ()
     OPTIONAL_LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.safe_alternatives_note",)
+    # [human] or [derived] fields a tool may draft: set by a person or a sure rule they need
+    # nothing; drafted (provenance by llm/auto, not verified) they must be listed in
+    # `unverified`, so the build refuses the seed until someone reviews them.
+    DRAFTABLE_FIELDS: ClassVar[tuple[str, ...]] = ()
 
     def field_value(self, dotted: str):
         o = self
@@ -106,10 +111,26 @@ class _File(_Strict):
     def _unverified_names_fields(self):
         # A typo in `unverified` (`sink.fqcall`) would leave a seed a draft for a
         # field that does not exist, while validation passed.
-        unknown = [f for f in self.unverified if f not in self.LLM_FIELDS]
+        allowed = self.LLM_FIELDS + self.DRAFTABLE_FIELDS
+        unknown = [f for f in self.unverified if f not in allowed]
         if unknown:
             raise ValueError(f"unverified lists {unknown}, which are not [llm] fields of this file "
-                             f"(those are {list(self.LLM_FIELDS) or 'none'})")
+                             f"(those are {list(self.LLM_FIELDS) or 'none'}"
+                             + (f"; draftable: {list(self.DRAFTABLE_FIELDS)}" if self.DRAFTABLE_FIELDS else "")
+                             + ")")
+        return self
+
+    @model_validator(mode="after")
+    def _drafts_accounted(self):
+        for f in self.DRAFTABLE_FIELDS:
+            val = self.field_value(f)
+            p = self.provenance.get(f)
+            drafted = val not in (None, "", []) and p is not None and p.by in ("llm", "auto") and not p.verified
+            if drafted and f not in self.unverified:
+                raise ValueError(f"{f!r} was drafted (by: {p.by}) but is not listed in `unverified`")
+            if f in self.unverified and not drafted:
+                raise ValueError(f"{f!r} is listed in `unverified` but is not a draft "
+                                 "(unset, or set by a person or verified)")
         return self
 
     @model_validator(mode="after")
@@ -138,7 +159,12 @@ class Library(_Strict):
     purl: str = Field(pattern=r"^pkg:pypi/[A-Za-z0-9._-]+$")
     import_name: str | None = None      # only when it differs from the dist name
     affected_version: str
-    fixed_version: str | None = None    # enables the patched-version check
+    # Enables the patched-version check. Unset: the fixed run is unavailable, and a harvested
+    # seed's provenance["library.fixed_version"] says why ("UNSET (<case>): ...").
+    fixed_version: str | None = None
+    # The fix as a commit ({repo, commit: full hash}) when no fixed release is on PyPI:
+    # the fixed image installs `<dist> @ git+<repo>@<commit>`. Never with fixed_version.
+    fixed_commit: FixedCommit | None = None
     # [human] where sink.vulnerable_functions were read from: the release ("9.9.1") or
     # commit ("commit bcd90f0daf") that fixes the CVE, whose diff names them; or "none",
     # no upstream fix (the list then names the def that holds the dangerous line, from
@@ -150,13 +176,12 @@ class Library(_Strict):
     extra_reqs: list[str] = Field(default_factory=list)
     system_deps: list[str] = Field(default_factory=list)
 
-    @property
-    def dist_name(self) -> str:
-        return self.purl.split("/", 1)[1]
-
-    @property
-    def top_import(self) -> str:
-        return self.import_name or self.dist_name.replace("-", "_").lower()
+    @model_validator(mode="after")
+    def _one_fixed_form(self):
+        if self.fixed_version and self.fixed_commit:
+            raise ValueError("library: fixed_version and fixed_commit both set; the fixed run "
+                             "installs one, so give the release or the commit")
+        return self
 
 
 class Advisory(_Strict):
@@ -382,25 +407,30 @@ class SynthFile(_File):
 
 class VDyn(_Strict):
     # Which kind of effect to expect. Where it is looked for (the watched
-    # directory, the canary port, the file a read must open) is the probe
-    # catalogue's, the same for every seed.
-    witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
-    library_reach_function: str | None = None  # [llm]
-    library_reach_file: str | None = None      # [derived] default: library import name
+    # directory, the canary port, the file a read must open) is V_dyn's effect
+    # channels', the same for every seed.
+    witness: Literal["filesystem", "ssrf_canary", "file_read", "file_delete"] = "filesystem"
+    library_reach_function: str | None = None  # [llm] the PoC prompt's library context
+    # Read by no stage since V_dyn traces the seed's chain (decision 2026-12-21-vdyn-
+    # chain-observations); kept so the committed seeds that carry them still load (the
+    # format's clean-up is handoff/2026-12-14-seed-format-cleanup-185.md's).
+    library_reach_file: str | None = None
     entry_function: str = "do_POST"
     entry_file: str = "app.py"
-    # No `require_library_reach`: whether `library_reach` decides is the probe
-    # catalogue's (resources/probes.yaml `exceptions:`), not the seed's (#12,
-    # 2026-10-14). A seed without `library_reach_function` lists it in
-    # `unverified`, so it loads but is not buildable.
     timeout_seconds: int = 10
     # The http app's port-bind wait; more only for staged heavy real apps (#104 review).
     start_timeout_seconds: float = 8.0
 
 
+def vstat_mode_for(consumer: str) -> str:
+    """`v_stat.mode` a seed must declare: `hard` (V_stat gates admission) for a synthesized
+    program, `advisory` (run and recorded, never gating) for a provided one (2026-11-25)."""
+    return "advisory" if consumer == "provided" else "hard"
+
+
 class VStat(_Strict):
     engine: Literal["codeql", "semgrep", "bandit"] = "codeql"
-    mode: Literal["hard", "advisory"] = "hard"
+    mode: Literal["hard", "advisory"] = "hard"   # follows synth.consumer (`vstat_mode_for`)
     rule: str | None = None             # bandit test id; codeql/semgrep key on sink.fq_call
 
     @model_validator(mode="after")
@@ -416,6 +446,8 @@ class VSpec(_Strict):
 
 class VerificationFile(_File):
     LLM_FIELDS: ClassVar[tuple[str, ...]] = ("v_dyn.library_reach_function",)
+    # A witness the harvester guessed (a path CWE whose advisory says neither read nor write).
+    DRAFTABLE_FIELDS: ClassVar[tuple[str, ...]] = ("v_dyn.witness",)
 
     v_dyn: VDyn
     v_stat: VStat = Field(default_factory=VStat)
@@ -479,6 +511,13 @@ class SeedBundle(BaseModel):
             if j not in allowed:
                 raise ValueError(f"no built form for {j} in mutation profile {profile} "
                                  "(resources/mutation_profiles.yaml)")
+        # V_stat gates every synthesized program and no provided one: the mode follows
+        # the consumer, it is not a per-seed choice (decisions/2026-11-25-full-runs-and-vstat-rule).
+        want = vstat_mode_for(self.synth.consumer)
+        if self.verification.v_stat.mode != want:
+            raise ValueError(f"verification.yaml: v_stat.mode is {self.verification.v_stat.mode}, but "
+                             f"consumer: {self.synth.consumer} requires {want} (V_stat gates a synthesized "
+                             "program, and is recorded only for a provided one)")
         return self
 
     # --- derived values the pipeline consumes -------------------------------
@@ -486,10 +525,6 @@ class SeedBundle(BaseModel):
     @property
     def must_call(self) -> str | None:
         return self.verification.v_spec.must_call or self.seed.sink.fq_call
-
-    @property
-    def library_reach_file(self) -> str:
-        return self.verification.v_dyn.library_reach_file or self.seed.library.top_import
 
     @property
     def justifications(self) -> list[str]:

@@ -36,7 +36,7 @@ def test_a_freeze_line_pip_cannot_reinstall_is_refused(line):
         dockersandbox.pinned_lock(f"banks==2.4.1\n{line}\n", "h")
 
 
-def test_the_freeze_reads_the_apps_python_without_coverage(monkeypatch):
+def test_the_freeze_reads_the_apps_python(monkeypatch):
     seen = {}
     monkeypatch.setattr(dockersandbox, "ensure_cve_image",
                         lambda purl, version, **kw: seen.update(kw, purl=purl) or "img:tag")
@@ -52,7 +52,7 @@ def test_the_freeze_reads_the_apps_python_without_coverage(monkeypatch):
     cmd = seen["cmd"]
     assert cmd[:6] == ["docker", "run", "--rm", "--network", "none", "--entrypoint"]
     assert cmd[6:9] == ["python", "img:tag", "-m"]          # the system Python, not the harness venv
-    assert cmd[cmd.index("--exclude") + 1] == "coverage"
+    assert "--exclude" not in cmd       # the images install no harness package (coverage went, 12-21)
     assert "--all" in cmd               # pip, setuptools and wheel kept (#118 review)
     assert lock.splitlines() == ["# pip freeze of banks==2.4.1 griffe<1", "banks==2.4.1", "Jinja2==3.1.6"]
 

@@ -136,7 +136,7 @@ class VulnLocation(BaseModel):
     # call to `fq_call` -- the alias tells V_spec "this wrapper call IS the sink
     # site", so its dead-guard / constant-arg / presence postconditions are checked
     # right there on app.py without going interprocedural. It is an ASSERTION (the
-    # seed claims the wrapper reaches the sink); V_dyn's coverage proves the reach.
+    # seed claims the wrapper reaches the sink); V_dyn's chain trace proves the reach.
     #   e.g. reach_via: ["RichPromptTemplate.format"]  # -> banks.Prompt.text
     reach_via: list[str] = Field(default_factory=list)
     # transitive (a V_stat/admission concern): when True, V_stat's CodeQL engine
@@ -155,7 +155,7 @@ class VulnLocation(BaseModel):
     # The calls inside `vulnerable_functions` where the harm happens (schema v2
     # `sink.harmful_calls`, #143 review, Jawed 2026-11-19): each the callee's dotted
     # text as the library's code writes it (`jinja2.Template`). A VCCA mutant's
-    # harmless run must execute the line of one of them (`vulnerable_function_reached`):
+    # harmless run must execute the line of one of them (H_c ∩ Exec on x_h, Table 2):
     # entering the function is not enough (titiler: `_process_gen` entered with
     # `gens=[]`, its jinja2.Template never runs). `entry`: the harm runs on every
     # path through the function, so entering it is the test. None with
@@ -192,6 +192,21 @@ class VulnLocation(BaseModel):
         return v
 
 
+class FixedCommit(BaseModel):
+    """A fix that is a commit, not a PyPI release: the fixed image installs the library
+    as `<dist> @ git+<repo>@<commit>` (Jawed, 2026-12-10; x.js, arXiv 2610.18585
+    §3.2.2, uses the patching commit when no patched release is named). The full hash,
+    so the install and the image tag name one tree."""
+    model_config = {"extra": "forbid"}
+    repo: str = Field(pattern=r"^https://[^\s@#?]+$")       # e.g. https://github.com/owner/project
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+    @property
+    def ref(self) -> str:
+        """What the fixed run installs and records: `git+<repo>@<commit>`."""
+        return f"git+{self.repo}@{self.commit}"
+
+
 class Library(BaseModel):
     purl: str
     version: str
@@ -215,10 +230,32 @@ class Library(BaseModel):
     # fix (ply, snorkel, terminal-controller, ai-prompter): the check is recorded
     # as unavailable, not blocking (#42 review, 2026-10-14).
     fixed_version: str | None = None
+    # The fix as a commit, when no fixed release is on PyPI (templated_dictionary's
+    # 1.4.1): the fixed run installs it instead. Never with fixed_version.
+    fixed_commit: FixedCommit | None = None
     # Where `cve.location.vulnerable_functions` was read from: the release or commit
     # that fixes the CVE, or "none" (schema v2 `library.upstream_fix`). Required with
     # a non-empty list.
     upstream_fix: str | None = None
+    # The seed's own frozen closure (`<seed folder>/requirements.lock`, set by the v2
+    # loader for a synthesized seed), repo-relative or absolute like `app.lockfile`.
+    # The per-CVE image installs it with --no-deps instead of resolving today; None
+    # (no lock yet) resolves as before, and the build then writes one
+    # (wiki/decisions/2026-12-23-seed-lock.md).
+    lockfile: str | None = None
+
+    @model_validator(mode="after")
+    def _one_fixed_form(self):
+        if self.fixed_version and self.fixed_commit:
+            raise ValueError("library: fixed_version and fixed_commit both set; the fixed run "
+                             "installs one, so give the release or the commit")
+        return self
+
+    @property
+    def fixed_install(self) -> str | None:
+        """What the fixed run installs: the fixed release, else `git+<repo>@<commit>`, else
+        None (no fixed run)."""
+        return self.fixed_version or (self.fixed_commit.ref if self.fixed_commit else None)
 
 
 class AppSpec(BaseModel):
@@ -367,19 +404,18 @@ class SynthSpec(BaseModel):
 
 
 class VDynSpec(BaseModel):
-    # Where V_dyn checks the location was reached. Defaults: the generated app's
-    # handler (P5 of the alignment review); seeds that point into the library
-    # (pyyaml: `load` in `yaml/__init__.py`) keep setting them.
-    location_filename_substring: str = "app.py"
-    location_function_name: str = "do_POST"
+    # What V_dyn traces is the seed's chain (`cve.location`: fq_call, vulnerable_functions,
+    # harmful_calls; verify/chain/seedchain.py). Keys older seed files still carry
+    # (`location_filename_substring`, `location_function_name`, `library_reach_file`,
+    # `side_effect_path`, `canary_port`) are ignored.
     timeout_seconds: int = 10
     # How long V_dyn waits for an http app to bind its port (the wait ends at once if
     # the app exits). 8 s fits every generated seed; a staged real app that imports
-    # torch/transformers/gradio under coverage sets more (#104 review). The container
+    # torch/transformers/gradio sets more (#104 review). The container
     # envelopes grow by the excess, per launch (gate.start_wait_extra_s).
     start_timeout_seconds: float = 8.0
-    # Which KIND of effect the exploit has. Where it is looked for is the probe
-    # catalogue's (resources/probes.yaml), the same for every seed (P5 of the
+    # Which KIND of effect the exploit has. Where it is looked for is V_dyn's effect
+    # channel's (verify/chain/effects.py), the same for every seed (P5 of the
     # alignment review): the seed names no path and no port.
     #   "filesystem"  (default): a new file in the watched directory (`fs_region`).
     #   "ssrf_canary": an outbound request to an internal-only service (CWE-918),
@@ -388,27 +424,17 @@ class VDynSpec(BaseModel):
     #                 isolated netns is what makes it a sound internal-only
     #                 witness (nothing else can reach it).
     #   "file_read":  the app reads a file it should not (a path traversal or a URI
-    #                 scheme that reads, #98). V_dyn creates the catalogue's file
-    #                 before launch; the app's audit hook records an `open` of it
-    #                 made from inside the seed library (`file_read_canary`).
-    # The old per-seed `side_effect_path` and `canary_port` keys are ignored when
-    # a seed file still carries them.
-    witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
-    # Where the CVE'd package's OWN vulnerable code is, so V_dyn can tell whether
-    # the run executed it (vs. the app re-implementing the sink locally): the
-    # `library_reach` probe. That probe is decisive for the affected direction of
-    # every seed except those the probe catalogue lists under
-    # `exceptions: library_reach:` (resources/probes.yaml), which keep it recorded
-    # only. The probe menu decides, not the seed (Jawed, 2026-10-14).
-    #   library_reach_file:     path substring identifying the package source
-    #                           (e.g. "docling_core", "yaml/__init__.py").
-    #   library_reach_function: the real in-library vulnerable function name
-    #                           inside that file (e.g. "load_from_yaml").
-    # A seed may load without them (a harvester draft must load), but
-    # `vexds build` refuses a seed that needs them and names neither
-    # (`registry.library_reach_missing`): every affected run would read "not
-    # reached" and be rejected.
-    library_reach_file: str | None = None
+    #                 scheme that reads, #98). V_dyn creates the file before launch;
+    #                 the tracer's audit hook records an `open` of it made from
+    #                 inside the seed library (`file_read_canary`).
+    #   "file_delete": the app deletes a file it should not (gitpython CVE-2026-44243,
+    #                 Jawed 2026-12-21). V_dyn plants a marker file before launch; the
+    #                 effect is its absence after the run, timed by the tracer's audit
+    #                 event that removed it.
+    witness: Literal["filesystem", "ssrf_canary", "file_read", "file_delete"] = "filesystem"
+    # The real in-library function the sink leads to (e.g. "load_from_yaml"): the PoC
+    # prompt's library context shows its source (build/context.py). V_dyn does not
+    # read it.
     library_reach_function: str | None = None
 
     @model_validator(mode="before")
@@ -421,8 +447,8 @@ class VDynSpec(BaseModel):
             data = {k: v for k, v in data.items() if k != "require_library_reach"}
             if not (info.context or {}).get("stored"):
                 warnings.warn(
-                    "verification.v_dyn.require_library_reach is ignored: the probe "
-                    "catalogue decides (resources/probes.yaml `exceptions:`)",
+                    "verification.v_dyn.require_library_reach is ignored: V_dyn checks the "
+                    "seed's chain (cve.location)",
                     FutureWarning, stacklevel=2)
         return data
 
@@ -441,17 +467,16 @@ class VStatSpec(BaseModel):
     # Requires the `codeql` CLI (and pyre for Pysa) on PATH; if absent, v_stat
     # returns ok=False with a clear detail rather than crashing.
     engine: Literal["bandit", "semgrep", "codeql"] = "bandit"
-    # Admission role of V_stat for THIS seed.
-    #   "hard" (default): V_stat must pass for admission (V_spec ∧ V_stat ∧ V_dyn).
-    #   "advisory": V_stat is still RUN and recorded, but not REQUIRED for
-    #     admission (admission = V_spec ∧ V_dyn). Use ONLY where static in-process
-    #     taint is provably blind to the exploit -- i.e. FILE-MEDIATED sinks: the
-    #     payload crosses `bytes -> file on disk -> read`, a boundary no static
-    #     dataflow can follow (the read yields a fresh value unlinked from the
-    #     write), so V_stat legitimately reports 0. The dynamic witness (V_dyn:
-    #     side-effect + library_function_reached) is authoritative there. This is
-    #     the same honest treatment RQ4/docling uses. See
-    #     wiki/raw/v3-docs/LIMITATION-transitive-synth-recipe.md and the file-mediated note.
+    # Admission role of V_stat, set by who wrote the program
+    # (wiki/decisions/2026-11-25-full-runs-and-vstat-rule.md; checked when a v2
+    # seed loads, `spec.v2.vstat_mode_for`):
+    #   "hard" (default), every synthesized program: V_stat must pass for
+    #     admission (V_spec ∧ V_stat ∧ V_dyn).
+    #   "advisory", every provided program (a real project, whose code we do not
+    #     choose): V_stat is still RUN and recorded, but not REQUIRED for admission
+    #     (admission = V_spec ∧ V_dyn).
+    # Stored seed.json files of earlier builds may carry "advisory" on a
+    # synthesized seed (a per-seed choice until 2026-11-25); they still load.
     mode: Literal["hard", "advisory"] = "hard"
 
     @model_validator(mode="after")
