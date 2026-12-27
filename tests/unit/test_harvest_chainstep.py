@@ -1,5 +1,6 @@
-"""The harvester's chain step (harvest/chainstep.py): a seed is kept only when sink-find ran its
-chain entry -> root cause -> sink; a verified chain marks the sink fields verified."""
+"""The harvester's chain step (harvest/chainstep.py): a seed is kept only when its chain entry ->
+root cause -> sink holds, by the strict static check (the default) or by a sink-find run (rule
+dynamic); a verified chain marks the sink fields verified."""
 import json
 import shutil
 from pathlib import Path
@@ -106,7 +107,7 @@ def test_a_chain_is_not_verified_unless_all_three_hold(tmp_path, change, why):
 
 def test_a_verified_chain_marks_the_sink_fields_verified_and_writes_the_harmful_call(tmp_path, fake_find):
     d = _seed(tmp_path)
-    c = C.run(d, tmp_path / "chain")
+    c = C.run(d, tmp_path / "chain", rule="dynamic")
     assert c.verified, c.why
     assert c.harmful_call == "pickle.load"
     s = yaml.safe_load((d / "seed.yaml").read_text())
@@ -126,7 +127,7 @@ def test_a_harmful_call_already_set_is_left_as_it_is(tmp_path, fake_find):
     s0 = yaml.safe_load((d / "seed.yaml").read_text())
     s0["provenance"]["sink.harmful_calls"] = {"by": "human", "source": "read the code"}
     (d / "seed.yaml").write_text(yaml.safe_dump(s0, sort_keys=False))
-    assert C.run(d, tmp_path / "chain").verified
+    assert C.run(d, tmp_path / "chain", rule="dynamic").verified
     s = yaml.safe_load((d / "seed.yaml").read_text())
     assert s["sink"]["harmful_calls"] == ["open"]
     assert s["provenance"]["sink.harmful_calls"] == {"by": "human", "source": "read the code"}
@@ -136,7 +137,7 @@ def test_a_chain_that_does_not_run_leaves_the_seed_as_it_was(tmp_path, fake_find
     d = _seed(tmp_path)
     before = (d / "seed.yaml").read_text()
     fake_find["found"] = _found(rc_via="passed")
-    c = C.run(d, tmp_path / "chain")
+    c = C.run(d, tmp_path / "chain", rule="dynamic")
     assert not c.verified and (d / "seed.yaml").read_text() == before
 
 
@@ -230,9 +231,126 @@ def test_verify_chain_judges_saved_runs_without_a_model(tmp_path, monkeypatch):
     runs = tmp_path / "runs"
     (runs / d.name).mkdir(parents=True)
     (runs / d.name / "found.json").write_text(json.dumps({**asdict(_found()), "old_key": 1}))
-    assert C.main([str(d), "--out", str(tmp_path / "v"), "--from-found", str(runs)]) == 0
+    assert C.main([str(d), "--out", str(tmp_path / "v"), "--from-found", str(runs), "--rule", "dynamic"]) == 0
     v = json.loads((tmp_path / "v" / f"{d.name}.json").read_text())
     assert v["verified"] and v["run"] == str(runs / d.name) and v["harmful_call"] == "pickle.load"
     other = _seed(tmp_path / "b")
-    c = C.run(other, tmp_path / "v", from_found=tmp_path / "none")
+    c = C.run(other, tmp_path / "v", from_found=tmp_path / "none", rule="dynamic")
     assert not c.verified and "no sink-find result" in c.why
+
+
+# ------------------------------------------------------------------ rule static (#190)
+
+# `yacc.yacc` calls the root cause through a variable (`t.read_pickle`), a guessed edge; the
+# public `Loader.table` reaches it by sure calls alone.
+SURE = {"ply/__init__.py": "", "ply/yacc.py": YACC + '''
+
+class Loader(LRTable):
+    def table(self, name):
+        return self._find(name)
+
+    def _find(self, name):
+        return self.read_pickle(name)
+'''}
+
+
+@pytest.fixture
+def sure_files(monkeypatch, fake_find):
+    monkeypatch.setattr("vexds.harvest.vulnfuncs.release_files", lambda name, version: dict(SURE))
+    return fake_find
+
+
+def _yaml(d):
+    return yaml.safe_load((d / "seed.yaml").read_text())
+
+
+def test_static_verifies_the_seeds_own_entry_and_takes_the_harmful_call_from_sink_find(tmp_path, sure_files):
+    d = _seed(tmp_path, fq_call="Loader.table")
+    # the run went in elsewhere: evidence, not the verdict
+    c = C.run(d, tmp_path / "chain")
+    assert c.verified and c.rule == "static", c.why
+    assert c.harmful_call == "pickle.load" and not c.static["entry"]["fallback"]
+    assert c.entry == "ply/yacc.py: yacc" and c.rc_via == "stack" and c.run
+    s = _yaml(d)
+    assert s["sink"]["fq_call"] == "Loader.table" and s["sink"]["harmful_calls"] == ["pickle.load"]
+    for f in C.CHAIN_FIELDS:
+        p = s["provenance"][f]
+        assert p["verified"] is True and p["by"] == "llm"
+        assert ("static chain (chain-check strict, call edges only): Loader.table (through Loader._find) -> "
+                "ply.yacc:LRTable.read_pickle -> pickle.load") in p["source"]
+        assert "evidence, sink-find" in p["source"]
+    assert s["provenance"]["sink.harmful_calls"]["by"] == "auto"
+    assert "sink-find" in s["provenance"]["sink.harmful_calls"]["source"]
+    assert s["unverified"] == ["library.upstream_fix"]
+    assert json.loads((tmp_path / "chain" / f"{d.name}.json").read_text())["static"]["passed"] is True
+
+
+def test_static_fallback_writes_the_new_entry_and_keeps_the_first_choice(tmp_path, sure_files):
+    d = _seed(tmp_path)
+    c = C.run(d, tmp_path / "chain")
+    assert c.verified and c.static["entry"]["fallback"], c.why
+    s = _yaml(d)
+    assert (s["sink"]["fq_call"], s["sink"]["module"]) == ("Loader.table", "ply.yacc")
+    p = s["provenance"]["sink.fq_call"]
+    assert p["by"] == "auto" and "model" not in p and p["candidates"] == ["yacc.yacc"] and p["verified"]
+    assert "first choice yacc.yacc has no call-only path" in p["source"]
+    assert emit_v2.check(d)["valid"]
+
+
+def test_static_does_not_need_sink_find_when_the_seed_names_its_harmful_call(tmp_path, sure_files):
+    d = _seed(tmp_path, fq_call="Loader.table", harmful_calls=["pickle.load"])
+    sure_files["found"] = _found(found=False, error="no effect")
+    c = C.run(d, tmp_path / "chain")
+    assert c.verified and c.harmful_call is None and "no effect" in c.sink_find
+    assert "sink-find" not in _yaml(d)["provenance"]["sink.fq_call"]["source"]
+
+
+def test_static_survives_a_sink_find_that_crashes(tmp_path, sure_files, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("no model")
+    monkeypatch.setattr("vexds.harvest.sinkdriver.find", boom)
+    d = _seed(tmp_path, fq_call="Loader.table", harmful_calls=["pickle.load"])
+    c = C.run(d, tmp_path / "chain")
+    assert c.verified and "no model" in c.sink_find
+
+
+@pytest.mark.parametrize("found", [{"found": False, "error": "no effect"}, {"rc_via": "passed"}])
+def test_static_without_a_harmful_call_leaves_the_seed_as_it_was(tmp_path, sure_files, found):
+    d = _seed(tmp_path, fq_call="Loader.table")
+    before = (d / "seed.yaml").read_text()
+    sure_files["found"] = _found(**found)
+    c = C.run(d, tmp_path / "chain")
+    assert c.rule == "static" and not c.verified and "names no harmful call" in c.why
+    assert (d / "seed.yaml").read_text() == before
+
+
+def test_static_puts_the_seed_back_when_it_does_not_validate(tmp_path, sure_files, monkeypatch):
+    d = _seed(tmp_path, fq_call="Loader.table")
+    before = (d / "seed.yaml").read_text()
+    monkeypatch.setattr("vexds.harvest.emit_v2.check", lambda p: {"valid": False, "errors": ["bad"]})
+    c = C.run(d, tmp_path / "chain")
+    assert c.rule == "static" and not c.verified and "bad" in c.why
+    assert (d / "seed.yaml").read_text() == before
+
+
+def test_verify_chain_static_judges_saved_runs(tmp_path, sure_files, monkeypatch, capsys):
+    from dataclasses import asdict
+    monkeypatch.setattr("vexds.harvest.sinkdriver.find", lambda *a, **k: pytest.fail("model called"))
+    d = _seed(tmp_path)
+    runs = tmp_path / "runs"
+    (runs / d.name).mkdir(parents=True)
+    (runs / d.name / "found.json").write_text(json.dumps(asdict(_found())))
+    assert C.main([str(d), "--out", str(tmp_path / "v"), "--from-found", str(runs)]) == 0     # the default rule
+    v = json.loads((tmp_path / "v" / f"{d.name}.json").read_text())
+    assert v["verified"] and v["rule"] == "static" and v["harmful_call"] == "pickle.load"
+    assert "VERIFIED (fallback; first choice yacc.yacc): Loader.table" in capsys.readouterr().out
+    # no saved run: the static check still decides
+    other = _seed(tmp_path / "b", harmful_calls=["pickle.load"])
+    c = C.run(other, tmp_path / "v", from_found=tmp_path / "none")
+    assert c.verified and "no sink-find result" in c.sink_find
+
+
+def test_the_harvest_uses_the_static_rule(tmp_path, sure_files):
+    d = _seed(tmp_path)
+    path, res, c = H._chain(d, tmp_path, None, {"valid": True}, {"applied": True})
+    assert path == d and c["rule"] == "static" and c["static"]["entry"]["fq_call"] == "Loader.table"

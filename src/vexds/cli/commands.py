@@ -55,7 +55,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
         ("chain-check", "vexds.harvest.chaincheck:main",
          "V_stat for the library: static paths entry point -> root cause -> sink; logs what it saw if none."),
         ("verify-chain", "vexds.harvest.chainstep:main",
-         "Run sink-find on v2 seeds; mark the chain entry -> root cause -> sink verified where it ran."),
+         "Mark a v2 seed's chain entry -> root cause -> harmful call verified, by the strict static "
+         "check (default) or by a sink-find run."),
         ("import-cwe", "vexds.spec.cwe:import_main",
          "Rebuild resources/cwe_catalog.json from MITRE's CWE and CAPEC catalogues."),
     ],

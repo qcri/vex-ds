@@ -1,9 +1,17 @@
-"""The harvester's chain step: keep a seed only when its chain (entry -> root cause -> sink) ran.
+"""The harvester's chain step: keep a seed only when its chain (entry -> root cause -> sink) holds.
 
 Jawed's request (2026-12-24): the harvester itself removes the seeds with no verified chain.
 sink-find (`sinkdriver.find`) has an LLM write a driver for the seed's entry point and root
 cause, runs it on the affected and the fixed release (`sinkrun`), and keeps a marked effect only
-the affected release shows, caused by a root-cause function. The chain is **verified** when:
+the affected release shows, caused by a root-cause function. Two rules decide (`--rule`):
+
+**static** (the default; #190, Jawed 2026-12-27): `chaincheck.strict` on the affected release: a
+public entry -> the root cause -> the harmful call the seed names, over sure calls only. V_dyn
+runs the attack later. sink-find's result does not decide; it is kept as evidence, and names the
+harmful call when the seed has none. When `sink.fq_call` has no such path, the outermost public
+function that has one replaces it, and the first choice stays in the provenance.
+
+**dynamic**: the chain is verified when sink-find ran it:
 
   1. sink-find found such an effect, with the root cause involved by `stack`, `returned` or
      `output` (`STRONG`). `passed`, the weaker label (the root cause saw the marked value and let
@@ -12,16 +20,14 @@ the affected release shows, caused by a root-cause function. The chain is **veri
   3. the entry the driver went through (the outermost frame of the library on the effect's stack)
      is the seed's `sink.fq_call` (`entry.matches`).
 
-A verified chain is written to seed.yaml: `sink.fq_call`, `sink.module` and
-`sink.vulnerable_functions` become verified (their provenance says by what run) and leave
+By either rule a verified chain is written to seed.yaml: `sink.fq_call`, `sink.module` and
+`sink.vulnerable_functions` become verified (their provenance says by what) and leave
 `unverified`; `sink.harmful_calls`, when the seed has none, is the call the root-cause function
 made on the effect's stack (`harmful_call`), auto and verified. The other fields stay as they were.
 
 A seed whose chain is not verified is left as written; `vexds seed harvest --chain` moves it to
 `<out>/v2-unverified/` with the reason. The run (drivers, results) is kept under
 `<out>/chain/<seed id>/` and the verdict in `<out>/chain/<seed id>.json`.
-
-The static chain-check (`chaincheck`) is not run here: it gates nothing, by design.
 """
 from __future__ import annotations
 
@@ -38,6 +44,7 @@ STRONG = ("stack", "returned", "output")
 CHAIN_FIELDS = ("sink.fq_call", "sink.module", "sink.vulnerable_functions")
 UNVERIFIED_DIR = "v2-unverified"
 CHAIN_DIR = "chain"
+RULES = ("static", "dynamic")
 
 
 @dataclass
@@ -54,6 +61,9 @@ class Chain:
     run: str | None = None               # the sink-find run folder
     model: str | None = None
     written: list[str] = field(default_factory=list)   # the seed.yaml fields it changed
+    rule: str = "dynamic"                # which rule decided; the fields above are sink-find's either way
+    static: dict | None = None           # rule static: `chaincheck.strict`'s verdict
+    sink_find: str | None = None         # rule static: why sink-find gives no evidence
 
     def to_dict(self):
         return asdict(self)
@@ -189,6 +199,70 @@ def judge(seed: dict, found, files: dict[str, str]) -> Chain:
     return c
 
 
+def judge_static(seed: dict, found, files: dict[str, str]) -> Chain:
+    """The chain verdict by `chaincheck.strict`; sink-find's result is evidence, and gives the
+    harmful call when the seed names none."""
+    from .chaincheck import strict
+    c = Chain(seed.get("seed_id", "?"), model=getattr(found, "model", None), rule="static")
+    sink, lib = seed.get("sink") or {}, seed.get("library") or {}
+    rcs = sink.get("vulnerable_functions") or []
+    if found.found:
+        c.entry = f"{found.entry[0]}: {found.entry[1]}" if found.entry else None
+        c.sink = f"{found.sink[0]}: {found.sink[1]}" if found.sink else None
+        c.root_cause, c.rc_via = found.root_cause, found.rc_via
+        c.effect = f"{found.effect['event']} {(found.effect.get('args') or [''])[0]}"[:200] if found.effect else None
+    else:
+        c.sink_find = "sink-find found no effect" + (f" ({found.error})" if found.error else "")
+    if not files:
+        c.why = f"no wheel source for {lib.get('purl', '').split('/')[-1]}=={lib.get('affected_version')}"
+        return c
+    calls = sink.get("harmful_calls")
+    if not calls and found.found and found.rc_via in STRONG and found.root_cause and _in_list(found.root_cause, rcs):
+        c.harmful_call = harmful_call(files, found.root_cause, getattr(found, "rc_at", None),
+                                      found.effect["event"] if found.effect else "")
+        calls = [c.harmful_call] if c.harmful_call else None
+    c.static = strict(files, sink.get("fq_call"), rcs, calls, sink.get("module"))
+    c.verified, c.why = c.static["passed"], c.static["why"]
+    if not calls:
+        c.why += f"; {c.sink_find or 'nor does the sink-find run give one'}"
+    return c
+
+
+def _write_static(seed: dict, c: Chain) -> list[str]:
+    """A passed static verdict into the seed's sink and its provenance: the fields written."""
+    from .chaincheck import strict_chain
+    sink, prov = seed["sink"], seed["provenance"]
+    entry = c.static["entry"]
+    how = f"static chain (chain-check strict, call edges only): {strict_chain(c.static)}"
+    if c.effect:
+        how += (f"; evidence, sink-find ({c.run or 'run'}): entry {c.entry} -> root cause {c.root_cause} "
+                f"({c.rc_via}) -> {c.effect} at {c.sink}")
+    new = {"sink.fq_call": entry["fq_call"], "sink.module": entry["module"]} if entry["fallback"] else {}
+    old_fq = entry["first_choice"]
+    for f in CHAIN_FIELDS:
+        p = dict(prov.get(f) or {"by": "auto"})
+        was, key = p.get("source"), f.split(".", 1)[1]
+        if f in new:
+            why = f"first choice {old_fq} has no call-only path" if old_fq else "the seed had no fq_call"
+            if new[f] != sink.get(key):             # this tool's value now, not the model's
+                old = sink.get(key)
+                if f == "sink.module":
+                    why += f"; first module {old}"
+                if was:
+                    why += f" (by {p['by']}{' ' + p['model'] if p.get('model') else ''}: {was})"
+                others = [x for x in p.get("candidates") or [] if x != old]
+                p = {"by": "auto", "candidates": [*([old] if old else []), *others]}
+                sink[key] = new[f]
+                p["source"] = f"{how}; {why}"
+            else:
+                p["source"] = f"{was + '; ' if was else ''}{how}; {why}"
+        else:
+            p["source"] = (was + "; " if was else "") + how
+        p["verified"] = True
+        prov[f] = p
+    return list(CHAIN_FIELDS)
+
+
 def apply(seed_dir: Path, c: Chain) -> list[str]:
     """Write a verified chain into seed.yaml (the fields it changed). Not verified: nothing."""
     import yaml
@@ -201,8 +275,8 @@ def apply(seed_dir: Path, c: Chain) -> list[str]:
     prov = seed.setdefault("provenance", {})
     how = (f"chain verified by sink-find ({c.run or 'run'}): entry {c.entry} -> root cause {c.root_cause} "
            f"({c.rc_via}) -> {c.effect} at {c.sink}")
-    written = []
-    for f in CHAIN_FIELDS:
+    written = _write_static(seed, c) if c.rule == "static" else []
+    for f in CHAIN_FIELDS if c.rule == "dynamic" else ():
         p = dict(prov.get(f) or {"by": "auto"})
         p["verified"] = True
         p["source"] = (p.get("source") + "; " if p.get("source") else "") + how
@@ -230,33 +304,45 @@ def load_found(path: Path):
 
 
 def run(seed_dir: Path, out_dir: Path, rounds: int | None = None, report: bool = True,
-        from_found: Path | None = None) -> Chain:
+        from_found: Path | None = None, rule: str = "static") -> Chain:
     """sink-find on `seed_dir`, the verdict, and a verified chain written into it; the run under
     `out_dir/<seed id>/`, the verdict as `out_dir/<seed id>.json`. seed.yaml is put back when the
     written seed does not validate (the verdict then says why). With `from_found`, a folder of
     earlier sink-find runs (`<from_found>/<seed id>/found.json`, a replay's too), that result is
-    judged and no model is called; a seed with none there is not verified."""
+    judged and no model is called; by rule dynamic a seed with none there is not verified. By rule
+    static a sink-find that failed or has no result only leaves the verdict without its evidence."""
     import yaml
 
     from . import emit_v2
     from . import sinkdriver as SD
     from .vulnfuncs import release_files
+    if rule not in RULES:
+        raise ValueError(f"rule {rule!r}: one of {', '.join(RULES)}")
+    static = rule == "static"
     seed_dir, out_dir = Path(seed_dir), Path(out_dir)
     seed = yaml.safe_load((seed_dir / "seed.yaml").read_text())
     lib = seed.get("library") or {}
     if from_found is not None:
         rd = Path(from_found) / seed_dir.name
-        if not (rd / "found.json").is_file():
+        missing = not (rd / "found.json").is_file()
+        if missing and not static:
             c = Chain(seed_dir.name, why=f"no sink-find result at {rd}/found.json", run=str(rd))
             out_dir.mkdir(parents=True, exist_ok=True)
             (out_dir / f"{seed_dir.name}.json").write_text(json.dumps(c.to_dict(), indent=1))
             return c
-        found = load_found(rd / "found.json")
+        found = SD.Found(seed_dir.name, error=f"no sink-find result at {rd}/found.json") if missing \
+            else load_found(rd / "found.json")
     else:
         rd = out_dir / seed_dir.name
-        found = SD.find(seed_dir, rd, rounds or SD.ROUNDS, report)
-    files = release_files(lib.get("purl", "").split("/")[-1], str(lib.get("affected_version"))) if found.found else {}
-    c = judge(seed, found, files)
+        try:
+            found = SD.find(seed_dir, rd, rounds or SD.ROUNDS, report)
+        except Exception as e:  # noqa: BLE001 -- by rule static it does not decide
+            if not static:
+                raise
+            found = SD.Found(seed_dir.name, error=f"sink-find failed: {type(e).__name__}: {e}")
+    files = release_files(lib.get("purl", "").split("/")[-1], str(lib.get("affected_version"))) \
+        if static or found.found else {}
+    c = (judge_static if static else judge)(seed, found, files)
     c.run = str(rd)
     before = (seed_dir / "seed.yaml").read_text()
     try:
@@ -271,15 +357,27 @@ def run(seed_dir: Path, out_dir: Path, rounds: int | None = None, report: bool =
     return c
 
 
+def _static_line(c: Chain) -> str:
+    from .chaincheck import strict_chain
+    if not c.verified:
+        return f"not verified: {c.why}"
+    e = c.static["entry"]
+    return ("VERIFIED" + (f" (fallback; first choice {e['first_choice']})" if e["fallback"] else "")
+            + f": {strict_chain(c.static)}" + (f"; harmful_calls [{c.harmful_call}]" if c.harmful_call else ""))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="vexds seed verify-chain",
-        description="Run sink-find on harvested v2 seeds and, where the chain entry -> root cause -> sink "
-                    "ran (the root cause on the effect's stack, the driver in through the seed's fq_call), "
-                    "mark sink.fq_call, sink.module and sink.vulnerable_functions verified and write "
-                    "sink.harmful_calls. A seed whose chain did not run is left as it is.")
+        description="Run sink-find on harvested v2 seeds and, where the chain entry -> root cause -> harmful "
+                    "call holds, mark sink.fq_call, sink.module and sink.vulnerable_functions verified and "
+                    "write sink.harmful_calls. Rule static: the release's code has the chain over sure calls "
+                    "(chain-check --strict), sink-find is evidence. Rule dynamic: sink-find ran it (the root "
+                    "cause on the effect's stack, the driver in through the seed's fq_call). A seed whose "
+                    "chain does not hold is left as it is.")
     ap.add_argument("seeds", nargs="+", type=Path, help="v2 seed directories")
     ap.add_argument("--out", type=Path, required=True, help="where the runs and verdicts go")
+    ap.add_argument("--rule", choices=RULES, default="static", help="what decides (default static)")
     ap.add_argument("--rounds", type=int, default=None, help="sink-find rounds (default its own)")
     ap.add_argument("--no-report", action="store_true", help="do not show the model the CVE's report")
     ap.add_argument("--from-found", type=Path, default=None,
@@ -288,8 +386,11 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     n = 0
     for d in a.seeds:
-        c = run(d, a.out, a.rounds, not a.no_report, a.from_found)
+        c = run(d, a.out, a.rounds, not a.no_report, a.from_found, a.rule)
         n += c.verified
+        if a.rule == "static":
+            print(f"{d.name}: {_static_line(c)}", flush=True)
+            continue
         print(f"{d.name}: {'VERIFIED' if c.verified else 'not verified'}"
               + (f": {c.entry} -> {c.root_cause} ({c.rc_via}) -> {c.effect}"
                  + (f"; harmful_calls [{c.harmful_call}]" if c.harmful_call else "") if c.verified else f": {c.why}"),

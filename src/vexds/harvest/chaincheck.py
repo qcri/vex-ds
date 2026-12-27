@@ -21,7 +21,13 @@ engine's verdict is kept, with whether they agree. An engine with no verdict (to
 failed, timed out) never counts as "not found". The not-found log is the ast graph's.
 
 Static only: nothing imports or runs the library. "Not found" is not "no path" (getattr,
-plugins, callbacks); the log says where to look. It gates nothing.
+plugins, callbacks); the log says where to look. `check` gates nothing.
+
+`strict` (`--strict`, #190, Jawed 2026-12-27) is the check that does decide which seeds the
+harvester keeps (`chainstep`, rule static): a public entry point, both hops over `call` edges
+only (no `name`, `ref` or `registry` guess, ast graph only), and the harmful call named in the
+seed. When the seed's `fq_call` has no such path to the root cause it offers the outermost
+public function that has one.
 """
 from __future__ import annotations
 
@@ -33,6 +39,7 @@ import json
 import sys
 from pathlib import Path
 
+from ..spec.models import HARMFUL_ENTRY
 from . import chaincheck_engines as CE
 from . import entry as E
 
@@ -391,6 +398,126 @@ def check(files: dict[str, str], fq_call: str | None, root_cause: list[dict[str,
     return out
 
 
+# ------------------------------------------------------------------ the strict check
+
+def _sure(lst) -> list[str]:
+    return [d for d, edge in lst if edge == "call"]
+
+
+def _reach(nbrs: dict[str, list[str]], source: str) -> dict[str, list[str]]:
+    """Every def reached from `source`, nearest first: id -> a shortest path from it."""
+    out, todo = {source: [source]}, [source]
+    for did in todo:                                # grows while it is read: breadth first
+        for n in nbrs.get(did, ()):
+            if n not in out:
+                out[n] = [*out[did], n]
+                todo.append(n)
+    return out
+
+
+def _outermost(cands: set[str], up: dict[str, list[str]], down: dict[str, list[str]]) -> list[str]:
+    """The defs of `cands` no other one of them calls, directly or not. Two that call each other
+    do not rule each other out."""
+    out = []
+    for c in sorted(cands):
+        above = {a for a in _reach(up, c) if a in cands and a != c}
+        if not above or above <= _reach(down, c).keys():
+            out.append(c)
+    return out
+
+
+def _as_fq_call(g: E.Graph, did: str, name: str) -> tuple[str, str]:
+    """A def's public name as a seed writes it: (sink.fq_call, sink.module). A method
+    `a.b.Class.meth` is `Class.meth` from `a.b`; a function or class `a.b.f` is `b.f` from `a.b`."""
+    parts = name.split(".")
+    return ".".join(parts[-2:]), ".".join(parts[:-2] if g.defs[did].kind == "method" else parts[:-1])
+
+
+def _short(g: E.Graph, did: str, names: list[str]) -> str:
+    """The public name with the fewest parts; of those the defining module's (`dulwich.stash.Stash`,
+    not `dulwich.cli.Stash`, which only imports it), then the shortest."""
+    home = g.defs[did].module + "."
+    return min(names, key=lambda n: (n.count("."), not n.startswith(home), len(n), n))
+
+
+def strict(files: dict[str, str], fq_call: str | None, root_cause: list[dict[str, str]],
+           harmful_calls: list[str] | str | None, module: str | None = None) -> dict:
+    """Does the release connect a public entry point to the root cause and the root cause to the
+    seed's harmful call, over calls the resolver is sure of (`call` edges) alone?
+
+    `harmful_calls` is the seed's `sink.harmful_calls`: callee names, or "entry" (entering the
+    root-cause function is the harm). The entry is `fq_call`; when it has no path to a root
+    cause, the outermost public def that has one, to a root cause that reaches the harm: of
+    those no other such def calls, the one farthest from the root cause, then the shortest name.
+    `module` is the seed's `sink.module`: when `fq_call` is a public name there, only that def is
+    the entry, not a class of the same name elsewhere in the release."""
+    out: dict = {"passed": False, "why": None,
+                 "entry": {"fq_call": fq_call, "module": None, "id": None, "fallback": False,
+                           "first_choice": fq_call},
+                 "hop1": None, "hop2": None}
+    calls = [harmful_calls] if isinstance(harmful_calls, str) else list(harmful_calls or [])
+    if not calls:
+        return out | {"why": "the seed names no harmful call"}
+    g = E.build(files)
+    E._class_edges(g)
+    up = {d: _sure(lst) for d, lst in g.callers.items()}
+    down = {d: _sure(lst) for d, lst in forward(g).items()}
+    rc = list(dict.fromkeys(did for ent in root_cause for p, q in ent.items() if (did := E.locate(g, p, q))))
+    if not rc:
+        return out | {"why": "no root cause located in the release"}
+
+    def harm(root: str) -> dict | None:
+        if harmful_calls == HARMFUL_ENTRY:
+            return {"path": [root], "inside_root_cause": True, "call": HARMFUL_ENTRY}
+        for did, path in _reach(down, root).items():
+            for n in calls:
+                if holds_call(g, did, {n}):
+                    return {"path": path, "inside_root_cause": did == root, "call": n}
+        return None
+
+    hop2 = {r: harm(r) for r in rc}
+    pub = E.public_names(g)
+
+    def settle(did: str, path: list[str], fq: str | None, module: str, fallback: bool) -> dict:
+        h2 = hop2[path[-1]]
+        out["entry"].update(fq_call=fq, module=module, id=did, fallback=fallback)
+        out["hop1"] = {"path": path, "edges": ["call"] * (len(path) - 1)}
+        out["hop2"], out["passed"] = h2, h2 is not None
+        if h2 is None:
+            out["why"] = (f"no call-only path from the root cause {path[-1]} to a harmful call "
+                          f"({', '.join(calls)})")
+        return out
+
+    # the seed's own entry; of the root causes it reaches, one that reaches the harm first
+    ents = [d for d, names in pub.items() if fq_call and E.matches({"id": d, "names": names}, fq_call)]
+    if module and fq_call:
+        full = {f"{module}.{fq_call}", f"{module}.{fq_call.split('.')[-1]}"}
+        ents = [d for d in ents if full & set(pub[d])] or ents
+    hits = [(hop2[r] is None, len(path), e, path) for e in ents
+            for r, path in _reach(down, e).items() if r in hop2]
+    if hits:
+        _, _, e, path = min(hits)
+        named = [n for n in pub[e] if E.matches({"id": e, "names": [n]}, fq_call)]
+        return settle(e, path, fq_call, _as_fq_call(g, e, _short(g, e, named))[1], False)
+
+    # the fallback
+    first = f"{fq_call} has no call-only path to a root cause" if fq_call else "the seed has no fq_call"
+    good = [r for r in rc if hop2[r]]
+    if not good:
+        return out | {"why": f"{first}, and no root cause has one to a harmful call ({', '.join(calls)})"}
+    to_root: dict[str, list[str]] = {}
+    for r in good:
+        for did, path in _reach(up, r).items():
+            if did in pub and (did not in to_root or len(path) < len(to_root[did])):
+                to_root[did] = path[::-1]
+    if not to_root:
+        return out | {"why": f"{first}, and no other public function has one"}
+    name = {d: _short(g, d, pub[d]) for d in to_root}
+    e = min(_outermost(set(to_root), up, down),
+            key=lambda d: (-len(to_root[d]), name[d].count("."), len(name[d]), name[d]))
+    return settle(e, to_root[e], *_as_fq_call(g, e, name[e]), True)
+
+
 # ------------------------------------------------------------------ CLI
 
 def _sink_args(spec: str) -> tuple[list[tuple[str, str]], list[str]]:
@@ -435,6 +562,40 @@ def run_seed(seed_dir: Path, sink_from: Path | None = None, sinks: list[str] | N
         return row | {"verdict": "none", "error": f"no wheel source for {dist}=={ver}"}
     return row | check(files, sink.get("fq_call"), sink.get("vulnerable_functions") or [], sdefs, scalls, frame,
                        engines)
+
+
+def run_strict(seed_dir: Path) -> dict:
+    """`strict` on one seed folder, with the harmful calls the seed names."""
+    import yaml
+
+    from .vulnfuncs import release_files
+    s = yaml.safe_load((seed_dir / "seed.yaml").read_text())
+    lib, sink = s["library"], s["sink"]
+    dist, ver = lib["purl"].split("/")[-1], lib["affected_version"]
+    row = {"seed": seed_dir.name, "dist": dist, "version": ver}
+    files = release_files(dist, ver)
+    if not files:
+        return row | {"passed": False, "why": f"no wheel source for {dist}=={ver}"}
+    return row | strict(files, sink.get("fq_call"), sink.get("vulnerable_functions") or [],
+                        sink.get("harmful_calls"), sink.get("module"))
+
+
+def strict_chain(r: dict) -> str:
+    """A passed strict verdict's chain on one line: entry -> root cause -> harmful call."""
+    h1, h2 = r["hop1"], r["hop2"]
+
+    def through(path):
+        return f" (through {' -> '.join(p.split(':', 1)[1] for p in path)})" if path else ""
+    return (f"{r['entry']['fq_call']}{through(h1['path'][1:-1])} -> {h1['path'][-1]} -> "
+            f"{h2['call']}{through(h2['path'][1:])}")
+
+
+def _strict_line(r: dict) -> str:
+    if not r["passed"]:
+        return f"{r['seed']}: FAIL: {r['why']}"
+    e = r["entry"]
+    first = f" [fallback, module {e['module']}; first choice {e['first_choice']}]" if e["fallback"] else ""
+    return f"{r['seed']}: PASS{first}: {strict_chain(r)}"
 
 
 def _line(r: dict) -> str:
@@ -493,6 +654,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="a sink to check too: path.py:Qual.name (a def) or a call name (pickle.load)")
     ap.add_argument("--engines", default=",".join(ENGINES),
                     help=f"comma list of {', '.join(ENGINES)} (default all); ast always runs, it writes the log")
+    ap.add_argument("--strict", action="store_true",
+                    help="pass or fail each seed (#190): its public entry reaches the root cause, and that the "
+                         "harmful call the seed names, over sure calls only (no guessed edge; the ast graph "
+                         "alone, --engines is not used); else the outermost public function that does")
     ap.add_argument("--json", action="store_true", help="print every seed's full record as JSON")
     ap.add_argument("--out", type=Path, help="write the full records (JSON list) here")
     a = ap.parse_args(argv)
@@ -500,21 +665,27 @@ def main(argv: list[str] | None = None) -> int:
     bad = [e for e in engines if e not in ENGINES]
     if bad:
         ap.error(f"unknown engine(s): {', '.join(bad)}")
+    if a.strict and (a.sink or a.sink_from):
+        ap.error("--strict takes the harmful call from the seed: not with --sink or --sink-from")
     rows = []
     for d in a.seeds:
         try:
-            r = run_seed(d, a.sink_from, a.sink, engines)
+            r = run_strict(d) if a.strict else run_seed(d, a.sink_from, a.sink, engines)
         except Exception as e:                      # one bad seed does not stop a batch
-            r = {"seed": d.name, "verdict": "none", "error": f"{type(e).__name__}: {e}"}
+            why = f"{type(e).__name__}: {e}"
+            r = {"seed": d.name, "passed": False, "why": why} if a.strict else \
+                {"seed": d.name, "verdict": "none", "error": why}
         rows.append(r)
         if not a.json:
-            print(_line(r), flush=True)
+            print((_strict_line if a.strict else _line)(r), flush=True)
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
         a.out.write_text(json.dumps(rows, indent=1))
     if a.json:
         json.dump(rows, sys.stdout, indent=1)
         print()
+    elif len(rows) > 1 and a.strict:
+        print(f"\n{len(rows)} seeds: {sum(r['passed'] for r in rows)} passed")
     elif len(rows) > 1:
         from collections import Counter
         c = Counter(r["verdict"] for r in rows)

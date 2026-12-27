@@ -58,15 +58,16 @@ def harvest_main(argv: list[str] | None = None) -> int:
                          "sink.vulnerable_functions and library.upstream_fix, unverified (chain redesign "
                          "step 2); before --transitive, so the transitive copy carries them")
     ap.add_argument("--chain", action="store_true",
-                    help="v2: after --root-cause, run sink-find (harvest/chainstep.py) and keep a seed in "
-                         "v2/ only when its chain entry -> root cause -> sink ran; the others go to "
+                    help="v2: after --root-cause, run sink-find and the strict static check "
+                         "(harvest/chainstep.py, rule static) and keep a seed in v2/ only when the release's "
+                         "code has its chain public entry -> root cause -> harmful call; the others go to "
                          "v2-unverified/ with chain.json saying why")
     ap.add_argument("--chain-rounds", type=int, default=None, help="sink-find rounds for --chain")
     a = ap.parse_args(argv)
     if a.transitive and a.format == "legacy":
         ap.error("--transitive writes v2 seeds: use --format v2 or both")
     if a.chain and not a.root_cause:
-        ap.error("--chain checks the root cause sink-find sees against sink.vulnerable_functions: "
+        ap.error("--chain checks the chain through sink.vulnerable_functions: "
                  "add --root-cause")
 
     ids = list(a.ids)
@@ -149,9 +150,9 @@ def _chain(path: Path, out: Path, rounds: int | None, res: dict,
              "why": f"no root cause to check the chain against ({(root_cause or {}).get('why')})"}
     else:
         try:
-            c = chainstep.run(path, out / chainstep.CHAIN_DIR, rounds).to_dict()
-        except Exception as e:  # noqa: BLE001 -- sink-find failing is a not-verified chain
-            c = {"seed": path.name, "verified": False, "why": f"sink-find failed: {type(e).__name__}: {e}"}
+            c = chainstep.run(path, out / chainstep.CHAIN_DIR, rounds, rule="static").to_dict()
+        except Exception as e:  # noqa: BLE001 -- the step failing is a not-verified chain
+            c = {"seed": path.name, "verified": False, "why": f"the chain step failed: {type(e).__name__}: {e}"}
     if not c["verified"]:
         dst = out / chainstep.UNVERIFIED_DIR / path.name
         if dst.exists():
