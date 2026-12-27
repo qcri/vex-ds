@@ -172,3 +172,51 @@ def test_chain_needs_root_cause():
 def test_verify_chain_is_a_seed_subcommand():
     from vexds.cli.commands import COMMANDS
     assert any(n == "verify-chain" and t == "vexds.harvest.chainstep:main" for n, t, _ in COMMANDS["seed"])
+
+
+WRAPPED = {"pkg/__init__.py": "from .repo import Repo, squash\n", "pkg/repo.py": '''\
+import functools
+
+
+def guard(fn):
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        return fn(*a, **k)
+    return wrapper
+
+
+class Repo:
+    @guard
+    def move(self, path):
+        return open(path, "w")
+
+
+def squash(paths):
+    return list(map(lambda p: open(p, "w"), paths))
+'''}
+
+
+@pytest.mark.parametrize("frames, fq, hit", [
+    # a decorator's wrapper is the outermost frame; the decorated method is under it
+    ([["pkg/repo.py", "guard.<locals>.wrapper"], ["pkg/repo.py", "Repo.move"]], "Repo.move", "Repo.move"),
+    # a lambda inside the seed's call: the def it sits in
+    ([["pkg/repo.py", "squash.<locals>.<lambda>"]], "pkg.squash", "squash"),
+    # not past a plain function: a wrapper's caller is checked, another API's callee is not
+    ([["pkg/repo.py", "squash"], ["pkg/repo.py", "Repo.move"]], "Repo.move", None),
+    # the old runs' single frame of a wrapper: not enough to say
+    ([["pkg/repo.py", "guard.<locals>.wrapper"]], "Repo.move", None),
+], ids=["decorator", "lambda", "plain-entry", "wrapper-alone"])
+def test_the_entry_is_found_past_wrappers_and_closures(frames, fq, hit):
+    got = C._entry_matches(WRAPPED, frames, fq)
+    assert (got[1] if got else None) == hit
+
+
+def test_a_verified_chain_names_the_entry_the_seed_calls(tmp_path):
+    seed = yaml.safe_load((_seed(tmp_path) / "seed.yaml").read_text())
+    files = {**FILES, "ply/yacc.py": "import functools\n\n\ndef g(fn):\n    @functools.wraps(fn)\n"
+             "    def wrapper(*a, **k):\n        return fn(*a, **k)\n    return wrapper\n\n\n"
+             + YACC.replace("def yacc(", "@g\ndef yacc(")}
+    f = _found(entry=["ply/yacc.py", "g.<locals>.wrapper"],
+               outer=[["ply/yacc.py", "g.<locals>.wrapper"], ["ply/yacc.py", "yacc"]])
+    c = C.judge(seed, f, files)
+    assert c.verified and c.entry == "ply/yacc.py: yacc"

@@ -135,6 +135,34 @@ def test_a_root_cause_on_the_stack_says_where_it_called_down(tmp_path):
     assert at["VEXMARK_other"] is None
 
 
+
+LIB_WRAP = '''
+import functools, os
+def guard(fn):
+    @functools.wraps(fn)
+    def wrapper(*a, **k):
+        return fn(*a, **k)
+    return wrapper
+class Repo:
+    @guard
+    def move(self, root, name):
+        with open(os.path.join(root, name), "w") as f:
+            f.write("x")
+'''
+DRIVER_WRAP = '''
+import sys, demo
+demo.Repo().move(sys.argv[1], "VEXMARK")
+'''
+
+
+def test_the_tracer_records_what_a_decorators_wrapper_called(tmp_path):
+    """`outer`: the outermost package frames, outer first; under a decorator's wrapper (the
+    entry) is the decorated method the driver called."""
+    r = _trace(tmp_path, LIB_WRAP, "wrap", driver=DRIVER_WRAP)
+    e = next(e for e in r.events if e["event"] == "open" and e["args"][0].endswith("VEXMARK"))
+    assert e["entry"][1] == "guard.<locals>.wrapper"
+    assert e["outer"][:2] == [["demo/__init__.py", "guard.<locals>.wrapper"], ["demo/__init__.py", "Repo.move"]]
+
 LIB_CHECK = '''
 import subprocess
 def check_options(opts):               # the root cause: lets "--upload-pack=..." through

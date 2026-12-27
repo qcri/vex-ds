@@ -120,15 +120,32 @@ def harmful_call(files: dict[str, str], root_cause: str, rc_at: list | None, eve
     return None
 
 
-def _entry_matches(files: dict[str, str], entry: list | None, fq_call: str) -> bool:
-    if not entry:
-        return False
+def _entry_candidates(frames: list):
+    """The defs that may be the entry, from the outermost package frames (outer first): each
+    frame and the defs it is nested in (a lambda or closure inside `Dataset.squash` is that
+    call), going inward only past a nested function (a decorator's `wrapper`), whose caller
+    is the decorated function."""
+    for path, qualname in frames:
+        yield path, qualname
+        parts = qualname.split(".<locals>.")
+        for i in range(len(parts) - 1, 0, -1):
+            yield path, ".<locals>.".join(parts[:i])
+        if len(parts) == 1:
+            return
+
+
+def _entry_matches(files: dict[str, str], frames: list | None, fq_call: str) -> list | None:
+    """The [path, qualname] of the first entry candidate the seed's `fq_call` names, or None."""
+    if not frames:
+        return None
     from . import entry as E
     g = E.build(files)
-    did = E.locate(g, entry[0], entry[1])
-    if did is None:
-        return False
-    return E.matches({"id": did, "names": E.public_names(g).get(did, [])}, fq_call)
+    names = E.public_names(g)
+    for path, qualname in _entry_candidates(frames):
+        did = E.locate(g, path, qualname)
+        if did is not None and E.matches({"id": did, "names": names.get(did, [])}, fq_call):
+            return [path, qualname]
+    return None
 
 
 def _in_list(root_cause: str, funcs: list[dict]) -> bool:
@@ -159,9 +176,12 @@ def judge(seed: dict, found, files: dict[str, str]) -> Chain:
         c.why = f"the root cause sink-find saw ({found.root_cause}) is not in sink.vulnerable_functions"
         return c
     fq = sink.get("fq_call") or ""
-    if not _entry_matches(files, found.entry, fq):
+    frames = getattr(found, "outer", None) or ([found.entry[:2]] if found.entry else None)
+    hit = _entry_matches(files, frames, fq)
+    if hit is None:
         c.why = f"the driver went in through {c.entry}, not the seed's sink.fq_call {fq}"
         return c
+    c.entry = f"{hit[0]}: {hit[1]}"
     c.verified = True
     if sink.get("harmful_calls") is None:
         c.harmful_call = harmful_call(files, found.root_cause, getattr(found, "rc_at", None),

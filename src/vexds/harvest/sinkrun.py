@@ -374,17 +374,24 @@ def prof(frame, event, arg):
     except Exception:
         pass
 
+OUTER_N = 4
+
+def _outer(frames):
+    """The outermost package frames, outer first, [path, qualname]: the entry, and under it what
+    a decorator's wrapper (the entry then) called, the decorated function."""
+    return [list(x[:2]) for x in frames[::-1][:OUTER_N]]
+
 def record(event, a, f, via=None):
     frames = _pkg_frames(f)
     if frames:
-        sink, entry, how = list(frames[0]), list(frames[-1]), "frame"
+        sink, entry, how, outer = list(frames[0]), list(frames[-1]), "frame", _outer(frames)
     elif via is not None:
-        sink, entry, how = list(via[0]), list(via[1]), "returned"
+        sink, entry, how, outer = list(via[0]), list(via[1]), "returned", [list(via[1][:2])]
     else:
         return False
     rc, rc_via, rc_at = _rc_of(a, f, via if how == "returned" else None)
     events.append({"event": event, "args": a, "sink": sink, "entry": entry, "via": how,
-                   "root_cause": rc, "rc_via": rc_via, "rc_at": rc_at})
+                   "root_cause": rc, "rc_via": rc_via, "rc_at": rc_at, "outer": outer})
     return True
 
 def hook(event, args):
@@ -469,7 +476,7 @@ class _Canary(BaseHTTPRequestHandler):
             rc, rc_via, rc_at = _rc_of(a, cf, None)
             events.append({"event": "canary.request", "args": a, "sink": list(caller[0]),
                            "entry": list(caller[-1]), "via": "canary", "root_cause": rc, "rc_via": rc_via,
-                           "rc_at": rc_at})
+                           "rc_at": rc_at, "outer": _outer(caller)})
         to = parse_qs(urlsplit(self.path).query).get("to")
         if urlsplit(self.path).path == "/redirect" and to:
             self.send_response(302)
@@ -559,6 +566,8 @@ class Effect:
     # With rc_via "stack": the root-cause frame's [line, name of the function it called there],
     # the callee None for a C call (os.system): where the harmful call H_c is.
     rc_at: list | None = None
+    # The outermost package frames, outer first ([path, qualname]): `entry`, then what it called.
+    outer: list | None = None
 
 
 @dataclass
@@ -722,7 +731,7 @@ def compare(package: str, affected: Run, fixed: Run, opt_in: bool = False) -> Re
         only.append(Effect(e["event"], e["args"], e["sink"], e["entry"],
                            any(MARKER in a for a in e["args"]), witness_of(e["event"], e["args"], "$W"),
                            e.get("via", "frame"), opt_in, e.get("root_cause"), e.get("rc_via"),
-                           e.get("rc_at")))
+                           e.get("rc_at"), e.get("outer")))
     only.sort(key=lambda x: (not x.marked, x.witness == "other"))
     return Result(package, affected, fixed, only,
                   both=len(aff_sigs & fixed_sigs), only_fixed=len(fixed_sigs - aff_sigs),
