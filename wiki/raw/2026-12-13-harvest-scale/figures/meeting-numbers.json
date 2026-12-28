@@ -1,0 +1,264 @@
+{
+ "root_counts": {
+  "Wrong sink": 20,
+  "Wrong witness": 7,
+  "App can't host the CVE": 4,
+  "Environment": 1
+ },
+ "root_attempts": {
+  "Wrong sink": 451,
+  "Wrong witness": 126,
+  "App can't host the CVE": 71,
+  "Environment": 30
+ },
+ "how": {
+  "Wrong sink": {
+   "app_or_poc": 8,
+   "never": 12
+  },
+  "Wrong witness": {
+   "never": 6,
+   "app_or_poc": 1
+  },
+  "App can't host the CVE": {
+   "never": 3,
+   "lib_blocked": 1
+  },
+  "Environment": {
+   "never": 1
+  }
+ },
+ "n_fired": 10,
+ "group_attempts": {
+  "fixed": 46,
+  "admitted": 5,
+  "nowit": 18
+ },
+ "total_rejected": 747,
+ "root": {
+  "mlflow-cve-2026-2614": [
+   "Wrong sink",
+   "exception class MlflowException",
+   "gA",
+   "app_or_poc",
+   22
+  ],
+  "gradio-cve-2026-49119": [
+   "Wrong sink",
+   "UI component constructor",
+   "gA",
+   "never",
+   30
+  ],
+  "datamodel-code-generator-cve-2026-54656": [
+   "Wrong sink",
+   "pathlib.Path re-export",
+   "gA",
+   "app_or_poc",
+   28
+  ],
+  "litellm-cve-2026-59820": [
+   "Wrong sink",
+   "typing.IO.write re-export",
+   "gA",
+   "app_or_poc",
+   10
+  ],
+  "termux-sync-cve-2026-141553": [
+   "Wrong sink",
+   "pathlib.Path.open re-export",
+   "gA",
+   "never",
+   20
+  ],
+  "transformers-cve-2026-9856": [
+   "Wrong sink",
+   "Protocol stub PeftConfigLike",
+   "gB",
+   "app_or_poc",
+   16
+  ],
+  "nbconvert-cve-2026-114140": [
+   "Wrong sink",
+   "base-class no-op",
+   "gA",
+   "never",
+   30
+  ],
+  "dagster-cve-2025-51481": [
+   "Wrong sink",
+   "wrong function (fix in get_notebook_data)",
+   "gA",
+   "never",
+   30
+  ],
+  "prefect-cve-2026-5366": [
+   "Wrong sink",
+   "wrong class (fix in GitRepository)",
+   "gB",
+   "app_or_poc",
+   30
+  ],
+  "octoprint-cve-2025-58180": [
+   "Wrong sink",
+   "REST client helper, not server code",
+   "gB",
+   "never",
+   30
+  ],
+  "wsgidav-cve-2026-48099": [
+   "Wrong sink",
+   "private path helper",
+   "gB",
+   "never",
+   30
+  ],
+  "apache-airflow-providers-google-cve-2026-49297": [
+   "Wrong sink",
+   "private helper; pinned version already patched",
+   "gB",
+   "never",
+   12
+  ],
+  "pymupdf-cve-2026-3029": [
+   "Wrong sink",
+   "returns bytes; the write is in the CLI",
+   "g2",
+   "never",
+   20
+  ],
+  "wlc-cve-2026-23535": [
+   "Wrong sink",
+   "returns the body; the write is in the CLI",
+   "g2",
+   "never",
+   28
+  ],
+  "magic-wormhole-cve-2026-32116": [
+   "Wrong sink",
+   "cli.go; also needs a relay",
+   "g1",
+   "never",
+   24
+  ],
+  "nltk-cve-2026-12252": [
+   "Wrong sink",
+   "Text.index cannot execute code",
+   "g3",
+   "never",
+   29
+  ],
+  "pymongo-cve-2026-96747": [
+   "Wrong sink",
+   "typing.IO; real effect is an AF_UNIX connect",
+   "g5",
+   "never",
+   10
+  ],
+  "crawlee-cve-2026-46497": [
+   "Wrong sink",
+   "pydantic Request.construct",
+   "g5",
+   "app_or_poc",
+   30
+  ],
+  "zeep-cve-2026-58501": [
+   "Wrong sink",
+   "Settings class",
+   "g5",
+   "app_or_poc",
+   12
+  ],
+  "semantic-kernel-cve-2026-25592": [
+   "Wrong sink",
+   "Kernel class (not audited in depth)",
+   "seed + g4",
+   "app_or_poc",
+   10
+  ],
+  "python-liquid-cve-2026-45017": [
+   "Wrong witness",
+   "read bug, file-write witness",
+   "gA",
+   "never",
+   30
+  ],
+  "thumbor-cve-2026-53502": [
+   "Wrong witness",
+   "read bug, file-write witness",
+   "gB",
+   "never",
+   10
+  ],
+  "xml2rfc-cve-2025-11059": [
+   "Wrong witness",
+   "read bug, file-write witness",
+   "g2",
+   "never",
+   10
+  ],
+  "asyncssh-cve-2026-45309": [
+   "Wrong witness",
+   "read bug, file-write witness",
+   "g1",
+   "never",
+   26
+  ],
+  "llama-index-readers-obsidian-cve-2025-6210": [
+   "Wrong witness",
+   "read bug, file-write witness",
+   "g5",
+   "never",
+   10
+  ],
+  "apache-airflow-cve-2026-45360": [
+   "Wrong witness",
+   "import/exec effect; sink head unresolved",
+   "gB",
+   "never",
+   10
+  ],
+  "virtualenv-cve-2026-115586": [
+   "Wrong witness",
+   "effect only at a later shell activation",
+   "g3",
+   "app_or_poc",
+   30
+  ],
+  "llama-index-cli-cve-2025-1753": [
+   "App can't host the CVE",
+   "needs create_llama + a prior ingest",
+   "gB",
+   "never",
+   10
+  ],
+  "pyrofork-cve-2025-67720": [
+   "App can't host the CVE",
+   "input on the wrong parameter; mocked client",
+   "g2",
+   "never",
+   18
+  ],
+  "pyload-ng-cve-2025-54802": [
+   "App can't host the CVE",
+   "app cannot call the sink (TypeError)",
+   "g2",
+   "never",
+   18
+  ],
+  "clickmigrate-cve-2026-68549": [
+   "App can't host the CVE",
+   "needs a 001_x dir the app never creates",
+   "g1, g4",
+   "lib_blocked",
+   25
+  ],
+  "internetarchive-cve-2025-58438": [
+   "Environment",
+   "needs archive.org (no network)",
+   "g1",
+   "never",
+   30
+  ]
+ }
+}

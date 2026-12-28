@@ -1,0 +1,8 @@
+{"cve":"transformers-cve-2026-9856","build":"build50only","sink":"PeftConfigLike.save_pretrained","cwe":"CWE-22","affected":"5.9.0","fixed":"5.10.0"}
+{"cve":"wsgidav-cve-2026-48099","build":"build50only","sink":"FilesystemProvider._loc_to_file_path","cwe":"CWE-22","affected":"4.3.3","fixed":"4.3.4"}
+{"cve":"apache-airflow-cve-2026-45360","build":"build50only","sink":"SerializedCustomReference.deserialize_reference","cwe":"CWE-502","affected":"3.2.1","fixed":"3.2.2"}
+{"cve":"apache-airflow-providers-google-cve-2026-49297","build":"build50only","sink":"providers._resolve_destination_path","cwe":"CWE-22","affected":"22.2.0","fixed":"22.2.1"}
+{"cve":"prefect-cve-2026-5366","build":"build50only","sink":"BlockStorageAdapter.pull_code","cwe":"CWE-94","affected":"3.6.24","fixed":"3.6.25"}
+{"cve":"octoprint-cve-2025-58180","build":"build20","sink":"Client.upload","cwe":"CWE-78","affected":"1.11.2","fixed":"1.11.3"}
+{"cve":"llama-index-cli-cve-2025-1753","build":"build50only","sink":"llama_index_cli.handle_cli","cwe":"CWE-78","affected":"0.4.0","fixed":"0.4.1"}
+{"cve":"thumbor-cve-2026-53502","build":"build20","sink":"thumbor.file_loader","cwe":"CWE-22","affected":"7.7.7","fixed":"7.8.0"}

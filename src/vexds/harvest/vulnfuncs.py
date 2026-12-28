@@ -536,6 +536,7 @@ class Proposal:
     candidates: list[Change]
     why: str
     needs_human: str | None = None
+    root_cause: dict | None = None       # rootcause.judge's labels, with --judge (chain redesign step 2)
 
     def as_dict(self) -> dict:
         d = asdict(self)
@@ -623,9 +624,11 @@ def _unresolved(entries: list[dict[str, str]], files: dict[str, str]) -> list[st
     return out
 
 
-def propose(seed: dict, advisory=None) -> Proposal:
+def propose(seed: dict, advisory=None, judge: bool = False) -> Proposal:
     """The proposal for one seed (schema v2 dict). `advisory` is the harvester's
-    MultiAdvisory for the seed's CVE (aggregate() is called when it is None)."""
+    MultiAdvisory for the seed's CVE (aggregate() is called when it is None). With
+    `judge`, the LLM root-cause judge (rootcause.py) labels the candidates too; the
+    rule-based `vulnerable_functions` is not changed by it."""
     lib, adv = seed.get("library", {}), seed.get("advisory", {})
     seed_id = seed.get("seed_id", "?")
     name = lib.get("purl", "").split("/")[-1]
@@ -759,7 +762,12 @@ def propose(seed: dict, advisory=None) -> Proposal:
     if up.startswith("commit ") and len(commits) > 1 and lib.get("upstream_fix") is None:
         more = f"the advisory links {len(commits)} fix commits; this read {up}: check the others"
         flag = f"{flag}; {more}" if flag else more
-    return Proposal(seed_id, up, up_from, [c.entry for c in picked], cands, why, flag)
+    rc = None
+    if judge:
+        from . import rootcause
+        cwes = list(dict.fromkeys(list(adv.get("cwe") or []) + (advisory.cwe_ids if advisory else [])))
+        rc = rootcause.judge(adv.get("id") or seed_id, cwes, text, cands, old, new).as_dict()
+    return Proposal(seed_id, up, up_from, [c.entry for c in picked], cands, why, flag, rc)
 
 
 # ------------------------------------------------------------------ CLI
@@ -816,6 +824,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="compare with each seed's hand-filled list and upstream_fix; "
                          "the seed's own upstream_fix is ignored when proposing")
     ap.add_argument("--json", action="store_true", help="one JSON object per seed")
+    ap.add_argument("--judge", action="store_true",
+                    help="also ask the LLM root-cause judge to label each changed function root cause / "
+                         "supporting fix / incidental (needs the harvester's LLM backend in .env)")
     a = ap.parse_args(argv)
     rows = []
     for p in a.seeds:
@@ -823,7 +834,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.check:
             seed = {**seed, "library": {k: v for k, v in (seed.get("library") or {}).items()
                                         if k != "upstream_fix"}}
-        prop = propose(seed)
+        prop = propose(seed, judge=a.judge)
         if a.check:
             row = check(_load_seed(p), prop)
             rows.append(row)
@@ -841,6 +852,16 @@ def main(argv: list[str] | None = None) -> int:
         if prop.needs_human:
             print(f"  needs_human: {prop.needs_human}")
         print(f"  candidates: {len(prop.candidates)} functions changed by the fix")
+        if (rc := prop.root_cause) is not None:
+            if rc["error"]:
+                print(f"  root cause (judge): not run: {rc['error']}")
+            else:
+                print(f"  root cause (judge, {rc['model']}, {rc['shown']} of {rc['live']} shown: {rc['pool_from']}):"
+                      + ("  none (abstained)" if rc["abstained"] else ""))
+                for e in rc["functions"]:
+                    for path, q in e.items():
+                        print(f"  - {path}: {q}")
+                print(f"    why: {rc['why']}")
     if a.check and not a.json:
         for r in rows:
             mark = ("nolist" if not r["hand"] else "same" if r["same_list"]

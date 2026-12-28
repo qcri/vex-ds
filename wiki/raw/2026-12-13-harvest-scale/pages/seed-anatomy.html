@@ -1,0 +1,175 @@
+<title>Seed Anatomy</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column for prose; diagrams run the full 1040px width on white plates. The four colours are the chain's roles: entry blue, root cause amber, sink red, effect green. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #16191f; --ink-2: #545b66; --line: #dfe3e8;
+  --accent: #1f6fd1; --accent-soft: #e6effb; --pin: #c2185b; --pin-bg: #fde8ec;
+  --entry: #1f6fd1; --root: #a86f00; --sink: #c4282f; --effect: #0a8a1e;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111418; --surface: #191d23; --ink: #e7eaee; --ink-2: #a0a8b3; --line: #2c323b;
+  --accent: #6aa6f0; --accent-soft: #1b2a3d; --pin: #f06b9a; --pin-bg: #3a1a26;
+  --entry: #6aa6f0; --root: #e2b040; --sink: #f07a7f; --effect: #4cc463; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #191d23; --ink: #e7eaee; --ink-2: #a0a8b3; --line: #2c323b;
+  --accent: #6aa6f0; --accent-soft: #1b2a3d; --pin: #f06b9a; --pin-bg: #3a1a26;
+  --entry: #6aa6f0; --root: #e2b040; --sink: #f07a7f; --effect: #4cc463; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 64px }
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 56px }
+.prose { max-width: 74ch; display: flex; flex-direction: column; gap: 12px }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.1; font-weight: 700 }
+h2 { font-size: 24px; line-height: 1.25; font-weight: 600; display: flex; gap: 12px; align-items: baseline }
+h2 .n { font-family: var(--f-mono); font-size: 13px; color: var(--accent); font-weight: 500 }
+h3 { font-size: 16px; font-weight: 600 }
+p { margin: 0 }
+section { display: flex; flex-direction: column; gap: 18px; min-width: 0 }
+code { font-family: var(--f-mono); font-size: 0.86em; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px }
+header.top { padding-top: 48px; display: flex; flex-direction: column; gap: 14px; border-bottom: 1px solid var(--line); padding-bottom: 28px }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2) }
+.lede { font-size: 18px; color: var(--ink-2); max-width: 70ch }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px }
+.legend span { display: inline-flex; align-items: center; gap: 8px }
+.legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block }
+.answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px }
+.answer { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.answer .q { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent) }
+.answer p { font-size: 14.5px }
+figure { margin: 0; background: #ffffff; border: 1px solid var(--line); border-radius: 6px; padding: 14px; overflow-x: auto }
+figure img { display: block; max-width: 100%; height: auto; margin: 0 auto }
+figcaption { color: #545b66; font-size: 13px; margin-top: 10px; max-width: 80ch }
+.callout { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--pin); border-radius: 6px; padding: 16px 20px; display: flex; flex-direction: column; gap: 8px }
+.callout.ok { border-left-color: var(--effect) }
+.tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface) }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 640px }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top }
+th { font-weight: 600; color: var(--ink-2); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; background: var(--bg) }
+tr:last-child td { border-bottom: 0 }
+td.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600 }
+ol.fix { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; max-width: 74ch }
+ol.fix li::marker { font-family: var(--f-mono); color: var(--accent) }
+footer { color: var(--ink-2); font-size: 13px; border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-direction: column; gap: 6px }
+@media (max-width: 560px) { h2 { font-size: 21px } }
+</style>
+
+<div class="wrap">
+<header class="top">
+  <span class="eyebrow">VEX-DS · harvest-scale test · seed quality</span>
+  <h1>Seed Anatomy</h1>
+  <p class="lede">What a seed has to describe for a CVE to become a sample, the ways the harvested seeds got it wrong, and why none of those wrong seeds made it through SYNTH and V.</p>
+  <div class="legend">
+    <span><i style="background:var(--entry)"></i>Entry point</span>
+    <span><i style="background:var(--root)"></i>Root cause</span>
+    <span><i style="background:var(--sink)"></i>Sink</span>
+    <span><i style="background:var(--effect)"></i>Effect</span>
+    <span><i style="background:var(--pin)"></i>What the seed names</span>
+  </div>
+</header>
+
+<section>
+  <div class="answers">
+    <div class="answer"><span class="q">Is a vulnerable API enough?</span>
+      <p>Yes, if the seed names the real one: a public entry point whose call reaches the unpatched root cause and then the sink. The harvester often names something else that appears near the bug in the advisory or the fix.</p></div>
+    <div class="answer"><span class="q">Why didn't they pass SYNTH + V?</span>
+      <p>V_spec let 94% through, because the app was written to call the wrong name. The witness then stopped most of them: the effect never appeared. Workarounds by the model were caught by poc_client and library_reach. 0 admitted.</p></div>
+    <div class="answer"><span class="q">Does it limit V_stat or MUT?</span>
+      <p>Both trust the named sink, and so does the relabeler. They never saw these seeds, because only admitted samples go on. Being admitted proves the name is on the real path.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">01</span>The model: four roles on one path</h2>
+  <div class="prose">
+    <p>A vulnerability is a path from where attacker input enters to where something dangerous happens, with a missing check on the way. The patch adds that check. Four different things on that path all get called "the vulnerable function":</p>
+  </div>
+  <div class="tablebox"><table>
+    <thead><tr><th>Role</th><th>What it is</th><th>Seed field</th><th>Who fills it today</th></tr></thead>
+    <tbody>
+      <tr><td style="color:var(--entry);font-weight:600">Entry point</td><td>The public function the app calls with attacker input: the vulnerable API</td><td><code>sink.fq_call</code></td><td>The LLM judge, from names in the text</td></tr>
+      <tr><td style="color:var(--root);font-weight:600">Root cause</td><td>Where the check is missing, so where the fix lands</td><td><code>sink.vulnerable_functions</code></td><td>A person, by design (decision of 2026-10-25). <code>vexds seed vulnerable-functions</code> can propose it from the fix diff, but only prints. Empty in every harvested seed.</td></tr>
+      <tr><td style="color:var(--sink);font-weight:600">Sink</td><td>The dangerous call: open, exec, a request</td><td><code>sink.harmful_calls</code></td><td>A person, by design (#143, 2026-11-19). No tool proposes it. Empty in every harvested seed.</td></tr>
+      <tr><td style="color:var(--effect);font-weight:600">Effect</td><td>What an observer can see, and the witness that watches for it</td><td><code>v_dyn.witness</code></td><td>Code, from the CWE number</td></tr>
+    </tbody>
+  </table></div>
+  <figure><img src="fig/s1-chain-model.png" alt="Diagram: App, then inside the library the entry point, root cause and sink, then the effect. V_spec checks that the app calls fq_call; library_reach checks the effect passed through it; the fixed run patches the root cause; the witness probe watches the effect. Worked example termux-sync: extract_archive, _check_member_root, tf.extract, file written outside dest; the seed named Path.open."></figure>
+  <p class="prose">"Calling the symbol performs the effect" just means: call the named function with crafted input and the effect happens, and on the fixed version it does not. V proves "affected" by watching that happen, so the seed has to name a function for which it can happen.</p>
+</section>
+
+<section>
+  <h2><span class="n">02</span>A worked case: termux-sync</h2>
+  <p class="prose">termux-sync backs up and restores a Termux home directory. The CVE is in restore: restoring an attacker's backup archive with a symlink member writes files outside the target. The seed named <code>Path.open</code>, so SYNTH built an app around Python's own <code>pathlib</code>, which termux-sync merely imports.</p>
+  <figure><img src="fig/s6-termux-case.png" alt="Two lanes. A, the real chain: attacker's archive, extract_archive, _check_member_root which in 1.3.7 checks names only, tf.extract, a file written outside dest. B, what SYNTH built: the PoC posts a file path, the app calls Path(body).open('r').read(), which is pathlib, it reads the file, nothing is written. V_spec passed, fs_region and library_reach failed, 18 rejections, 0 admitted. vulnerable_functions would have helped in three ways."></figure>
+</section>
+
+<section>
+  <h2><span class="n">03</span>Why the wrong-sink seeds never passed SYNTH and V</h2>
+  <p class="prose">Every rejected attempt is filed under the first V check it failed, in V's own order. These are the 577 attempts on the 27 CVEs whose seed has a wrong sink or a wrong witness.</p>
+  <figure><img src="fig/s5-how-v-stopped.png" alt="Gate diagram: 577 attempts. V_spec stopped 32, 545 go on. poc_client stopped 75, 470 go on. The witness stopped 452, 18 go on. library_reach stopped 18. The fixed run was never reached. Admitted: 0."></figure>
+  <div class="tablebox"><table>
+    <thead><tr><th>Check</th><th>What a wrong sink does there</th><th>Stopped</th></tr></thead>
+    <tbody>
+      <tr><td>V_spec</td><td>Passes. SYNTH is told to call <code>fq_call</code>, so the app does. V_spec compares the app with the seed, never the seed with the CVE. The 32 it stopped are apps that failed to call the name at all.</td><td class="num">32</td></tr>
+      <tr><td>poc_client</td><td>Catches the model's workaround: when the app cannot trigger anything, the PoC writes the file or stages it. 25 of these PoCs made the effect themselves.</td><td class="num">75</td></tr>
+      <tr><td>Witness</td><td>The main stop. A stub, a re-export or the wrong function cannot produce the effect, and a read never creates a file. Includes 38 SSRF attempts with no request at all, which V files as <code>library_reach</code>.</td><td class="num">452</td></tr>
+      <tr><td>library_reach</td><td>An effect appeared, but the app made it with its own code, not through <code>fq_call</code>.</td><td class="num">18</td></tr>
+      <tr><td>Fixed run</td><td>Never reached by these seeds. It is the last guard for effects that happen whatever the library version (it stopped 5 other CVEs).</td><td class="num">0</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout ok"><h3>V failed closed</h3>
+    <p>A wrong sink costs yield, not correctness. To be admitted, the effect has to fire, pass through the named function, and disappear on the patched version. A function that cannot reach the sink cannot do all three, so no wrong-sink seed produced a sample. The 4 admitted CVEs (gitpython, fpdf2, pypickle, sqlparse) passed through their <code>fq_call</code>, which shows their seeds name a function on the real path.</p></div>
+</section>
+
+<section>
+  <h2><span class="n">04</span>The flavours of wrong seed</h2>
+  <p class="prose">Two auditors resolved each of 16 named functions in the pinned release and compared it with the function the fix commit changed. The seeds went wrong in six distinct ways.</p>
+  <figure><img src="fig/s3-flavours.png" alt="Seven panels. Correct seed: gitpython Reference.create. 1: a name, not vulnerable code (exception, re-export, stub), 7 of 16. 2: the root-cause helper called directly, 2. 3: a look-alike on the wrong path, 3. 4: right chain, wrong witness, 3 of 16 and 7 of 32. 5: not in the pinned release, 4 plus 1. 6: the app skips a needed step, 1 of 16 and 4 of 32. Summary: of 32 never-admitted CVEs, wrong sink 20, wrong witness 7, app can't host 4, environment 1."></figure>
+  <div class="prose">
+    <p><b>Flavour 2 is the root-cause trap.</b> The function the fix changed is often a helper that computes or checks something. wsgidav's <code>_loc_to_file_path</code> is exactly where the bug is, but it only returns a path string; the PUT handler that uses the string does the write. Root cause is the right target for static reachability ("does the app ever call the flawed code?"). A dynamic proof needs the entry point above it.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">05</span>Who reads <code style="font-size:0.8em">fq_call</code>: does this limit V_stat, V_dyn or MUT?</h2>
+  <figure><img src="fig/s4-fq-call-readers.png" alt="Hub diagram: sink.fq_call feeds the SYNTH prompt (spreads it), V_spec (enforces it), V_dyn library_reach (catches it), V_stat (would confirm it), mutations (would mislabel), the relabeler (would follow it), obfuscation (neutral). The V_dyn witness and the fixed run do not read fq_call and catch it."></figure>
+  <div class="prose">
+    <p><b>V_stat</b> looks for a CodeQL or Pysa taint path from the app's input to <code>fq_call</code>. With <code>pathlib.Path</code> as the sink, almost any app has such a path, so a static check alone would confirm a wrong seed. Its verdict only counts after V_dyn has passed, which is what protected this run.</p>
+    <p><b>Mutations</b> build "not affected" variants by removing or guarding the call to <code>fq_call</code>. If that name is not the real path, the label is wrong. They only run on admitted parents, and admission already proves the name is on the path. The two mutation kinds that need the root cause and the sink (VCNP, VCCA) have nothing to work from on harvested seeds, because those fields are empty.</p>
+    <p><b>V_dyn</b>'s witness and the fixed run do not read <code>fq_call</code>; they watch the effect itself. That is why they are the checks that catch a wrong seed.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">06</span>The harvester, briefly, and where the faults enter</h2>
+  <figure><img src="fig/s2-harvester.png" alt="Eight harvester steps: collect advisories, read the fix commit, classify the bug, propose candidates, ground against the package, LLM judge picks one, choose the witness, write the seed and review gate. Steps 2 and 3 have what is needed. Faults: affected version off by one; fix commit used only as a +1 score; candidates are names in text; resolve checks existence only; the judge must pick one; witness from CWE; option A skipped review and the witness is not reviewed."></figure>
+  <div class="prose">
+    <p>The harvester already has the right information: the fix commit names the root cause (step 2), and the classifier knows whether the bug reads or writes (step 3). The later steps do not use it. Candidates are names found in the advisory and the patch. A public, top-level name that appears there scores +6; being changed by the fix adds only +1. Root causes are usually internal helpers, which are not public, so they lose. The fix's functions are otherwise used only as a fallback when the top pick is a builtin such as <code>eval</code>, and they are never written to the seed. Grounding checks that a name exists, not what it is.</p>
+    <p>The judge cannot answer "none". In 11 of the 43 seeds built at steps 20 and 50, its own note says no candidate is the real entry point, often naming the right internal function, and it still picks one; 10 of those carry <em>high</em> confidence. For mlflow it wrote that <code>_create_model_version</code> is "the internal sink changed by fix" and chose <code>MlflowException</code>.</p>
+    <p>Normally a person reviews every LLM field before a build. Option A switched that gate off on purpose, to measure the harvester on its own. The witness is not a reviewed field, so a review would not have caught the read bugs unless the reviewer looked.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">07</span>What would fix it</h2>
+  <ol class="fix">
+    <li><b>Fill the whole chain from the fix commit.</b> <code>vexds seed vulnerable-functions</code> (#146) already proposes <code>vulnerable_functions</code> from an AST diff of the fix, but only prints and is not part of <code>vexds seed harvest</code>. Wire it in as a proposal for review, add a proposer for <code>harmful_calls</code>, then walk callers up to a public function and use that as <code>fq_call</code>.</li>
+    <li><b>Check what the name is</b>, not just that it exists: reject classes, exceptions, stdlib and <code>typing</code> re-exports, Protocol stubs and abstract no-ops.</li>
+    <li><b>Let the judge abstain.</b> "No candidate is the entry point" should send the seed to review, not to the build.</li>
+    <li><b>Choose the witness from the effect</b> the classifier already found (<code>file_read</code> for reads), and add it to the reviewed fields.</li>
+    <li><b>Check the affected version</b> really contains the vulnerable code.</li>
+  </ol>
+</section>
+
+<footer>
+  <span>Sources: seed audit <code>seed-sink-investigation-2026-12-16/out/gA.md, gB.md</code>; PoC investigation <code>poc-investigation-2026-12-15/out/</code>; the seeds' provenance (<code>sink.fq_call.source</code>); code at <code>src/vexds/harvest/capi.py</code>, <code>harvest/facts.py:125</code>, <code>spec/v2.py</code>, <code>store/rejection.py</code>.</span>
+  <span>Diagrams: <code>results-2026-12-15/make_seed_anatomy.py</code> (SVG and PNG). Gate counts from each attempt's <code>rejection.json</code> and <code>verdict.json</code>, steps 20 + 50.</span>
+</footer>
+</div>

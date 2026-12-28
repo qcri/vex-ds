@@ -52,6 +52,10 @@ def harvest_main(argv: list[str] | None = None) -> int:
     ap.add_argument("--transitive", action="store_true",
                     help="v2: also write each seed's transitive setting, <seed_id>-transitive/ "
                          "(`vexds seed transitive`); its wrapper is named by the build (#37)")
+    ap.add_argument("--root-cause", action="store_true",
+                    help="v2: run the root-cause judge on the fix diff (harvest/rootcause.py) and write "
+                         "sink.vulnerable_functions and library.upstream_fix, unverified (chain redesign "
+                         "step 2); before --transitive, so the transitive copy carries them")
     a = ap.parse_args(argv)
     if a.transitive and a.format == "legacy":
         ap.error("--transitive writes v2 seeds: use --format v2 or both")
@@ -91,6 +95,14 @@ def harvest_main(argv: list[str] | None = None) -> int:
                              **({} if ok else {"error": detail})}
         if write and a.format in ("v2", "both"):
             path, res = emit_v2.write(h, a.out / "v2")
+            if a.root_cause and res.get("valid"):
+                from . import rootcause
+                try:
+                    row["root_cause"] = rootcause.apply_to_seed(path)
+                except Exception as e:  # noqa: BLE001 -- the seed stays as emitted
+                    row["root_cause"] = {"applied": False, "why": f"{type(e).__name__}: {e}"}
+                if row["root_cause"].get("applied"):
+                    res = emit_v2.check(path)
             row["v2"] = {"path": str(path), **res}
             if a.transitive:
                 from .transitive import make_transitive

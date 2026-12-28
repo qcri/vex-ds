@@ -77,7 +77,7 @@ def test_the_category_keyed_registry_follows_the_profiles():
 
 # Where the agreed mapping (#16, 2026-10-11) departs from cwe_categories.yaml.
 DEPARTS = {"CWE-915": "sanitizable_input", "CWE-94": "per_seed", "CWE-918": "per_seed",
-           "CWE-91": "per_seed"}
+           "CWE-91": "per_seed", "CWE-77": "per_seed", "CWE-1336": "unsafe_parser"}
 
 
 def test_profiles_cover_the_old_cwe_categories_file():

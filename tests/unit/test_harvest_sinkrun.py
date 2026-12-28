@@ -1,0 +1,206 @@
+"""Sink by side effects: the tracer and the affected/fixed comparison, without venvs."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from vexds.harvest import sinkrun as SR
+
+LIB_V1 = '''
+import os
+def save(root, name, data):
+    path = os.path.join(root, name)            # v1: no check
+    with open(path, "w") as f:
+        f.write(data)
+'''
+LIB_V2 = '''
+import os
+def save(root, name, data):
+    path = os.path.realpath(os.path.join(root, name))
+    if not path.startswith(os.path.realpath(root) + os.sep):
+        raise ValueError("outside")
+    with open(path, "w") as f:
+        f.write(data)
+'''
+DRIVER = '''
+import os, sys
+import demo
+w = sys.argv[1]
+os.makedirs(os.path.join(w, "root"))
+open(os.path.join(w, "driver-own.txt"), "w").write("not the library's")
+try:
+    demo.save(os.path.join(w, "root"), "ok.txt", "fine")
+    demo.save(os.path.join(w, "root"), "../VEXMARK", "VEXMARK")
+except ValueError as e:
+    print("refused", e)
+'''
+
+
+def _trace(tmp_path, lib, tag, tops="demo", dist="", pkg=("demo",), driver=DRIVER):
+    site = tmp_path / f"site-{tag}"
+    (site.joinpath(*pkg)).mkdir(parents=True)
+    (site.joinpath(*pkg) / "__init__.py").write_text(lib)
+    if dist:                                     # an installed distribution: its RECORD names the files
+        info = site / f"{dist.replace('-', '_')}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {dist}\nVersion: 1.0\n")
+        (info / "RECORD").write_text(f"{'/'.join(pkg)}/__init__.py,,\n{info.name}/METADATA,,\n{info.name}/RECORD,,\n")
+    work = tmp_path / f"work-{tag}"
+    work.mkdir()
+    (tmp_path / "t.py").write_text(SR.TRACER)
+    (tmp_path / "d.py").write_text(driver)
+    out = tmp_path / f"out-{tag}.json"
+    subprocess.run([sys.executable, str(tmp_path / "t.py"), str(out), tops, str(tmp_path / "d.py"), str(work), dist],
+                   check=True, cwd=work, env={"PYTHONPATH": str(site), "VEXDS_TRACER_SITE": str(site),
+                                              "PATH": "/usr/bin:/bin"})
+    d = json.loads(out.read_text())
+    for e in d["events"]:
+        e["args"] = [a.replace(str(work.resolve()), "$W") for a in e["args"]]
+    return SR.Run(tag, d["status"], d["events"])
+
+
+def test_only_the_package_s_effects_are_recorded_with_their_frame(tmp_path):
+    r = _trace(tmp_path, LIB_V1, "v1")
+    paths = [e["args"][0] for e in r.events if e["event"] == "open"]
+    assert "$W/root/ok.txt" in paths and "$W/VEXMARK" in paths
+    assert "$W/driver-own.txt" not in paths                     # the driver's own write: no package frame
+    e = next(e for e in r.events if e["args"][0] == "$W/VEXMARK")
+    assert e["sink"][1] == "save" and 'open(path, "w")' in e["sink"][3]
+
+
+def test_the_effect_only_the_affected_release_has_is_the_cve_s(tmp_path):
+    res = SR.compare("demo", _trace(tmp_path, LIB_V1, "v1"), _trace(tmp_path, LIB_V2, "v2"))
+    assert [(e.event, e.args, e.marked, e.witness) for e in res.only_affected] == \
+        [("open", ["$W/VEXMARK", "write"], True, "filesystem")]
+    assert res.both >= 1                                         # ok.txt is written by both: not the CVE's
+
+
+def test_witness_by_effect_kind():
+    assert SR.witness_of("open", ["x", "read"], "") == "file_read"
+    assert SR.witness_of("subprocess.Popen", [], "") == "exec"
+    assert SR.witness_of("socket.connect", [], "") == "ssrf_canary"
+    assert SR.witness_of("pickle.find_class", [], "") == "deserialization"
+
+
+def _userns_ok():
+    try:
+        return subprocess.run(["unshare", "--user", "--map-root-user", "--mount", "--net", "true"],
+                              capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.skipif(not _userns_ok(), reason="no unprivileged user namespaces here")
+def test_the_sandbox_has_no_network_and_writes_only_its_folder(tmp_path):
+    import os
+    probe = tmp_path / "probe.py"
+    outside = tmp_path.parent / f"outside-{os.getpid()}"
+    probe.write_text(f'''
+import socket, sys
+try:
+    open({str(outside)!r}, "w").write("x"); print("outside written")
+except OSError:
+    print("outside blocked")
+try:
+    socket.create_connection(("1.1.1.1", 443), timeout=2); print("net open")
+except OSError:
+    print("net blocked")
+open(sys.argv[1] + "/in", "w").write("x"); print("inside written")
+''')
+    work = tmp_path / "w"
+    work.mkdir()
+    home = os.path.realpath(sys.base_prefix)
+    cmd = SR.sandboxed([sys.executable, "-I", str(probe), str(work)], tmp_path, [home, os.path.realpath(sys.prefix)])
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=60).stdout.split()
+    assert out[3] == "blocked" and (work / "in").exists()        # no network; the work folder is writable
+    assert not outside.exists()             # a write elsewhere fails or lands in the sandbox's own tmpfs
+
+
+def test_the_install_sandbox_keeps_the_network_and_dns_only_when_asked(tmp_path):
+    off = SR.sandboxed(["true"], tmp_path, [])
+    on = SR.sandboxed(["true"], tmp_path, [], net=True)
+    assert "--net" in off and SR.NET_RO not in off
+    assert "--net" not in on and SR.NET_RO in on
+    assert on[on.index("--") + 1:] == ["true"]
+
+
+def test_a_source_only_release_is_built_in_the_sandbox_not_on_the_host(tmp_path, monkeypatch):
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[1:3] == ["-m", "venv"]:
+            (Path(cmd[3]) / "bin").mkdir(parents=True)
+            (Path(cmd[3]) / "pyvenv.cfg").write_text("home = /usr/bin\n")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if "--only-binary=:all:" in cmd:
+            return subprocess.CompletedProcess(cmd, 1, "", "ERROR: No matching distribution found for netifaces")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(SR, "VENVS", tmp_path)
+    monkeypatch.setattr(SR.subprocess, "run", run)
+    d = SR._venv("octoprint", "1.11.2", "python3", [])
+    host, box = calls[1], calls[2]
+    assert host[0].endswith("bin/python") and "--only-binary=:all:" in host
+    assert box[0] == "unshare" and "--net" not in box and "--prefer-binary" in box
+    assert (d / ".ok").read_text().strip() == "source builds in the sandbox"
+
+
+def test_package_folders_come_from_what_the_release_installs():
+    assert SR.package_dirs(["llama_index/cli/__init__.py", "llama_index/cli/rag/base.py",
+                            "llama_index_cli-0.4.dist-info/RECORD"]) == ["llama_index/cli"]
+    assert SR.package_dirs(["six.py", "six-1.16.dist-info/METADATA"]) == ["six.py"]
+    assert SR.import_names(["yaml/__init__.py", "yaml/cyaml.py", "_yaml/__init__.py"]) == ["yaml", "_yaml"]
+
+
+def test_a_namespace_package_is_traced_without_an_import_name(tmp_path):
+    drv = DRIVER.replace("import demo", "from ns import cli as demo")
+    r = _trace(tmp_path, LIB_V1, "ns", tops="", dist="ns-cli", pkg=("ns", "cli"), driver=drv)
+    e = next(e for e in r.events if e["args"][0] == "$W/VEXMARK")
+    assert e["sink"][0] == "ns/cli/__init__.py" and e["sink"][1] == "save"
+
+
+@pytest.mark.skipif(not _userns_ok(), reason="no unprivileged user namespaces here")
+def test_the_driver_has_no_capabilities_and_its_own_dev(tmp_path):
+    """#191 review: namespace root could remount a read-only bind writable (the venvs) and
+    write the host's /dev/shm. The driver now runs with no capabilities and a private /dev."""
+    import os
+    ro = tmp_path / "ro"
+    ro.mkdir()
+    (ro / "f.txt").write_text("orig")
+    shm_name = f"vexds-test-{os.getpid()}"
+    script = (f"mount -o remount,bind,rw {ro} 2>/dev/null && echo remount-ok || echo remount-blocked; "
+              f"echo hacked > {ro}/f.txt 2>/dev/null || true; echo x > /dev/shm/{shm_name}; "
+              "grep CapEff /proc/self/status")
+    work = tmp_path / "w"
+    work.mkdir()
+    out = subprocess.run(SR.sandboxed(["/bin/sh", "-c", script], work, [str(ro)]),  # run_one's own env
+                         capture_output=True, text=True, timeout=60,
+                         env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)}).stdout
+    assert "remount-blocked" in out and "CapEff:\t0000000000000000" in out, out
+    assert (ro / "f.txt").read_text() == "orig"
+    assert not os.path.exists(f"/dev/shm/{shm_name}")       # the driver's shm is its own tmpfs
+
+
+def _ev(path, sink):
+    return {"event": "open", "args": [path, "write"], "sink": ["p.py", sink, 1, ""], "entry": ["p.py", "api", 1, ""]}
+
+
+def test_the_same_effect_under_a_renamed_function_is_on_both_releases():
+    """pypickle 2.0.0 writes the same file from `load_pickle` that 1.1.5 wrote from `load`: the
+    effect is on both releases, so not the CVE's (#191 review)."""
+    r = SR.compare("demo", SR.Run("1", "ok", [_ev("$W/VEXMARK", "load")]),
+                   SR.Run("2", "ok", [_ev("$W/VEXMARK", "load_pickle")]))
+    assert r.only_affected == [] and r.both == 1
+
+
+def test_a_fixed_run_with_no_trace_is_inconclusive_not_a_sink():
+    for status in ("timeout after 120s", "tracer wrote nothing"):
+        r = SR.compare("demo", SR.Run("1", "ok", [_ev("$W/VEXMARK", "save")]), SR.Run("2", status))
+        assert r.only_affected == [] and r.error and "inconclusive" in r.error
+    r = SR.compare("demo", SR.Run("1", "ok", [_ev("$W/VEXMARK", "save")]),
+                   SR.Run("2", "error: ValueError: refused"))     # the fix raising is evidence
+    assert [e.sink[1] for e in r.only_affected] == ["save"] and not r.error

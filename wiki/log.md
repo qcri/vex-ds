@@ -1027,3 +1027,8 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 ## [2026-12-28] update | concepts/obfuscation: a provided app's call-site files are obfuscated too; the wrapper's receiver is kept (#203) | claude (claude/obf-real-app-files, for Cathrine)
 - concepts/obfuscation: new paragraph on provided apps (`run.obf_app_files`, staged and put back, archived, `files` in metrics.json), `preserve` = the receivers of `fq_call` and every `reach_via` entry (the #203 review's point 1), and the `sample.json` hash covering `app.py` only (point 3, not changed).
 ## [2026-12-24] code | six seeds' chains completed or corrected: utcp-cli x2 (H_c is asyncio.create_subprocess_exec, not str), banks x2, numexpr CVE-2023-39631, PyYAML CVE-2017-18342 | claude (vex-ds-v4-hs)
+
+## [2026-12-17] ingest | harvest scale test 2026-12-13 to 12-17: reports, investigations, redesign proposal | claude (9522fd35) for Jawed
+- raw/2026-12-13-harvest-scale (reports, three meeting pages offline, figure scripts); sources/2026-12-13-harvest-scale-run; suggestions/harvester-chain-redesign (a proposal, open for other takes).
+- Run outputs as a tarball on the draft release harvest-scale-2026-12-13-data, not in git.
+- Handoffs for Catherine: 2026-12-17-harvester-chain-redesign, 2026-12-17-harvest-scale-results; 2026-12-14-seed-format-cleanup-185 gains the chain-field rename and the unused-field audit.

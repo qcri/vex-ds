@@ -1,0 +1,194 @@
+<title>Harvester Rethink</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; diagrams and tables run 1040px. Colours follow the chain's roles: entry blue, root cause amber, sink red, effect green. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #16191f; --ink-2: #545b66; --line: #dfe3e8;
+  --accent: #1f6fd1; --accent-soft: #e6effb; --pin: #c2185b;
+  --entry: #1f6fd1; --root: #a86f00; --sink: #c4282f; --effect: #0a8a1e;
+  --good-bg: #e2f4e5; --mid-bg: #fbf0d6; --bad-bg: #fde8ec;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #111418; --surface: #191d23; --ink: #e7eaee; --ink-2: #a0a8b3; --line: #2c323b;
+  --accent: #6aa6f0; --accent-soft: #1b2a3d; --pin: #f06b9a;
+  --entry: #6aa6f0; --root: #e2b040; --sink: #f07a7f; --effect: #4cc463;
+  --good-bg: #173322; --mid-bg: #362a10; --bad-bg: #3a1a26; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #191d23; --ink: #e7eaee; --ink-2: #a0a8b3; --line: #2c323b;
+  --accent: #6aa6f0; --accent-soft: #1b2a3d; --pin: #f06b9a;
+  --entry: #6aa6f0; --root: #e2b040; --sink: #f07a7f; --effect: #4cc463;
+  --good-bg: #173322; --mid-bg: #362a10; --bad-bg: #3a1a26; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 64px }
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 56px }
+.prose { max-width: 74ch; display: flex; flex-direction: column; gap: 12px }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.1; font-weight: 700 }
+h2 { font-size: 24px; line-height: 1.25; font-weight: 600; display: flex; gap: 12px; align-items: baseline }
+h2 .n { font-family: var(--f-mono); font-size: 13px; color: var(--accent); font-weight: 500 }
+h3 { font-size: 16px; font-weight: 600 }
+p { margin: 0 }
+section { display: flex; flex-direction: column; gap: 18px; min-width: 0 }
+code { font-family: var(--f-mono); font-size: 0.86em; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px }
+header.top { padding-top: 48px; display: flex; flex-direction: column; gap: 14px; border-bottom: 1px solid var(--line); padding-bottom: 28px }
+.eyebrow { font-family: var(--f-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2) }
+.lede { font-size: 18px; color: var(--ink-2); max-width: 72ch }
+.bottom { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px }
+.bottom ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px }
+figure { margin: 0; background: #ffffff; border: 1px solid var(--line); border-radius: 6px; padding: 14px; overflow-x: auto }
+figure img { display: block; max-width: 100%; height: auto; margin: 0 auto }
+.tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface) }
+table { border-collapse: collapse; width: 100%; font-size: 14px; min-width: 720px }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top }
+th { font-weight: 600; color: var(--ink-2); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; background: var(--bg) }
+tr:last-child td { border-bottom: 0 }
+.tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; white-space: nowrap; font-weight: 600 }
+.tag.s { background: var(--good-bg); color: var(--effect) } .tag.m { background: var(--mid-bg); color: var(--root) } .tag.l { background: var(--bad-bg); color: var(--pin) }
+.papers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px }
+.paper { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+.paper .id { font-family: var(--f-mono); font-size: 12px; color: var(--ink-2) }
+.paper .verdict { font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 6px; align-self: flex-start }
+.paper ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px }
+.fact { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 6px }
+.fact .v { font-family: var(--f-display); font-size: 28px; font-weight: 600; line-height: 1.1 }
+.fact p { font-size: 14px; color: var(--ink-2) }
+ul.plain { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; max-width: 78ch }
+footer { color: var(--ink-2); font-size: 13px; border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-direction: column; gap: 6px }
+@media (max-width: 560px) { h2 { font-size: 21px } }
+</style>
+
+<div class="wrap">
+<header class="top">
+  <span class="eyebrow">VEX-DS · seed harvester · design review</span>
+  <h1>Harvester Rethink</h1>
+  <p class="lede">How <code>vexds seed harvest</code> works today, how good our own root-cause tool is, how two recent papers approach the same problem, and a proposed harvester that fills the whole chain from the fix.</p>
+</header>
+
+<section>
+  <div class="bottom">
+    <h3>The short version</h3>
+    <ul>
+      <li><b>The harvester computes the fix's changed functions, then throws them away.</b> It picks the entry point by ranking names in the text, so public top-level names win over the internal helpers where root causes live.</li>
+      <li><b>Our own root-cause tool already works.</b> <code>vexds seed vulnerable-functions</code> found the exact fix function in 11 of 16 audited seeds. The harvester's <code>fq_call</code> was the fix function in 3. The tool is just not wired into harvesting.</li>
+      <li><b>The literature agrees on the root cause, and does not cover our harder part.</b> PrismVul finds root-cause functions from the fix plus an LLM label (Recall@5 86%). Neither paper finds the entry point an app calls, and neither checks anything by running code.</li>
+      <li><b>Proposal: work from the fix outward.</b> Root cause from the diff, sink by looking down, entry point by walking up the callers, witness from the effect, then checks and review. About half the pieces already exist.</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">01</span>How the harvester works today</h2>
+  <p class="prose">Thirteen steps, from advisories to a written seed. The harvest-scale test ran it with <code>--format v2 --judge --recipe --transitive</code> and claude-opus-4-6 (172 judge calls, 242 recipe calls). The amber tag marks the steps that use the fix diff.</p>
+  <figure><img src="fig/h1-harvester-today.png" alt="Thirteen harvester steps with their kind (network, code, sandbox, LLM, gate, output), which ones use the fix diff, and the known fault at each step."></figure>
+  <div class="facts">
+    <div class="fact"><span class="v">0</span><p>Checks that tie the chosen entry point to the fix. The diff only adds +1, a true/false hint to the judge, and a fallback for builtins.</p></div>
+    <div class="fact"><span class="v">19 / 104</span><p>Eligible picks that never resolved in the pinned release. Resolution is not part of the gate.</p></div>
+    <div class="fact"><span class="v">25 / 25</span><p>Verified recipes whose reach function is the pick itself, so none checks a path to the root cause.</p></div>
+    <div class="fact"><span class="v">102 / 104</span><p>Eligible seeds judged by the same model that later writes the app (SYNTH): no model separation.</p></div>
+  </div>
+  <div class="prose">
+    <p><b>Worked example of the failure.</b> alerta-server CVE-2026-34400 is an SQL injection. A taint-style trigger in the text added <code>os.path.join</code> as a candidate. The re-anchor swapped it for the shortest fix-changed name, <code>read</code>. The judge kept it, resolve could not find it, and the gate still said eligible. The seed went out with <code>fq_call: alerta.read</code> and a file-write witness.</p>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">02</span>Our root-cause tool, measured</h2>
+  <p class="prose"><code>vexds seed vulnerable-functions</code> (#146) diffs the affected and fixed wheels function by function and narrows the changed defs with the linked fix commit. We ran it read-only on the 16 seeds the auditors solved by hand, plus the 4 admitted CVEs. The seed folders were checksummed before and after: untouched.</p>
+  <figure><img src="fig/h2-root-cause-tool.png" alt="The tool's six steps, its result on 16 audited seeds (11 exact, 3 partial, 1 miss, 1 no output), and two extensions: harmful_calls found inside the fix function in 9 of 16, and an entry point within 0 or 1 hop in about 8 of 16."></figure>
+  <div class="tablebox"><table>
+    <thead><tr><th>Finding</th><th>Detail</th></tr></thead>
+    <tbody>
+      <tr><td>Accuracy</td><td>Exact on 11 of 16, partial on 3, 1 miss, 1 no output. On all 20 seeds: 13 exact, 5 partial. Every proposal without a <code>needs_human</code> flag contained the right function.</td></tr>
+      <tr><td>What makes it work</td><td>A linked fix commit, which 13 of 16 seeds had. Without one it falls back to names in the advisory and returns a longer, flagged list (python-liquid: 4 functions).</td></tr>
+      <tr><td>The misses are seed faults</td><td>airflow-providers-google's pinned version already contains the fix. apache-airflow is a meta package whose code lives in <code>apache-airflow-core</code>.</td></tr>
+      <tr><td>One that matters</td><td>For gitpython (admitted) it drops <code>SymbolicReference._create</code>, the function the admitted sample's path goes through. A VCNP built from that list would miss the sample's path.</td></tr>
+      <tr><td>Bugs found</td><td>It does not run as shipped: the <code>packaging</code> module is imported but not declared in <code>pyproject.toml</code>. Duplicate entries (prefect). A no-op edit counted as a change (llama-index-cli). A meta wheel reported as a fetch failure.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2><span class="n">03</span>How others do it</h2>
+  <div class="papers">
+    <div class="paper">
+      <span class="id">arXiv 2612.00291 · Cai, Santos, Sejfia · Nov 2026</span>
+      <h3>An Empirical Study of Vulnerability Localization with Third-Party Reports (PrismVul)</h3>
+      <span class="verdict" style="background:var(--good-bg);color:var(--effect)">Close to our root-cause problem</span>
+      <ul>
+        <li>6,851 CVEs from 831 projects in 11 languages, each linking a report to its root-cause functions.</li>
+        <li>Root cause: group the fix commits into one chain, diff it with a syntax-tree differ, then an LLM labels each changed function <b>root cause</b>, <b>supporting fix</b> or <b>incidental</b>. The labels match two human annotators 92 to 97% of the time.</li>
+        <li>Best agent finds the root-cause function in its top 5 for 86% of CVEs (Python 84 to 89%), but under 55% when the root cause spans 3 or more functions.</li>
+        <li>Function names in the advisory carry little signal: masked, localization still stays above 80%.</li>
+        <li>Missed functions are often direct callers or callees of found ones (27%, 38% with shared callers).</li>
+        <li>No sink role, no entry-point role, nothing executed.</li>
+      </ul>
+    </div>
+    <div class="paper">
+      <span class="id">arXiv 2608.03134 · Yun, Hwang, Lee, Kang, Park · Oct 2026</span>
+      <h3>CLEAR: Causal Context-Based Agentic Reasoning for Vulnerability Detection</h3>
+      <span class="verdict" style="background:var(--mid-bg);color:var(--root)">Related, different task</span>
+      <ul>
+        <li>Decides whether one given C/C++ or Java function is vulnerable. It never locates functions in a package.</li>
+        <li>An LLM turns each training CVE into a chain: Entrypoint, Precondition, Root Cause, Fix Intent. All roles are prose from one gpt-4o-mini prompt; no code analysis.</li>
+        <li>Four agents (Collector, Claim, Critic, Judge) argue to a verdict; pair-correct 19.17 vs 8.31 for the prior method on PrimeVul.</li>
+        <li>The extracted roles were checked only on 30 instances, by the authors.</li>
+        <li>Useful for us: per-role verdicts (supported / possible / not found) and a critic that challenges the claim.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="tablebox"><table>
+    <thead><tr><th>Role</th><th>VEX-DS today</th><th>PrismVul</th><th>CLEAR</th></tr></thead>
+    <tbody>
+      <tr><td style="color:var(--entry);font-weight:600">Entry point</td><td>Ranked from names in text; LLM judge must pick one</td><td>Not modelled</td><td>The given function; prose only</td></tr>
+      <tr><td style="color:var(--root);font-weight:600">Root cause</td><td>Computed from the diff, never written</td><td>Syntax-tree diff + LLM label; human-checked</td><td>Prose description</td></tr>
+      <tr><td style="color:var(--sink);font-weight:600">Sink</td><td>Not filled</td><td>Not modelled</td><td>Not modelled</td></tr>
+      <tr><td style="color:var(--effect);font-weight:600">Effect</td><td>From the CWE number</td><td>Quoted impact fields from the report</td><td>CWE + precondition</td></tr>
+      <tr><td>Verified by running code</td><td>Yes, in V (after the seed is built)</td><td>No</td><td>No</td></tr>
+    </tbody>
+  </table></div>
+  <p class="prose">VEX-DS is the only one of the three that proves the chain by running it. That is what makes a wrong seed visible, and also why the seed has to name a function that can actually be run.</p>
+</section>
+
+<section>
+  <h2><span class="n">04</span>Proposed harvester</h2>
+  <p class="prose">Work from the fix outward instead of from the advisory text inward. The fix is hard evidence for the root cause; the sink and the entry point are found by following calls down and up from it.</p>
+  <figure><img src="fig/h3-harvester-proposed.png" alt="Proposed flow: validated fix, AST diff (exists), LLM labels each changed def (new), root cause written to vulnerable_functions. Down: harmful_calls from dangerous calls in or guarded by the fix (new). Up: walk callers to a public function (new). The judge picks or answers none per role (change). Witness from the effect (change). Checks before eligibility, then a review gate."></figure>
+  <div class="tablebox"><table>
+    <thead><tr><th>Change</th><th>Fixes</th><th>Builds on</th><th>Effort</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr><td>Run the root-cause tool inside harvest; LLM-label its candidates; write <code>vulnerable_functions</code> as unverified</td><td>Root cause empty; VCNP refused</td><td><code>harvest/vulnfuncs.py</code></td><td><span class="tag m">medium</span></td><td>11/16 exact; PrismVul labels 92-97%</td></tr>
+      <tr><td>Propose <code>harmful_calls</code>: dangerous calls inside, or guarded by, the fix</td><td>Sink empty; VCCA check only recorded</td><td>The tool's ASTs, V_dyn's call spelling</td><td><span class="tag s">small</span></td><td>Prototype: 9 of 16</td></tr>
+      <tr><td>Walk callers up from the root cause to a public function; give the judge "calls X in N hops"</td><td>Wrong sink (20 of 32)</td><td><code>build/context.py</code> callers, <code>resolve.public_api</code>; CodeQL for framework entries</td><td><span class="tag m">medium</span></td><td>About 8 of 16 need 0-1 hop</td></tr>
+      <tr><td>Judge sees the diff and the callers, and may answer "none" per role</td><td>Forced picks (11 of 43)</td><td><code>harvest/judge.py</code></td><td><span class="tag s">small</span></td><td>CLEAR's per-role verdicts</td></tr>
+      <tr><td>Choose the witness from the effect, not the CWE number</td><td>Wrong witness (7 of 32)</td><td>Classifier effect; the <code>file_read</code> probe already exists</td><td><span class="tag s">small</span></td><td>5 of 16 audited are read bugs</td></tr>
+      <tr><td>Gate on a resolved function (not a class, exception, re-export or stub); recipe reach = root cause</td><td>Unresolved picks (19 of 104); recipes that check nothing</td><td><code>resolve.py</code>; the recipe probe supports reach &ne; sink</td><td><span class="tag s">small</span></td><td>Harvester walkthrough</td></tr>
+      <tr><td>Check that the pinned version contains the fix's removed lines; check the fix commit belongs to the package</td><td>Wrong version (airflow-google)</td><td>The tool already downloads both wheels</td><td><span class="tag m">medium</span></td><td>1 of 16, plus the meta-wheel case</td></tr>
+      <tr><td>Add the witness and the two new fields to the reviewed fields</td><td>Review cannot see the witness</td><td><code>spec/v2.py</code> LLM_FIELDS</td><td><span class="tag s">small</span></td><td>Witness has no review today</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2><span class="n">05</span>Open questions</h2>
+  <ul class="plain">
+    <li><b>Entry points that are not Python calls.</b> In about half the audited seeds the entry is a REST route, a gRPC servicer, a scheduler or a framework callback. Do we add an <code>entry_points</code> field, use CodeQL, or leave these to a person?</li>
+    <li><b><code>harmful_calls</code> can only name calls inside <code>vulnerable_functions</code>.</b> In 7 of 16 the harm runs in a caller. Do we allow the caller into the list?</li>
+    <li><b>How much to trust the LLM label without review.</b> The proposal keeps the review gate. Option A should stay a test switch.</li>
+    <li><b>Model separation.</b> The judge and SYNTH were the same model in 102 of 104 seeds.</li>
+    <li><b>A cheap test of the whole idea:</b> regenerate the 27 seed-fault CVEs with root cause, sink and entry point from the fix, rebuild them, and count admissions.</li>
+  </ul>
+</section>
+
+<footer>
+  <span>Reports: <code>harvester-rethink-2026-12-16/out/harvester.md</code>, <code>vulnfuncs.md</code>, <code>paper-2612.00291.md</code>, <code>paper-2608.03134.md</code> (four read-only agents; code at origin/main 9856d8b5 and the run's commit f5244de0).</span>
+  <span>Ground truth: <code>seed-sink-investigation-2026-12-16/out/gA.md, gB.md</code>. Diagrams: <code>results-2026-12-15/make_rethink_figs.py</code>.</span>
+</footer>
+</div>
