@@ -111,6 +111,34 @@ def harmful_calls_problem(harmful_calls, vulnerable_functions: list, where: str)
     return None
 
 
+#: How a sink in `sink_functions` is reached (decision page 2026-12-28-sink-functions).
+#: `call`: the root cause calls it, so a root-cause call is on the stack when the harmful
+#: call runs (only those hits count); `later`: the root cause stores state that the sink
+#: uses afterwards, e.g. in a later request (mlflow-like), so any hit counts.
+SINK_REACHED = ("call", "later")
+
+
+def sink_functions_problem(sink_functions: list, harmful_calls, vulnerable_functions: list,
+                           reached: str, where: str) -> str | None:
+    """Why `sink_functions` (at `where`) and `reached` do not go with the rest of the sink
+    (None when they do). The sink's own functions hold the harmful calls when the sink lies
+    outside the root cause: they need the root cause it is reached from, and the names of
+    the calls to look for in them (`entry` means entering a root cause, so it has no sink
+    functions)."""
+    if not sink_functions:
+        if reached != "call":
+            return (f"{where} is empty but the sink's reached is {reached!r}: `later` is for a "
+                    "sink in its own functions, outside the root cause")
+        return None
+    if not vulnerable_functions:
+        return (f"{where} is set but there are no vulnerable_functions: the sink is reached "
+                "from the root cause")
+    if harmful_calls is None or isinstance(harmful_calls, str):
+        return (f"{where} is set, so harmful_calls must list the calls to look for in them "
+                f"(not {harmful_calls!r})")
+    return None
+
+
 class VulnLocation(BaseModel):
     module: str
     symbol: str
@@ -161,11 +189,22 @@ class VulnLocation(BaseModel):
     # path through the function, so entering it is the test. None with
     # vulnerable_functions listed: VCCA is refused at mutation (no silent fallback).
     harmful_calls: list[str] | str | None = None
+    # Where `harmful_calls` are when the sink lies outside the root cause: the functions
+    # holding them (schema v2 `sink.sink_functions`; the sink-below and three-function chains
+    # of #190, decision page 2026-12-28-sink-functions). Empty: they are looked for in
+    # vulnerable_functions, as before.
+    sink_functions: list[LibraryFunction] = Field(default_factory=list)
+    # How that sink is reached (`SINK_REACHED`, schema v2 `sink.reached`): `call`, only its
+    # hits with a root-cause call on the stack count; `later`, any hit.
+    sink_reached: Literal["call", "later"] = "call"
 
     @model_validator(mode="after")
     def _harmful_calls_valid(self):
-        problem = harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
-                                        "cve.location.harmful_calls")
+        problem = (harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
+                                         "cve.location.harmful_calls")
+                   or sink_functions_problem(self.sink_functions, self.harmful_calls,
+                                             self.vulnerable_functions, self.sink_reached,
+                                             "cve.location.sink_functions"))
         if problem:
             raise ValueError(problem)
         return self

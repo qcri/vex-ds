@@ -75,6 +75,12 @@ def main(scenario, path):
         chainlib.register(path)
         print("registered")
         print(chainlib.fetch())
+    elif scenario in ("below", "below_other"):
+        from chainlib import below
+        for _ in range(3):
+            print(below.preview(path))
+        if scenario == "below":
+            print(below.load(path))
     elif scenario == "async":
         import asyncio
         print(asyncio.run(chainlib.core.aread(path)))

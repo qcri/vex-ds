@@ -229,6 +229,7 @@ def to_seed(b: SeedBundle) -> Seed:
                 safe_alternatives_note=s.sink.safe_alternatives_note,
                 vulnerable_functions=s.sink.vulnerable_functions,
                 harmful_calls=s.sink.harmful_calls,
+                sink_functions=s.sink.sink_functions, sink_reached=s.sink.reached,
                 reach_via=b.synth.reach_via, transitive=b.synth.transitive)),
         synth=SynthSpec(
             expected_entrypoint=launch.entrypoint,

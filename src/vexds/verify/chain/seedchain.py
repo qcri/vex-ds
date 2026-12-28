@@ -12,9 +12,10 @@ existing seed fields through one accessor (wiki/decisions/2026-12-21-vdyn-chain-
     root cause   F_c    `cve.location.vulnerable_functions` ({file, function} in site-packages)
     sink         H_c    `cve.location.harmful_calls`: the callee texts of the call lines
                         in the sink's functions, or `entry` (entering F_c is the sink). The
-                        sink may lie outside F_c (Jawed, 12-21): the tracer takes its
-                        functions apart from F_c; today's format can only place them in F_c,
-                        so `seed_chain` gives the root-cause functions
+                        sink may lie outside F_c (Jawed, 12-21): its functions are then
+                        `cve.location.sink_functions` (decision page 2026-12-28), else F_c.
+                        Such a sink counts only when a root-cause call is on the stack, unless
+                        `sink_reached` is `later` (the root cause stores, the sink runs later)
     effect       eps_c  `verification.v_dyn.witness`
 
 A seed with no `vulnerable_functions` or no `harmful_calls` has an incomplete chain and
@@ -54,8 +55,10 @@ class ChainFunction:
 @dataclass(frozen=True)
 class Chain:
     """A seed's chain. `sink` is `SINK_ENTRY` or the callee texts of `harmful_calls`, looked
-    for in `sink_functions` (None: the root-cause functions, all today's seed format can say;
-    the sink may lie outside F_c, decision page 12-21 (later)). `entry` is api_c as the
+    for in `sink_functions` (None: the root-cause functions; the sink may lie outside F_c,
+    decision page 2026-12-28-sink-functions). A hit in a sink function that is not a root
+    cause counts only with a root-cause call on the stack, unless `sink_later` (the root
+    cause stores state the sink uses afterwards, mlflow-like). `entry` is api_c as the
     tracer resolves it, module-qualified (`entry_path`); `fq_call` is the seed's `Head.name`."""
     entry: str                                  # api_c, module-qualified (`pyarrow.parquet.read_table`)
     lib_top: str                                # Lib's top module (`yaml`)
@@ -66,6 +69,7 @@ class Chain:
     sink_functions: tuple[ChainFunction, ...] | None = None   # where H_c's calls are
     lib_dist: str = ""                          # Lib's distribution (`pyyaml`), its RECORD names Lib's files
     consumer_call: tuple[str, ...] = ()         # c_P: M.f for a transitive seed; () = api_c
+    sink_later: bool = False                    # a sink outside F_c may run with no F_c call on the stack
 
     @property
     def sink_is_entry(self) -> bool:
@@ -147,7 +151,10 @@ def seed_chain(seed: Seed) -> Chain:
                  root_cause=tuple(ChainFunction(f.file, f.function) for f in loc.vulnerable_functions),
                  sink=SINK_ENTRY if hc == SINK_ENTRY else tuple(hc),
                  witness=seed.verification.v_dyn.witness, lib_dist=lib_dist(seed),
-                 consumer_call=tuple(loc.reach_via) if is_transitive(seed) else ())
+                 consumer_call=tuple(loc.reach_via) if is_transitive(seed) else (),
+                 sink_functions=tuple(ChainFunction(f.file, f.function)
+                                      for f in loc.sink_functions) or None,
+                 sink_later=loc.sink_reached == "later")
 
 
 def tracer_config(chain: Chain, *, calls_per_function: int = CALLS_PER_FUNCTION,
@@ -159,7 +166,9 @@ def tracer_config(chain: Chain, *, calls_per_function: int = CALLS_PER_FUNCTION,
     resolves to a class, and only then (#188); a function has no constructor, so the
     tracer decides from the def it resolves with `ast`. The constructor of `Head` (for a
     method api_c) never counts. `consumer_call` is c_P (`Chain.c_p`): `[entry]` for a direct
-    seed, which the tracer records once, under `entry`."""
+    seed, which the tracer records once, under `entry`. `sink.under_root_cause` (the seed's
+    own sink functions, not `sink_later`): the tracer marks each hit in a sink function that
+    is not a root cause with whether a root-cause call was on the stack."""
     def funcs(fs):
         return [{"file": f.file, "function": f.function} for f in fs]
     sink_in = chain.root_cause if chain.sink_functions is None else chain.sink_functions
@@ -168,6 +177,8 @@ def tracer_config(chain: Chain, *, calls_per_function: int = CALLS_PER_FUNCTION,
             "consumer_call": list(chain.c_p),
             "consumer_ctor": list(chain.c_p_heads),
             "root_cause": funcs(chain.root_cause),
-            "sink": SINK_ENTRY if chain.sink_is_entry else {"functions": funcs(sink_in),
-                                                           "calls": list(chain.sink)},
+            "sink": SINK_ENTRY if chain.sink_is_entry else {
+                "functions": funcs(sink_in), "calls": list(chain.sink),
+                **({"under_root_cause": True}
+                   if chain.sink_functions is not None and not chain.sink_later else {})},
             "caps": {"calls_per_function": calls_per_function, "repr_chars": repr_chars}}

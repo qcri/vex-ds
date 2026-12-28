@@ -182,7 +182,7 @@ def _execs(r: RunRecord, chain: Chain, step: str) -> _Execs:
                  and "file" not in e and str(e.get("fn")) not in stubs]
     elif step == H_C:
         found = [e for e in events if e.get("ev") in ("line", "cap") and e.get("role") == "sink"
-                 and "file" in e]
+                 and "file" in e and e.get("under_rc") is not False]   # off the root cause: not H_c
     else:
         role = {C_P: chain.consumer_role, API_C: "entry", F_C: "root_cause"}[step]
         found = [e for e in events if e.get("ev") in ("call", "cap") and e.get("role") == role

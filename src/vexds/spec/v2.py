@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from ..paths import RESOURCES
 from .models import (FixedCommit, LibraryFunction, disclosure_problem, harmful_calls_problem,
-                     upstream_fix_problem)
+                     sink_functions_problem, upstream_fix_problem)
 
 FILES = ("seed", "synth", "verification", "mutation")
 
@@ -241,11 +241,23 @@ class Sink(_Strict):
     # vulnerable_functions is set: the build refuses VCCA for the seed. Needs
     # vulnerable_functions.
     harmful_calls: list[str] | str | None = None
+    # [human] where harmful_calls are when the sink lies outside the root cause: the
+    # functions holding them, written like vulnerable_functions (a function the root cause
+    # calls: the sink-below and three-function chains of #190). Left out: they are looked
+    # for in vulnerable_functions. Needs vulnerable_functions and a list of harmful_calls.
+    sink_functions: list[LibraryFunction] = Field(default_factory=list)
+    # [human] how the sink in sink_functions is reached: `call` (the default), the root cause
+    # calls it, so V_dyn counts a hit only with a root-cause call on the stack; `later`, the
+    # root cause stores state that the sink uses afterwards (mlflow-like), so any hit counts.
+    reached: Literal["call", "later"] = "call"
 
     @model_validator(mode="after")
     def _harmful_calls_valid(self):
-        problem = harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
-                                        "sink.harmful_calls")
+        problem = (harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
+                                         "sink.harmful_calls")
+                   or sink_functions_problem(self.sink_functions, self.harmful_calls,
+                                             self.vulnerable_functions, self.reached,
+                                             "sink.sink_functions"))
         if problem:
             raise ValueError(problem)
         return self
