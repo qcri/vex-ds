@@ -1034,3 +1034,6 @@ Format: `## [YYYY-MM-DD] <ingest|query|lint|decision|setup> | <topic> | <who>` t
 
 ## [2026-12-28] decision | decisions/2026-12-28-sink-functions: `sink.sink_functions` and `sink.reached`; a sink below the root cause counts only with the root cause on the stack | claude (claude/sink-functions, for Cathrine)
 - New page. Seed format: `sink.sink_functions` (where `harmful_calls` are, outside F_c) and `sink.reached` (`call` default, `later`). Tracer: `under_rc` on the hits in a sink function that is not a root cause, capped apart; `observe.exec_` / `steps._execs` drop the false ones (`Exec.sink_elsewhere`). Noted: on 3.12+ one `with open(...)` call writes two `line` events (main too).
+
+## [2026-12-28] update | decisions/2026-12-28-sink-functions: the harvester writes and reads sink.sink_functions | claude (claude/sink-functions-harvest, for Cathrine)
+- The chain step writes `sink.sink_functions` (verified) when sink-find's effect came from a function below the root cause; new `vexds seed sink-functions` writes it from a static `found.json` as a draft (`sink.sink_functions` draftable); chain-check reads it. On copies of #190's 73 seeds: 13 of 14 written, glances CVE-2026-33641 skipped (several calls on the line).

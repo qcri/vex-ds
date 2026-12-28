@@ -5,9 +5,10 @@ call graph (`entry.build`, the same graph the entry-point search walks up), Code
 call graph and Pysa's taint analysis (`chaincheck_engines`):
 
   1. entry point -> root cause   the seed's `fq_call` reaches a `vulnerable_functions` def
-  2. root cause  -> sink         a root-cause def reaches the sink: a def (the frame sink-find
-                                 found, or `--sink path:qualname`), or a def that holds one of
-                                 the sink's calls (`harmful_calls`, `--sink pickle.load`)
+  2. root cause  -> sink         a root-cause def reaches the sink: a def (the seed's
+                                 `sink_functions`, else the frame sink-find found, or `--sink
+                                 path:qualname`), or a def that holds one of the sink's calls
+                                 (`harmful_calls`, `--sink pickle.load`)
 
 A hop found prints its cheapest path, each edge's kind and the cost (`call` is sure; `name`,
 `ref` and `registry` are guesses, so a path with one is "weak"). A hop not found logs what the
@@ -412,16 +413,22 @@ def run_seed(seed_dir: Path, sink_from: Path | None = None, sinks: list[str] | N
     row = {"seed": seed_dir.name, "dist": dist, "version": ver}
     sdefs, scalls, frame, src = [], [], None, []
     hc = sink.get("harmful_calls")
-    if isinstance(hc, list):
+    own = [(e["file"], e["function"]) if "file" in e else next(iter(e.items()))
+           for e in sink.get("sink_functions") or []]
+    if isinstance(hc, list) and own:
+        sdefs += own                    # the sink below the root cause: the defs holding the calls
+        src.append("sink_functions")
+    elif isinstance(hc, list):
         scalls += hc
         src.append("harmful_calls")
     found = (sink_from / seed_dir.name / "found.json") if sink_from else None
     if found is not None and found.is_file():
         f = json.loads(found.read_text())
         if f.get("found") and f.get("sink"):
-            sdefs.append((f["sink"][0], f["sink"][1]))
+            if not own:                 # the seed's own sink functions come first
+                sdefs.append((f["sink"][0], f["sink"][1]))
+                src.append(f"sink-find ({found})")
             frame = (f["entry"][0], f["entry"][1]) if f.get("entry") else None
-            src.append(f"sink-find ({found})")
             row["sink_find_effect"] = f.get("effect")
         else:
             row["sink_find"] = "not found" + (f" ({f['error']})" if f.get("error") else "")

@@ -2,7 +2,7 @@
 title: A seed can name the sink's own functions; a sink the root cause calls counts only with the root cause on the stack
 type: decision
 status: draft
-sources: [../../src/vexds/spec/v2.py, ../../src/vexds/spec/models.py, ../../src/vexds/spec/adapt.py, ../../src/vexds/verify/chain/seedchain.py, ../../src/vexds/verify/chain/tracer.py, ../../src/vexds/verify/chain/observe.py, ../../src/vexds/verify/chain/steps.py, ../../tests/unit/test_chain_sink_below.py, ../../tests/unit/test_chain_sink_outside.py, ../raw/2026-12-28-strict-chain-seeds/README.md]
+sources: [../../src/vexds/harvest/chainstep.py, ../../src/vexds/harvest/chaincheck.py, ../../tests/unit/test_harvest_sink_functions.py, ../../src/vexds/spec/v2.py, ../../src/vexds/spec/models.py, ../../src/vexds/spec/adapt.py, ../../src/vexds/verify/chain/seedchain.py, ../../src/vexds/verify/chain/tracer.py, ../../src/vexds/verify/chain/observe.py, ../../src/vexds/verify/chain/steps.py, ../../tests/unit/test_chain_sink_below.py, ../../tests/unit/test_chain_sink_outside.py, ../raw/2026-12-28-strict-chain-seeds/README.md]
 updated: 2026-12-28
 updated_by: claude (claude/sink-functions, for Cathrine)
 ---
@@ -67,10 +67,24 @@ On Python 3.12+ (`sys.monitoring`) the tracer writes two `line` events for one
 `with open(...) as fh:` call. The tracer on main does the same; on 3.8 to 3.11 it writes one.
 First times are not affected, but it counts double against `calls_per_function`.
 
-## Next
-- PR B, on the harvester branches: sink-find writes `sink.sink_functions` when the sink is
-  below the root cause, chain-check reads it (with `found.json` as the fallback), and the
-  field is marked as drafted by a tool. Then Jawed's 14 seeds move their sink into it.
+## The harvester side (claude/sink-functions-harvest)
+- **The chain step** (`harvest/chainstep.py`, `vexds seed verify-chain`): when sink-find's effect
+  came from a library function that is not a root cause (the innermost frame `found.sink`), it
+  writes that function as `sink.sink_functions` and the call on that line as `sink.harmful_calls`,
+  both verified by the run. `sink.reached` is `later` when the root cause was involved by
+  `returned` or `output` (not on the effect's stack). Otherwise it writes the call the root cause
+  made, as before. A frame in a nested function (`<locals>`) is not written.
+- **`vexds seed sink-functions`** writes the same two fields from a sink found without a run
+  (`<sink-from>/<seed>/found.json`, the form of #190's static check). They are drafts: by auto,
+  not verified, and `sink.sink_functions` is listed in `unverified` (it is now a draftable field
+  of seed.yaml), so the build refuses the seed until a run verifies the chain.
+- **chain-check** looks for hop 2's sink in the seed's `sink_functions` first, then in
+  `found.json`. The entry frame still comes from `found.json`.
+- On copies of Jawed's 73 seeds (2026-12-28, `~/vexds-work/run-sinkfuncs73`): 13 of the 14 were
+  written, each with his sink function. glances CVE-2026-33641 was skipped: its line
+  `subprocess.run(...).stdout.decode()` has several calls, and with no run there is no event to
+  tell which one is the harmful call. All 73 validate, and chain-check (ast) finds hop 2 in all 13
+  from the seed alone.
 
 ## See also
 - [[2026-12-21-vdyn-chain-observations]]: the chain, and the sink outside F_c

@@ -15,7 +15,15 @@ the affected release shows, caused by a root-cause function. The chain is **veri
 A verified chain is written to seed.yaml: `sink.fq_call`, `sink.module` and
 `sink.vulnerable_functions` become verified (their provenance says by what run) and leave
 `unverified`; `sink.harmful_calls`, when the seed has none, is the call the root-cause function
-made on the effect's stack (`harmful_call`), auto and verified. The other fields stay as they were.
+made on the effect's stack (`harmful_call`), auto and verified. When the innermost library frame
+of the effect (the function that made the harmful call) is not a root-cause function, the sink
+lies below the root cause: that frame is written as `sink.sink_functions` and the harmful call is
+its call on that line (decision page 2026-12-28-sink-functions), with `sink.reached: later` when
+the root cause was involved by `returned` or `output` (not on the effect's stack). The other
+fields stay as they were.
+
+`vexds seed sink-functions` writes the same two fields from a sink found without a run (a
+`found.json` of a static check, #190): drafts, listed in `unverified` until a run verifies them.
 
 A seed whose chain is not verified is left as written; `vexds seed harvest --chain` moves it to
 `<out>/v2-unverified/` with the reason. The run (drivers, results) is kept under
@@ -51,6 +59,8 @@ class Chain:
     sink: str | None = None              # "path: qualname" of the innermost library frame
     effect: str | None = None            # "<event> <first arg>"
     harmful_call: str | None = None      # written to sink.harmful_calls (None: not found, or already set)
+    sink_function: str | None = None     # "path: qualname" written to sink.sink_functions (sink below the root cause)
+    reached: str | None = None           # with it, sink.reached: call (root cause on the stack) | later
     run: str | None = None               # the sink-find run folder
     model: str | None = None
     written: list[str] = field(default_factory=list)   # the seed.yaml fields it changed
@@ -148,6 +158,16 @@ def _entry_matches(files: dict[str, str], frames: list | None, fq_call: str) -> 
     return None
 
 
+def sink_outside(sink: list | None, funcs: list[dict]) -> str | None:
+    """The sink frame `[path, qualname, line, ...]` as "path: qualname" when it is not one of the
+    root-cause functions `funcs` (the sink lies below the root cause), else None. A frame inside a
+    nested function (`<locals>`) is not written: the tracer finds defs by dotted qualname."""
+    if not sink or len(sink) < 3 or "<locals>" in str(sink[1]):
+        return None
+    own = f"{sink[0]}: {sink[1]}"
+    return None if _in_list(own, funcs) else own
+
+
 def _in_list(root_cause: str, funcs: list[dict]) -> bool:
     path, qualname = root_cause.split(": ", 1)
     return any(q == qualname and (p == path or p.endswith("/" + path) or path.endswith("/" + p))
@@ -183,9 +203,15 @@ def judge(seed: dict, found, files: dict[str, str]) -> Chain:
         return c
     c.entry = f"{hit[0]}: {hit[1]}"
     c.verified = True
-    if sink.get("harmful_calls") is None:
-        c.harmful_call = harmful_call(files, found.root_cause, getattr(found, "rc_at", None),
-                                      found.effect["event"] if found.effect else "")
+    if sink.get("harmful_calls") is None and not sink.get("sink_functions"):
+        event = found.effect["event"] if found.effect else ""
+        own = sink_outside(found.sink, sink.get("vulnerable_functions") or [])
+        call = harmful_call(files, own, [found.sink[2], None], event) if own else None
+        if call:
+            c.sink_function, c.harmful_call = own, call
+            c.reached = "call" if found.rc_via == "stack" else "later"
+        else:
+            c.harmful_call = harmful_call(files, found.root_cause, getattr(found, "rc_at", None), event)
     return c
 
 
@@ -212,8 +238,19 @@ def apply(seed_dir: Path, c: Chain) -> list[str]:
         seed.setdefault("sink", {})["harmful_calls"] = [c.harmful_call]
         prov["sink.harmful_calls"] = {
             "by": "auto", "verified": True,
-            "source": f"the call {c.root_cause} made on the effect's stack ({c.effect}), sink-find ({c.run or 'run'})"}
+            "source": f"the call {c.sink_function or c.root_cause} made on the effect's stack ({c.effect}), "
+                      f"sink-find ({c.run or 'run'})"}
         written.append("sink.harmful_calls")
+    if c.sink_function:
+        fpath, qualname = c.sink_function.split(": ", 1)
+        seed["sink"]["sink_functions"] = [{fpath: qualname}]
+        if c.reached == "later":
+            seed["sink"]["reached"] = "later"
+        prov["sink.sink_functions"] = {
+            "by": "auto", "verified": True,
+            "source": f"the innermost library frame on the effect's stack ({c.effect}), not a root cause; "
+                      f"reached: {c.reached} (the root cause by {c.rc_via}), sink-find ({c.run or 'run'})"}
+        written.append("sink.sink_functions")
     seed["unverified"] = [u for u in (seed.get("unverified") or []) if u not in written]
     path.write_text(head + yaml.safe_dump(seed, sort_keys=False, allow_unicode=True, width=100))
     return written
@@ -249,13 +286,89 @@ def run(seed_dir: Path, out_dir: Path, rounds: int | None = None, report: bool =
     return c
 
 
+def sink_functions_from(seed_dir: Path, found: dict, files: dict[str, str], where: str) -> tuple[list[str], str | None]:
+    """Write a sink found without a run (`found.json`: `sink` [path, qualname, line, source line],
+    `rc_via`, `note`) into seed.yaml as `sink.sink_functions` and `sink.harmful_calls`, when the
+    sink lies below the root cause and the seed names neither. Both are drafts (by auto, not
+    verified, with the note as their source); `sink.sink_functions` is listed in `unverified`,
+    so the build refuses the seed until a run verifies the chain. Returns (fields written, why
+    not); seed.yaml is put back when the written seed does not validate."""
+    import yaml
+
+    from . import emit_v2
+    path = Path(seed_dir) / "seed.yaml"
+    before = path.read_text()
+    seed = yaml.safe_load(before)
+    sink = seed.get("sink") or {}
+    if not found.get("found") or not found.get("sink"):
+        return [], "found.json has no sink"
+    if sink.get("sink_functions") or sink.get("harmful_calls") is not None:
+        return [], "the seed already names its harmful calls or sink functions"
+    own = sink_outside(found["sink"], sink.get("vulnerable_functions") or [])
+    if own is None:
+        return [], "the sink is a root-cause function (or a nested one): nothing to write"
+    event = (found.get("effect") or {}).get("event", "")
+    call = harmful_call(files, own, [found["sink"][2], None], event)
+    if call is None:
+        return [], f"cannot tell the harmful call on {own} line {found['sink'][2]}"
+    fpath, qualname = own.split(": ", 1)
+    sink["harmful_calls"] = [call]
+    sink["sink_functions"] = [{fpath: qualname}]
+    if found.get("rc_via") in ("returned", "output"):
+        sink["reached"] = "later"
+    seed["sink"] = sink
+    how = (found.get("note") or "a sink found without a run") + f" ({where})"
+    line = f"{fpath} line {found['sink'][2]}, in {qualname}" + (
+        f": {found['sink'][3]}" if len(found["sink"]) > 3 else "")
+    prov = seed.setdefault("provenance", {})
+    prov["sink.harmful_calls"] = {"by": "auto", "source": f"{how}: {line}"}
+    prov["sink.sink_functions"] = {"by": "auto", "source": f"{how}: the function holding the harmful call, "
+                                                           "called below the root cause"}
+    seed["unverified"] = [*(seed.get("unverified") or []), "sink.sink_functions"]
+    head = "".join(ln for ln in before.splitlines(keepends=True)[:40] if ln.startswith("#"))
+    path.write_text(head + yaml.safe_dump(seed, sort_keys=False, allow_unicode=True, width=100))
+    res = emit_v2.check(seed_dir)
+    if not res.get("valid"):
+        path.write_text(before)
+        return [], "the written seed does not validate: " + "; ".join(res.get("errors") or [])
+    return ["sink.harmful_calls", "sink.sink_functions"], None
+
+
+def sink_functions_main(argv: list[str] | None = None) -> int:
+    import yaml
+
+    from .vulnfuncs import release_files
+    ap = argparse.ArgumentParser(
+        prog="vexds seed sink-functions",
+        description="Write a sink found without a run (<sink-from>/<seed>/found.json, e.g. a static chain "
+                    "check) into v2 seeds whose sink lies below the root cause: sink.sink_functions and "
+                    "sink.harmful_calls, as drafts listed in `unverified`. The seeds are changed in place.")
+    ap.add_argument("seeds", nargs="+", type=Path, help="v2 seed directories (changed in place)")
+    ap.add_argument("--sink-from", type=Path, required=True, help="the folder with <seed>/found.json")
+    a = ap.parse_args(argv)
+    n = 0
+    for d in a.seeds:
+        fj = a.sink_from / d.name / "found.json"
+        if not fj.is_file():
+            print(f"{d.name}: skipped: no {fj}", flush=True)
+            continue
+        lib = (yaml.safe_load((d / "seed.yaml").read_text()) or {}).get("library") or {}
+        files = release_files(lib.get("purl", "").split("/")[-1], str(lib.get("affected_version")))
+        written, why = sink_functions_from(d, json.loads(fj.read_text()), files or {}, str(fj))
+        n += bool(written)
+        print(f"{d.name}: " + (f"wrote {', '.join(written)}" if written else f"skipped: {why}"), flush=True)
+    print(f"{n} of {len(a.seeds)} written", file=sys.stderr)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="vexds seed verify-chain",
         description="Run sink-find on harvested v2 seeds and, where the chain entry -> root cause -> sink "
                     "ran (the root cause on the effect's stack, the driver in through the seed's fq_call), "
                     "mark sink.fq_call, sink.module and sink.vulnerable_functions verified and write "
-                    "sink.harmful_calls. A seed whose chain did not run is left as it is.")
+                    "sink.harmful_calls (and sink.sink_functions when the sink lies below the root "
+                    "cause). A seed whose chain did not run is left as it is.")
     ap.add_argument("seeds", nargs="+", type=Path, help="v2 seed directories")
     ap.add_argument("--out", type=Path, required=True, help="where the runs and verdicts go")
     ap.add_argument("--rounds", type=int, default=None, help="sink-find rounds (default its own)")
@@ -267,7 +380,9 @@ def main(argv: list[str] | None = None) -> int:
         n += c.verified
         print(f"{d.name}: {'VERIFIED' if c.verified else 'not verified'}"
               + (f": {c.entry} -> {c.root_cause} ({c.rc_via}) -> {c.effect}"
-                 + (f"; harmful_calls [{c.harmful_call}]" if c.harmful_call else "") if c.verified else f": {c.why}"),
+                 + (f"; harmful_calls [{c.harmful_call}]" if c.harmful_call else "")
+                 + (f" in {c.sink_function} (reached: {c.reached})" if c.sink_function else "")
+                 if c.verified else f": {c.why}"),
               flush=True)
     print(f"{n} of {len(a.seeds)} verified", file=sys.stderr)
     return 0

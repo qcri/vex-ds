@@ -250,6 +250,8 @@ class Sink(_Strict):
     # functions holding them, written like vulnerable_functions (a function the root cause
     # calls: the sink-below and three-function chains of #190). Left out: they are looked
     # for in vulnerable_functions. Needs vulnerable_functions and a list of harmful_calls.
+    # A tool may draft it (`vexds seed sink-functions`, from a static check: listed in
+    # `unverified`); the chain step writes it verified from a sink-find run.
     sink_functions: list[LibraryFunction] = Field(default_factory=list)
     # [human] how the sink in sink_functions is reached: `call` (the default), the root cause
     # calls it, so V_dyn counts a hit only with a root-cause call on the stack; `later`, the
@@ -278,7 +280,8 @@ class Sink(_Strict):
 class SeedFile(_File):
     LLM_FIELDS: ClassVar[tuple[str, ...]] = ("sink.module", "sink.fq_call", "sink.safe_alternatives",
                                              "sink.safe_alternatives_note")
-    DRAFTABLE_FIELDS: ClassVar[tuple[str, ...]] = ("sink.vulnerable_functions", "library.upstream_fix")
+    DRAFTABLE_FIELDS: ClassVar[tuple[str, ...]] = ("sink.vulnerable_functions", "library.upstream_fix",
+                                                   "sink.sink_functions")
 
     language: Literal["python"] = "python"
     library: Library

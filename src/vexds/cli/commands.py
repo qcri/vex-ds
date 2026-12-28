@@ -58,6 +58,8 @@ COMMANDS: dict[str | None, list[tuple[str, str, str]]] = {
          "V_stat for the library: static paths entry point -> root cause -> sink; logs what it saw if none."),
         ("verify-chain", "vexds.harvest.chainstep:main",
          "Run sink-find on v2 seeds; mark the chain entry -> root cause -> sink verified where it ran."),
+        ("sink-functions", "vexds.harvest.chainstep:sink_functions_main",
+         "Write a sink found without a run (found.json) below the root cause into v2 seeds, as drafts."),
         ("import-cwe", "vexds.spec.cwe:import_main",
          "Rebuild resources/cwe_catalog.json from MITRE's CWE and CAPEC catalogues."),
     ],
