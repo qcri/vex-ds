@@ -1033,7 +1033,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     # `parent_name` is the parent program's lineage folder; each obfuscation is
     # written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
-    # wrapper M. Obfuscation only rewrites app.py, so M is unchanged across the
+    # wrapper M. Obfuscation rewrites app.py and, for a provided app, its other files
+    # that call the location (`others` below), never M, so M is unchanged across the
     # loop; we archive the same mutated M with each obfuscation program. The
     # mutated M is already staged in sandbox.workdir by the caller, so V_dyn/
     # V_stat/V_spec see it -- this only threads it into the on-disk archive.
@@ -1056,9 +1057,11 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     # receiver identifier out of rename_locals: it is part of the sink the
     # verifiers key on, so renaming it would defeat V_spec/V_stat on an otherwise
     # label-preserving variant. No-op for module-level sinks.
+    # A transitive app is matched by its wrapper call (`reach_via`, e.g. `converter.convert`),
+    # whose receiver can be a local variable too: keep it as well (#203 review).
     from vexds.build.obfuscate import sink_receiver
-    recv = sink_receiver(seed.cve.location.fq_call)
-    preserve = {recv} if recv else None
+    loc = seed.cve.location
+    preserve = {r for c in (loc.fq_call, *loc.reach_via) if (r := sink_receiver(c))} or None
     # A twin tests the label only if it is the parent with names changed (the
     # rename-back check, inside apply_obfuscator) and its app ran. One that fails
     # either is not a sample: it goes to D_rej as `obf_refused` (code, rejection.json,
@@ -1091,12 +1094,13 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         var_overrides = {**(obf_overrides or {}), **rewritten} or None
         var_refuse = {**refuse, "extra_file_overrides": var_overrides}
         staged_old: dict[Path, bytes | None] = {}
-        for rel, text in rewritten.items():
-            dst = sandbox.workdir / rel
-            staged_old[dst] = dst.read_bytes() if dst.exists() else None
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_text(text)
         try:
+            # staged inside the try: a write that fails puts back the files already written
+            for rel, text in rewritten.items():
+                dst = sandbox.workdir / rel
+                staged_old[dst] = dst.read_bytes() if dst.exists() else None
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(text)
             tv = time.monotonic()
             v = verify_twin(lambda: verify(
                 sandbox, seed, obf.new_source, expect_affected=expect_affected,

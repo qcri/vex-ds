@@ -706,3 +706,48 @@ def test_a_synthesized_programs_obfuscation_still_rewrites_app_py_only(tmp_path,
     seed = load_seed(REPO / "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343")
     assert obf_app_files(seed, SimpleNamespace(workdir=tmp_path), "x = 1\n",
                          {"helper.py": "import yaml\nyaml.load('a')\n"}) == {}
+
+
+CONVERTER_VIEWS = '''import convlib
+
+
+def handle(path):
+    converter = convlib.make_converter()
+    out = converter.convert(path)
+    return out
+'''
+
+
+def test_a_real_transitive_apps_obfuscation_keeps_the_wrappers_local_receiver(tmp_path, monkeypatch):
+    """#203 review: the wrapper (`reach_via`) is called on a local variable. rename_locals
+    keeps that receiver, so the variant still calls `converter.convert` and V_spec finds the
+    wrapper; the app's other locals are still renamed."""
+    d = _seed("dtale").model_dump(mode="json")
+    d["cve"]["location"]["reach_via"] = ["converter.convert"]
+    d["verification"]["v_spec"] = {"affected_must_contain_call_to": "converter.convert"}
+    files = {"app.py": DTALE_APP, "conv/__init__.py": "", "conv/views.py": CONVERTER_VIEWS}
+    seen, archived, _, metrics = _obf_run(tmp_path, monkeypatch, files, seed=Seed.model_validate(d))
+    variant = seen[0]["conv/views.py"]
+    assert variant != CONVERTER_VIEWS and "out =" not in variant     # other locals renamed
+    assert "converter = convlib.make_converter()" in variant and "converter.convert(path)" in variant
+    assert archived["extra_file_overrides"]["conv/views.py"] == variant
+
+
+def test_a_failed_write_while_staging_puts_back_the_files_already_written(tmp_path, monkeypatch):
+    """#203 review: the second call-site file fails to write; the first one, already
+    rewritten in the workdir, is put back before the error goes up."""
+    real = Path.write_text
+    writes = []
+
+    def write_text(self, text, *a, **kw):
+        if self.name.endswith(".py") and str(self).startswith(str(tmp_path)) and text not in DTALE.values():
+            writes.append(self.name)
+            if len(writes) == 2:
+                raise OSError("disk full")
+        return real(self, text, *a, **kw)
+    monkeypatch.setattr(Path, "write_text", write_text)
+    with pytest.raises(OSError, match="disk full"):
+        _obf_run(tmp_path, monkeypatch, DTALE)
+    assert len(writes) == 2
+    for rel, text in DTALE.items():
+        assert (tmp_path / rel).read_text() == text, rel
