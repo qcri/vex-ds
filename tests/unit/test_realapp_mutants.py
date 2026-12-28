@@ -647,3 +647,117 @@ def test_a_real_transitive_mutants_result_keeps_via_and_its_witness_names_the_wr
     tseed, tmut = _mutate("titiler", TITILER, j)
     assert v_spec_mutant_files(_staged(TITILER, tmut.file_overrides), tseed.verification.v_spec,
                                **_spec_kwargs(tseed, j)).via == ()
+
+
+# ---- C3 audit M3: an obfuscation of a real app rewrites its call-site files too ----
+
+def _obf_run(tmp_path, monkeypatch, files: dict[str, str], *, seed=None, refuse_in: str | None = None):
+    """_emit_obfs over a staged real app in `tmp_path` with rename_locals only; returns
+    (what verify saw in the workdir per call, archived kwargs, metrics entries)."""
+    from vexds.build import run
+    from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator
+    from vexds.spec.models import VexStatus
+    from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    monkeypatch.setattr(run, "supported_obfuscators", lambda: ["rename_locals"])
+
+    def obfuscate(src, oid, **kw):
+        if refuse_in is not None and src == files[refuse_in]:
+            exc = ObfuscationRefused("rename-back differs")
+            exc.new_source = src + "# broken\n"
+            raise exc
+        return apply_obfuscator(src, oid, **kw)
+    monkeypatch.setattr(run, "apply_obfuscator", obfuscate)
+    seen = []
+
+    def fake_verify(sandbox, seed, source, **kw):
+        seen.append({rel: (sandbox.workdir / rel).read_text() for rel in files if rel != "app.py"})
+        return VerdictBreakdown(
+            v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
+            v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
+            v_dyn=fake_v_dyn(ok=True, detail="dyn"))
+    monkeypatch.setattr(run, "verify", fake_verify)
+    archived, refused = {}, {}
+    monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: archived.update(kw))
+    monkeypatch.setattr(run, "_refuse_variant", lambda *a, **kw: refused.update(kw))
+    monkeypatch.setattr(run, "write_sample", lambda *a, **kw: tmp_path / "sample.json")
+    synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}}, poc_py=None)
+    metrics = []
+    run._emit_obfs(seed or _seed("dtale"), SimpleNamespace(workdir=tmp_path), "parent-id", files["app.py"],
+                   None, VexStatus.affected, None, tmp_path, synth, metrics, parent_name="synth")
+    return seen, archived, refused, metrics
+
+
+def test_a_real_apps_obfuscation_rewrites_the_files_that_call_the_location(tmp_path, monkeypatch):
+    """The call is in dtale/views.py, not in app.py (the launch glue): the variant rewrites
+    views.py, V sees it staged, the workdir gets the app's own file back, and the archive
+    and metrics.json carry it. A file with no call is left as it is."""
+    seen, archived, _, metrics = _obf_run(tmp_path, monkeypatch, DTALE)
+    assert len(seen) == 1
+    assert seen[0]["dtale/views.py"] != DTALE["dtale/views.py"]          # V saw the rewrite
+    assert seen[0]["dtale/utils.py"] == DTALE["dtale/utils.py"]          # no call: unchanged
+    assert (tmp_path / "dtale/views.py").read_text() == DTALE["dtale/views.py"]   # restored
+    assert archived["extra_file_overrides"]["dtale/views.py"] == seen[0]["dtale/views.py"]
+    assert "dtale/views.py" in metrics[0]["files"] and metrics[0]["label_preserved"]
+
+
+def test_a_refused_rewrite_of_a_real_apps_file_refuses_the_variant(tmp_path, monkeypatch):
+    seen, archived, refused, metrics = _obf_run(tmp_path, monkeypatch, DTALE, refuse_in="dtale/views.py")
+    assert seen == [] and archived == {}
+    assert metrics[0]["refused"].startswith("dtale/views.py: rename-back differs")
+    assert refused["extra_file_overrides"]["dtale/views.py"].endswith("# broken\n")
+    assert (tmp_path / "dtale/views.py").read_text() == DTALE["dtale/views.py"]
+
+
+def test_a_synthesized_programs_obfuscation_still_rewrites_app_py_only(tmp_path, monkeypatch):
+    from vexds.build.run import obf_app_files
+    seed = load_seed(REPO / "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343")
+    assert obf_app_files(seed, SimpleNamespace(workdir=tmp_path), "x = 1\n",
+                         {"helper.py": "import yaml\nyaml.load('a')\n"}) == {}
+
+
+CONVERTER_VIEWS = '''import convlib
+
+
+def handle(path):
+    converter = convlib.make_converter()
+    out = converter.convert(path)
+    return out
+'''
+
+
+def test_a_real_transitive_apps_obfuscation_keeps_the_wrappers_local_receiver(tmp_path, monkeypatch):
+    """#203 review: the wrapper (`reach_via`) is called on a local variable. rename_locals
+    keeps that receiver, so the variant still calls `converter.convert` and V_spec finds the
+    wrapper; the app's other locals are still renamed."""
+    d = _seed("dtale").model_dump(mode="json")
+    d["cve"]["location"]["reach_via"] = ["converter.convert"]
+    d["verification"]["v_spec"] = {"affected_must_contain_call_to": "converter.convert"}
+    files = {"app.py": DTALE_APP, "conv/__init__.py": "", "conv/views.py": CONVERTER_VIEWS}
+    seen, archived, _, metrics = _obf_run(tmp_path, monkeypatch, files, seed=Seed.model_validate(d))
+    variant = seen[0]["conv/views.py"]
+    assert variant != CONVERTER_VIEWS and "out =" not in variant     # other locals renamed
+    assert "converter = convlib.make_converter()" in variant and "converter.convert(path)" in variant
+    assert archived["extra_file_overrides"]["conv/views.py"] == variant
+
+
+def test_a_failed_write_while_staging_puts_back_the_files_already_written(tmp_path, monkeypatch):
+    """#203 review: the second call-site file fails to write; the first one, already
+    rewritten in the workdir, is put back before the error goes up."""
+    real = Path.write_text
+    writes = []
+
+    def write_text(self, text, *a, **kw):
+        if self.name.endswith(".py") and str(self).startswith(str(tmp_path)) and text not in DTALE.values():
+            writes.append(self.name)
+            if len(writes) == 2:
+                raise OSError("disk full")
+        return real(self, text, *a, **kw)
+    monkeypatch.setattr(Path, "write_text", write_text)
+    with pytest.raises(OSError, match="disk full"):
+        _obf_run(tmp_path, monkeypatch, DTALE)
+    assert len(writes) == 2
+    for rel, text in DTALE.items():
+        assert (tmp_path / rel).read_text() == text, rel

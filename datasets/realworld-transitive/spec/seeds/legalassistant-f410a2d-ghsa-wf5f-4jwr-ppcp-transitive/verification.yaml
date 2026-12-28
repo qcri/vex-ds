@@ -12,7 +12,7 @@ v_dyn:
   timeout_seconds: 120
 v_stat:
   engine: semgrep
-  mode: advisory
+  mode: hard
 v_spec:
   must_call: pdfplumber.open
 provenance:

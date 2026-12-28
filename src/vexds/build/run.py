@@ -721,7 +721,8 @@ def _new_rec(i: int, app_try: int, poc_try: int | None) -> dict:
 
 
 def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
-                  seed_dir: Path | None = None, given_app=None, poc_context=None) -> dict:
+                  seed_dir: Path | None = None, given_app=None, poc_context=None,
+                  synthesize_poc=None, precheck=None) -> dict:
     """Generate the app, then the PoC given that app, until a pair is admitted.
 
     `retry_app` bounds app generations and `retry_poc` bounds PoC generations
@@ -751,6 +752,13 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
     nothing can regenerate it. `poc_context`: what the PoC prompt is shown of the
     installed code (build/context.py): a PocContext, or a function returning one,
     called once the first candidate is staged (its sandbox is the one to read).
+
+    `synthesize_poc`: what writes a PoC instead of SYNTH's PoC call, called as
+    `synthesize_poc(seed, given=, feedback=, context=, previous_poc=)` and returning a
+    SynthResult with `poc_py` (the coding-agent baseline, build/baseline.py). `precheck`:
+    a check of each pair before V, `precheck(pair) -> str | None`; a sentence is a
+    rejection that uses up the attempt without a V run, and becomes the next attempt's
+    feedback (the baseline's post-session check). Both None for SYNTH.
     """
     attempts: list[dict] = []
     app_fb: list[str] = []
@@ -805,8 +813,12 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                     app_charged = True
                 t1 = time.monotonic()
                 try:
-                    poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None,
-                                     context=context(), previous_poc=last_poc)
+                    if synthesize_poc is not None:
+                        poc = synthesize_poc(seed, given=app, feedback=poc_fb or None,
+                                             context=context(), previous_poc=last_poc)
+                    else:
+                        poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None,
+                                         context=context(), previous_poc=last_poc)
                 except (ValueError, RuntimeError) as exc:
                     rec["poc_synth_s"] = round(time.monotonic() - t1, 3)
                     rec["error"] = f"poc: {type(exc).__name__}: {exc}"[:200]
@@ -823,6 +835,20 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                 rec["completion_tokens"] = rec["app_tokens"][1] + rec["poc_tokens"][1]
                 pair = app.with_poc(poc)
                 rec["poc_kind"] = pair.poc_kind
+                problem = precheck(pair) if precheck is not None else None
+                if problem:
+                    # Caught before V (the baseline's post-session check): the try is used
+                    # up, nothing is verified, and the next attempt is told what broke.
+                    rec["error"], rec["blame"] = f"{rejmod.CHECK_ERROR}{problem}"[:300], TARGET_POC
+                    attempts.append(rec)
+                    if seed_dir is not None:
+                        progstore.write_rejected(
+                            seed_dir, rec["attempt"], files=app.app_files,
+                            poc_py=pair.poc_py, verdict=None, error=rec["error"],
+                            cause=rejmod.BASELINE_CHECK, blamed=rejmod.blamed(rec["blame"]))
+                    poc_fb, last_poc = fb.keep(poc_fb, problem), pair.poc_py or None
+                    log.warning("  poc attempt %d.%d failed the check: %s", a, b, problem)
+                    continue
                 if not knows_benign_source(pair.poc_py):
                     # Without `--benign` the harmless run cannot measure, and an
                     # unmeasured reading abstains: the pair would be admitted
@@ -983,6 +1009,38 @@ def _synth_block(attempts: list[dict], synth, cost_in, cost_out) -> dict:
     return block
 
 
+def obf_app_files(seed, sandbox, source: str, overrides: dict | None) -> dict[str, str]:
+    """A provided app's files an obfuscation rewrites besides app.py (C3 audit M3): each of
+    its own files that calls the location (or, transitive, the wrapper), as the program to
+    obfuscate has them (the staged files, a mutant's own over them). A real app's app.py is
+    often only its launch glue, so obfuscating it alone left the code the label is about
+    unchanged. Empty for a synthesized program: app.py is all of it."""
+    if not is_provided_app(seed):
+        return {}
+    files = real_app_files(sandbox.workdir, source) if sandbox is not None else {}
+    files.update({k: v for k, v in (overrides or {}).items() if isinstance(v, str) and k.endswith(".py")})
+    files.pop("app.py", None)
+    sites = app_sink_sites(files, seed.cve.location.fq_call, seed.cve.location.reach_via)
+    return {rel: files[rel] for rel in sorted(sites)}
+
+
+def _obfuscate_files(files: dict[str, str], obf_id: str, salt: str, preserve) -> dict[str, str]:
+    """Each of `files` obfuscated with the rename-back check; the ones that changed. A
+    refused file refuses the variant: ObfuscationRefused names it, with `files` set to the
+    rewrites so far and the refused one."""
+    out: dict[str, str] = {}
+    for rel, text in files.items():
+        try:
+            r = apply_obfuscator(text, obf_id, salt=salt, preserve=preserve)
+        except ObfuscationRefused as exc:
+            refused = ObfuscationRefused(f"{rel}: {exc}")
+            refused.files = {**out, **({rel: exc.new_source} if getattr(exc, "new_source", None) else {})}
+            raise refused from exc
+        if r.new_source != text:
+            out[rel] = r.new_source
+    return out
+
+
 def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                out_dir, synth, metrics_obfs, recorder=None, run_id=None,
                parent_program_id=None, wrapper_override=None,
@@ -1001,7 +1059,8 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     # `parent_name` is the parent program's lineage folder; each obfuscation is
     # written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
-    # wrapper M. Obfuscation only rewrites app.py, so M is unchanged across the
+    # wrapper M. Obfuscation rewrites app.py and, for a provided app, its other files
+    # that call the location (`others` below), never M, so M is unchanged across the
     # loop; we archive the same mutated M with each obfuscation program. The
     # mutated M is already staged in sandbox.workdir by the caller, so V_dyn/
     # V_stat/V_spec see it -- this only threads it into the on-disk archive.
@@ -1015,15 +1074,20 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     obf_overrides = {k: v for k, v in {
         **({wrapper_override[0]: wrapper_override[1]} if wrapper_override else {}),
         **(extra_overrides or {})}.items() if k != "app.py"} or None
+    # A provided app: its other files that call the location are obfuscated with app.py
+    # (C3 audit M3), staged in the workdir for V and restored after, archived with the variant.
+    others = obf_app_files(seed, sandbox, source, extra_overrides)
     preserved = []
     expect_affected = status == VexStatus.affected
     # For a method-call sink (`receiver.method`, e.g. httpx `client.get`) keep the
     # receiver identifier out of rename_locals: it is part of the sink the
     # verifiers key on, so renaming it would defeat V_spec/V_stat on an otherwise
     # label-preserving variant. No-op for module-level sinks.
+    # A transitive app is matched by its wrapper call (`reach_via`, e.g. `converter.convert`),
+    # whose receiver can be a local variable too: keep it as well (#203 review).
     from vexds.build.obfuscate import sink_receiver
-    recv = sink_receiver(seed.cve.location.fq_call)
-    preserve = {recv} if recv else None
+    loc = seed.cve.location
+    preserve = {r for c in (loc.fq_call, *loc.reach_via) if (r := sink_receiver(c))} or None
     # A twin tests the label only if it is the parent with names changed (the
     # rename-back check, inside apply_obfuscator) and its app ran. One that fails
     # either is not a sample: it goes to D_rej as `obf_refused` (code, rejection.json,
@@ -1033,26 +1097,51 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                   expect_affected=expect_affected, justification=justification,
                   parent_program_id=parent_program_id, extra_file_overrides=obf_overrides)
     for obf_id in supported_obfuscators():
+        obf = None
         try:
             obf = apply_obfuscator(source, obf_id, salt=salt or parent_id, preserve=preserve)
+            rewritten = _obfuscate_files(others, obf_id, salt or parent_id, preserve)
         except ObfuscationRefused as exc:
             log.warning("  obf %s refused: %s", obf_id, exc)
             metrics_obfs.append({"parent": parent_id, "obfuscator": obf_id,
                                  "refused": str(exc)[:600]})
-            _refuse_variant(recorder, run_id, out_dir, obf_id=obf_id, source=exc.new_source,
-                            reason=str(exc)[:600], **refuse)
+            files = getattr(exc, "files", None)
+            _refuse_variant(recorder, run_id, out_dir, obf_id=obf_id,
+                            source=obf.new_source if files is not None else exc.new_source,
+                            reason=str(exc)[:600],
+                            **{**refuse, "extra_file_overrides": {**(obf_overrides or {}), **files}
+                               if files else obf_overrides})
             continue
         except Exception as exc:  # noqa: BLE001
             log.warning("  obf %s skipped: %s", obf_id, exc)
             continue
-        if obf.new_source == source:
+        if obf.new_source == source and not rewritten:
             continue
-        tv = time.monotonic()
-        v = verify_twin(lambda: verify(
-            sandbox, seed, obf.new_source, expect_affected=expect_affected,
-            justification=None if expect_affected else justification,
-            vcnp=vcnp), obf_id)
-        vs = round(time.monotonic() - tv, 3)
+        var_overrides = {**(obf_overrides or {}), **rewritten} or None
+        var_refuse = {**refuse, "extra_file_overrides": var_overrides}
+        staged_old: dict[Path, bytes | None] = {}
+        try:
+            # staged inside the try: a write that fails puts back the files already written
+            for rel, text in rewritten.items():
+                dst = sandbox.workdir / rel
+                staged_old[dst] = dst.read_bytes() if dst.exists() else None
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(text)
+            tv = time.monotonic()
+            v = verify_twin(lambda: verify(
+                sandbox, seed, obf.new_source, expect_affected=expect_affected,
+                justification=None if expect_affected else justification,
+                vcnp=vcnp), obf_id)
+            vs = round(time.monotonic() - tv, 3)
+            fixed_reading = (fixed_run(sandbox, seed)
+                             if expect_affected and fixed_run_on and v.admitted
+                             and not getattr(v, "infra_error", None) and v.v_dyn.runnable else None)
+        finally:
+            for path, pristine in staged_old.items():     # the next variant, and the mutants,
+                if pristine is None:                       # start from the program's own files
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(pristine)
         # Docker failed twice: nothing is known about the twin, so it is not
         # recorded as a broken rewrite ("not runnable") but as what happened.
         if getattr(v, "infra_error", None):
@@ -1074,16 +1163,15 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                                  "detail": v.v_dyn.detail[:600], "verify_s": vs})
             _refuse_variant(recorder, run_id, out_dir, obf_id=obf.obfuscator_id,
                             source=obf.new_source, reason="not runnable",
-                            detail=v.v_dyn.detail[:600], verdict=v, **refuse)
+                            detail=v.v_dyn.detail[:600], verdict=v, **var_refuse)
             continue
-        # The app.py verify() staged is the twin's, so the fixed run fires at it.
+        # The fixed run fired at the twin's program, staged above.
         fixed = FIXED_NA
         fixed_rec: dict = {}
-        if expect_affected and v.admitted and fixed_run_on:
-            reading = fixed_run(sandbox, seed)
-            fixed_rec = fixed_run_record(reading)
+        if fixed_reading is not None:
+            fixed_rec = fixed_run_record(fixed_reading)
             fixed = fixed_rec.pop("fixed_run")
-            record_fixed_reading(v, reading)
+            record_fixed_reading(v, fixed_reading)
         vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
@@ -1096,7 +1184,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             poc_py=poc_py, expect_affected=expect_affected,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id, transform=obf.obfuscator_id,
-            extra_file_overrides=obf_overrides, store=obf_store,
+            extra_file_overrides=var_overrides, store=obf_store,
             rejection=None if v.admitted else rejmod.verified("obfuscate", v))
         if library is not None:
             progstore.write_library(obf_dir, library[0], vcnp, library[1])
@@ -1119,7 +1207,9 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         preserved.append(v.admitted)
         metrics_obfs.append({"parent": parent_id, "obfuscator": obf.obfuscator_id,
                              "label_preserved": v.admitted, "verify_s": vs,
-                             "baseline": baseline_state(v), "fixed_run": fixed, **fixed_rec})
+                             "baseline": baseline_state(v), "fixed_run": fixed, **fixed_rec,
+                             **({"files": ["app.py", *sorted(rewritten)]
+                                 if obf.new_source != source else sorted(rewritten)} if others else {})})
     return preserved
 
 

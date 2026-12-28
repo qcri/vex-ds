@@ -7,6 +7,8 @@ from __future__ import annotations
 import shutil
 import warnings
 
+import re
+
 import pytest
 import yaml
 
@@ -113,9 +115,9 @@ def _provided(s, transitive=False):
 
 
 def _make_provided(edit, transitive=False):
-    """The seed as a provided app: V_stat is recorded only (2026-11-25-full-runs-and-vstat-rule)."""
+    """The seed as a provided app. V_stat gates it as it gates a synthesized one, so the
+    verification block is unchanged (2026-12-27-vstat-gates-provided-apps)."""
     edit("synth", lambda s: _provided(s, transitive))
-    edit("verification", lambda v: v["v_stat"].update(mode="advisory"))
 
 
 def _cli(s):
@@ -159,6 +161,32 @@ def test_a_provided_app_builds_with_its_paths_from_the_seed_folder(seed_dir, tra
     assert (s.app.library_pin, s.app.system_deps, s.app.consumer) == ("ply==3.11", ["libexpat1"], "provided")
     assert s.cve.location.transitive is transitive
     assert s.cve.location.reach_via == (["wrap.parse"] if transitive else [])
+
+
+@pytest.mark.parametrize("pin, lock, refused", [
+    ("ply==3.11", "ply==3.11\n", None),
+    ("ply==3.11", "markitdown @ git+https://example.org/m@0123abc\n--extra-index-url https://x\nply==3.11\n", None),
+    ("ply==3.11", "flask==3.0.0\n", None),                      # the lock does not name it: the pin decides
+    ("ply==3.10", "ply==3.10\n", "app.library_pin 'ply==3.10' is not affected_version 3.11"),
+    (None, "ply==3.11\n", "app.library_pin is not set"),
+    ("six==1.16.0", "ply==3.11\n", "is not a pin of the seed's library ply"),
+    ("ply==3.11", "ply==3.10  # old\n", "app.lockfile pins ply==3.10, not affected_version 3.11"),
+])
+def test_a_provided_apps_library_is_the_affected_release(seed_dir, pin, lock, refused):
+    """C3 audit M4: a synthesized seed's lock must pin affected_version; a provided app's
+    pin and lock were never checked against it. A real app's lock may hold lines that
+    are not name==version; only the library's own line is read."""
+    d, edit = seed_dir
+    _make_provided(edit)
+    edit("synth", lambda s: s["app"].update(library_pin=pin))
+    (d / "app").mkdir(exist_ok=True)
+    (d / "app/requirements.lock").write_text(lock)
+    from vexds.spec.adapt import AdaptError
+    if refused is None:
+        assert load_seed(d).app.library_pin == pin
+    else:
+        with pytest.raises(AdaptError, match=re.escape(refused)):
+            load_seed(d)
 
 
 def test_a_seed_folder_in_the_checkout_gives_repo_relative_paths(seed_dir):

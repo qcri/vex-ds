@@ -59,11 +59,11 @@ def test_v2_has_no_reach_flag_and_a_missing_reach_function_is_not_buildable(tmp_
 PROVIDED = REPO_ROOT / "datasets/realworld-direct/spec/seeds/plagiarism-detection-c6aa6fa-ghsa-wf5f-4jwr-ppcp"
 
 
-@pytest.mark.parametrize("folder, mode", [(EXAMPLE, "advisory"), (PROVIDED, "hard")],
-                         ids=["synthesized-advisory", "provided-hard"])
-def test_the_vstat_mode_follows_the_consumer(folder, mode):
-    """2026-11-25-full-runs-and-vstat-rule: V_stat gates every synthesized program and no
-    provided one, so a seed that sets the other mode does not load."""
+@pytest.mark.parametrize("folder, mode", [(EXAMPLE, "advisory"), (PROVIDED, "advisory")],
+                         ids=["synthesized-advisory", "provided-advisory"])
+def test_the_vstat_mode_is_hard_for_every_consumer(folder, mode):
+    """2026-12-27-vstat-gates-provided-apps: V_stat gates every program, synthesized or
+    provided (it was advisory for a provided one until then), so an advisory seed does not load."""
     docs = {n: yaml.safe_load((folder / f"{n}.yaml").read_text()) or {} for n in FILES}
     SeedBundle(**docs)
     docs["verification"]["v_stat"]["mode"] = mode

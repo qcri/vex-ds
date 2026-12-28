@@ -16,7 +16,7 @@ v_dyn:
   start_timeout_seconds: 60
 v_stat:
   engine: codeql
-  mode: advisory
+  mode: hard
 v_spec:
   must_call: md_converter.convert
 provenance:
