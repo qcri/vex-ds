@@ -69,6 +69,8 @@ def refusals(b: SeedBundle) -> list[str]:
                    "gets its apt layer after #67)")
     if (why := seed_lock_problem(b)) is not None:
         out.append(why)
+    if (why := provided_pin_problem(b)) is not None:
+        out.append(why)
     return out
 
 
@@ -102,6 +104,44 @@ def seed_lock_problem(b: SeedBundle) -> str | None:
         return (f"{SEED_LOCK_FILE} pins {dist}=={pinned}, not affected_version "
                 f"{lib.affected_version}: remove the lock (the next build writes it again) or "
                 "fix affected_version")
+    return None
+
+
+def provided_pin_problem(b: SeedBundle) -> str | None:
+    """Why a provided app's library is not the seed's affected release (None when it is,
+    or for a synthesized seed, whose lock `seed_lock_problem` checks): `app.library_pin`
+    must pin the library at `affected_version`, and so must the app's lock where it names
+    the library with `==`. V's image installs the pin and asserts it won, so a pin of
+    another release would build a sample of the wrong version (C3 audit M4). A real
+    app's lock may hold other lines (a git URL, an index option): only the library's
+    own line is read."""
+    import re
+    from vexds.sandbox import parse_library_pin, same_version
+    if b.synth.consumer != "provided" or b.synth.app is None:
+        return None
+    lib, app = b.seed.library, b.synth.app
+    dist = lib.purl.removeprefix("pkg:pypi/")
+    canon = lambda n: re.sub(r"[-_.]+", "-", n).lower()  # noqa: E731
+    want = f"{dist}=={lib.affected_version}"
+    if not app.library_pin:
+        return (f"app.library_pin is not set: a provided app pins its library ({want}), which "
+                "V's image installs and checks")
+    try:
+        name, version = parse_library_pin(app.library_pin)
+    except ValueError as exc:
+        return f"app.library_pin: {exc}"
+    if canon(name) != canon(dist):
+        return f"app.library_pin {app.library_pin!r} is not a pin of the seed's library {dist} ({want})"
+    if not same_version(version, lib.affected_version):
+        return (f"app.library_pin {app.library_pin!r} is not affected_version {lib.affected_version} "
+                f"({want}): the sample would be built on another release")
+    lock = (b.seed_dir / app.lockfile) if (b.seed_dir is not None and app.lockfile) else None
+    if lock is not None and lock.is_file():
+        for line in lock.read_text().splitlines():
+            m = re.fullmatch(r"\s*([A-Za-z0-9._-]+)\s*==\s*([^\s;#]+).*", line)
+            if m and canon(m.group(1)) == canon(dist) and not same_version(m.group(2), lib.affected_version):
+                return (f"app.lockfile pins {dist}=={m.group(2)}, not affected_version "
+                        f"{lib.affected_version} ({want})")
     return None
 
 
