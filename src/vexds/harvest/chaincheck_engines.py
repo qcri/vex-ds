@@ -12,6 +12,9 @@ Both run over the library release's own files (nothing is installed or imported)
 
 Each engine gives True (found), False (searched, not found) or None (no verdict: the tool is
 missing, failed, timed out, or a query matched no callable). None never counts as "not found".
+A hop whose source functions (the entry point, or the root cause for hop 2) take no argument
+besides self or cls (a property, `handle(self)`) has no source for Pysa: its data reaches them
+through the object. Pysa's query then matches no callable, and the note says why.
 
 Tools: `VEXDS_CODEQL_BIN` (else `codeql` on PATH) and `VEXDS_PYRE_BIN` (else `pyre`), the
 versions the harness image pins (CodeQL bundle 2.25.6, pyre-check 0.9.25). `VEXDS_PYRE_WRAP`
@@ -22,6 +25,7 @@ temporary folder under `VEXDS_CHAINCHECK_TMP`, and goes with it).
 """
 from __future__ import annotations
 
+import ast
 import csv
 import fcntl
 import hashlib
@@ -210,6 +214,42 @@ def pysa_models(entry: list[str], root_cause: list[str], sink_defs: list[str], s
     return out
 
 
+def _def_node(files: dict[str, str], did: str):
+    """The ast def of a def id (`pkg.mod:Cls.meth`) in the release's files, or None."""
+    mod, _, qual = did.partition(":")
+    base = mod.replace(".", "/")
+    text = files.get(f"{base}.py", files.get(f"{base}/__init__.py"))
+    if text is None or not qual:
+        return None
+    try:
+        body = ast.parse(text).body
+    except (SyntaxError, ValueError):
+        return None
+    node = None
+    for part in qual.split("."):
+        node = next((n for n in body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                     and n.name == part), None)
+        if node is None:
+            return None
+        body = node.body
+    return node if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
+
+
+def only_self(files: dict[str, str], dids: list[str]) -> bool:
+    """Whether every def of `dids` was found and takes no parameter besides self or cls: Pysa's
+    source (the non-self parameters) has nothing to taint there."""
+    nodes = [_def_node(files, d) for d in dids]
+    if not nodes or any(n is None for n in nodes):
+        return False
+    for n in nodes:
+        a = n.args
+        params = [p.arg for p in (*a.posonlyargs, *a.args, *a.kwonlyargs)]
+        params += [p.arg for p in (a.vararg, a.kwarg) if p is not None]
+        if [p for p in params if p not in ("self", "cls")]:
+            return False
+    return True
+
+
 def _matched(dump: Path) -> set[str]:
     """The generated queries that matched a callable (pyre 0.9.25's --dump-model-query-results)."""
     try:
@@ -263,10 +303,17 @@ def run_pysa(files: dict[str, str], work: Path, entry: list[str], root_cause: li
     hit = _matched(w / "queries.json")
     run = EngineRun(detail="pysa: ran")
 
+    sources = {"entry": ("the entry point", entry), "rc_source": ("the root cause", root_cause)}
+
     def verdict(code: int, need: tuple[str, ...], hop: str) -> bool | None:
         missing = [q for q in need if f"{QUERY_PREFIX}_{q}" not in hit]
         if missing:
-            run.detail += f"; {hop}: no callable matched {', '.join(missing)}"
+            src = sources.get(missing[0])
+            if len(missing) == 1 and src and only_self(files, src[1]):
+                run.detail += (f"; {hop}: {src[0]} takes no argument besides self or cls "
+                               "(its data comes through the object): no source for Pysa")
+            else:
+                run.detail += f"; {hop}: no callable matched {', '.join(missing)}"
             return None
         found = [i for i in issues if isinstance(i, dict) and i.get("code") == code]
         if found:

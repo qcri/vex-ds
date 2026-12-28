@@ -99,8 +99,10 @@ def test_a_nested_function_s_frame_is_credited_to_its_def():
 
 # ---- the other engines: CodeQL's call graph and Pysa's taint, beside the ast graph ------------
 
+import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -194,6 +196,62 @@ def test_pysa_models_taint_the_entry_arguments_and_the_sink_call():
     assert 'Not(name.equals("self"))' in m and "TaintSink[ChainRootCauseSink]" in m
     assert 'fully_qualified_name.equals("pickle.loads")' in m and '"builtins.open"' in m
     assert CE.pysa_models(["cb.api:entry"], [], [], []) == ""
+
+
+# An entry point that takes only self (a property, `handle(self)`): its data comes through the
+# object (psd-tools SmartObject.data, stanza Pretrain.emb, langroid WriteFileTool.handle, #190).
+SELF_FILES = {"so/__init__.py": "", "so/mod.py": '''
+class C:
+    @property
+    def data(self):
+        return self.load(self.path)
+
+    def handle(self):
+        return self.load(self.path)
+
+    @classmethod
+    def make(cls):
+        return cls()
+
+    def load(self, path, *rest, **kw):
+        return open(path)
+'''}
+
+
+@pytest.mark.parametrize("dids, expected", [
+    (["so.mod:C.data"], True), (["so.mod:C.handle"], True), (["so.mod:C.make"], True),
+    (["so.mod:C.load"], False), (["so.mod:C.data", "so.mod:C.load"], False),
+    (["so.mod:C.gone"], False), (["so.other:C.data"], False), ([], False)])
+def test_a_def_that_takes_only_self_or_cls_is_told_apart(dids, expected):
+    assert CE.only_self(SELF_FILES, dids) is expected
+
+
+def _fake_pyre(monkeypatch, matched):
+    """pyre that reports no issue and dumps `matched` as the queries that matched a callable."""
+    def run(cmd, **kw):
+        dump = Path(kw["cwd"]) / "queries.json"
+        dump.write_text(json.dumps({f"{CE.QUERY_PREFIX}_{q}_methods": [{"x": 1}] for q in matched}))
+        return subprocess.CompletedProcess(cmd, 0, stdout="[]", stderr="")
+    monkeypatch.setattr(CE, "pyre_bin", lambda: "pyre")
+    monkeypatch.delenv("VEXDS_PYRE_WRAP", raising=False)
+    monkeypatch.setattr(CE.subprocess, "run", run)
+
+
+@pytest.mark.parametrize("entry, says", [
+    ("so.mod:C.data", "the entry point takes no argument besides self or cls"),
+    ("so.mod:C.handle", "the entry point takes no argument besides self or cls"),
+    ("so.mod:C.load", "no callable matched entry")])
+def test_pysa_says_why_an_entry_that_takes_only_self_has_no_verdict(tmp_path, monkeypatch, entry, says):
+    _fake_pyre(monkeypatch, ["rc_sink", "rc_source", "sink"])
+    r = CE.run_pysa(SELF_FILES, tmp_path, [entry], ["so.mod:C.load"], [], ["open"])
+    assert r.hop1 is None and f"hop1: {says}" in r.detail
+    assert r.hop2 is False
+
+
+def test_pysa_says_why_a_root_cause_that_takes_only_self_has_no_hop_two(tmp_path, monkeypatch):
+    _fake_pyre(monkeypatch, ["entry", "rc_sink", "sink"])
+    r = CE.run_pysa(SELF_FILES, tmp_path, ["so.mod:C.load"], ["so.mod:C.handle"], [], ["open"])
+    assert r.hop2 is None and "hop2: the root cause takes no argument besides self or cls" in r.detail
 
 
 def _tools():
