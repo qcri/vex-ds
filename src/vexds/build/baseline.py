@@ -2,9 +2,13 @@
 
 `vexds baseline` runs a general coding agent where SYNTH would write a program, so the paper
 can compare the two on the same seeds with the same V. It sits beside SYNTH and replaces
-nothing. This module has the PoC-only flow (Jawed, 2026-12-23), which comes first: the agent
-gets an app a previous build admitted (the 11-25 rebuild's, staged as `--reuse-app` stages
-it) and writes only `poc.py`. The full app + PoC flow is not written yet.
+nothing. Two flows:
+
+- PoC-only (`--flow poc`, Jawed, 2026-12-23): the agent gets an app a previous build
+  admitted (the 11-25 rebuild's, staged as `--reuse-app` stages it) and writes only `poc.py`.
+- full (`--flow full`, #198): the agent starts from the seed alone and writes the app (for a
+  transitive seed, app.py and the wrapper package M) and `poc.py`; no stored build is read.
+  See "The full flow" below.
 
 One seed copy, up to K tries (K = 3 PoC-only), each try one OpenCode session:
 
@@ -40,6 +44,28 @@ A session the model service failed (the proxy is down, a login, connection, quot
 error ended it, or the model never answered) is not the agent's failure: the seed stops as `error`, with error.json and no
 metrics.json, which the reports count as a crashed build. Rerun it into a fresh --out.
 
+The full flow (`run_seed_full`, `full_loop`): up to K = 15 sessions (`TRIES_FULL`), 30
+minutes each, over the same /work, so the agent's files stay between sessions.
+
+  - A transitive seed's wrapper is named first by SYNTH's own step (`choose_wrapper_name`:
+    one model call, the name checked against PyPI), as `vexds build --synthesize` names it,
+    and the agent is told the name (in SYNTH's own TOPOLOGY paragraph, `synth_topology`).
+    Its session image is V's image for the lock without M (`_session_base_image`), since M
+    is the agent's to write.
+  - The check after each session (`check_full_session`, `pin_problem`): app.py (and M's
+    package) and poc.py exist; every import of them is the standard library, the lock or
+    the agent's own wrapper; the pinned library is unchanged; the pair is not one already
+    judged. The agent's own app is its to change. A failed check uses up the try without V.
+    Only app.py, M and poc.py are the program; any other file in /work is scratch.
+  - V as SYNTH's loop calls it: the `--benign` refusal, V with one retry on an
+    infrastructure error, `blame` and `retry_feedback`. A transitive try's closure is
+    packaged and its image built as SYNTH's (`_stage_closure`, `_retarget`, a sandbox per
+    try). A rejection blamed on the app does not stop the seed: the agent may change it.
+    The next session gets the last 3 sentences, each saying which part was at fault.
+  - The seed stops when V admits the pair, V refuses the seed, V errors twice, or the tries
+    run out. Output as PoC-only, with `flow: full`; the sessions' tokens are under the
+    `app+poc` target, and the naming call's under `wrapper_name`, as `vexds build` keeps it.
+
 Model access: the QCRI LiteLLM proxy (OpenAI-compatible, plain HTTP over the VPN), from
 OPENAI_BASE_URL, OPENAI_API_KEY and VEXDS_SYNTH_MODEL, the names SYNTH reads (the key file
 the handoff names, used as the worktree's `.env`). The key reaches the container as an
@@ -60,7 +86,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -126,33 +152,52 @@ def opencode_config(model: str) -> dict:
     }
 
 
-def agents_md(seed, lock_names: list[str], *, full: bool = False) -> str:
+def agents_md(seed, lock_names: list[str], *, full: bool = False, wrapper: str | None = None) -> str:
     """/work/AGENTS.md: what the agent may do, and the two rules V's image imposes. `full`:
-    the full flow, where the app is the agent's to write too."""
-    full_txt = " (and the app to /work/app.py)" if full else ""
+    the full flow, where the app is the agent's to write too; `wrapper`: there, a transitive
+    seed's wrapper package M, which the agent writes beside the app."""
     lib = seed.library.purl.split("/")[-1]
     listed = ", ".join(lock_names) if lock_names else "(none besides the library)"
-    app_rule = ("Do not change the pinned library ({lib}=={ver}). Do not reinstall, upgrade or "
-                "patch it." if full else
-                "Do not change the pinned library ({lib}=={ver}) or the app's files. Do not\n   "
-                "reinstall, upgrade or patch the library, and do not edit the app.")
-    app_rule = app_rule.format(lib=lib, ver=seed.library.version)
-    full = full_txt
-    return f"""# Working in /work
+    if not full:
+        return _AGENTS_MD.format(
+            listed=listed, full="",
+            rule1="`poc.py` may import only the Python standard library and the packages the lock lists",
+            rule1_end="poc.py must not\n   import it.",
+            app_rule=("Do not change the pinned library ({lib}=={ver}) or the app's files. Do not\n   "
+                      "reinstall, upgrade or patch the library, and do not edit the app."
+                      ).format(lib=lib, ver=seed.library.version),
+            kept="")
+    if wrapper:
+        files = f"`app.py`, the wrapper package `{wrapper}` and `poc.py`"
+        paths = f"/work/app.py, the wrapper package /work/{wrapper}/ and /work/poc.py"
+        own, where = f", your wrapper `{wrapper}`,", f" (the app to /work/app.py, its wrapper to /work/{wrapper}/)"
+    else:
+        files, paths = "`app.py` and `poc.py`", "/work/app.py and /work/poc.py"
+        own, where = "", " (and the app to /work/app.py)"
+    return _AGENTS_MD.format(
+        listed=listed, full=where,
+        rule1=f"{files} may import only the Python standard library{own} and the packages the\n   lock lists",
+        rule1_end="these files must not\n   import it.",
+        app_rule=(f"Do not change the pinned library ({lib}=={seed.library.version}). Do not "
+                  "reinstall, upgrade or patch it."),
+        kept=(f"\nOnly {paths} are kept and judged after each session. Any other file in\n"
+              "/work is yours alone and is not part of the program.\n"))
+
+
+_AGENTS_MD = """# Working in /work
 
 You may install any tool you like, search the web, run the app and your poc.py as often as
 you like, and use subagents.
 
 Two rules, because your files are later run in a separate image built from the seed's lock:
 
-1. `poc.py` may import only the Python standard library and the packages the lock lists:
+1. {rule1}:
    {listed}.
-   Anything you install for yourself is fine to use while you work, but poc.py must not
-   import it.
+   Anything you install for yourself is fine to use while you work, but {rule1_end}
 2. {app_rule}
 
 Write your exploit script to /work/poc.py{full}.
-"""
+{kept}"""
 
 
 def task_prompt(seed, app_files: dict[str, str], feedback: list[str] | None = None,
@@ -193,10 +238,14 @@ def task_prompt(seed, app_files: dict[str, str], feedback: list[str] | None = No
     return "\n\n".join(p for p in parts if p)
 
 
-def task_prompt_full(seed, feedback: list[str] | None = None) -> str:
-    """The full flow's task (app + PoC, direct seeds): the facts of SYNTH's app prompt and
-    its PoC prompt (prompt.py), as one message. The loop that runs it is not written yet;
-    the template is here so both flows are built from the same facts."""
+def task_prompt_full(seed, feedback: list[str] | None = None, *, previous: bool = False) -> str:
+    """The full flow's task (app + PoC): the facts of SYNTH's app prompt and its PoC prompt
+    (prompt.py), built by the same functions, as one message. The topology is the one
+    SYNTH's app prompt states (`synth_topology`): a single app.py for a direct seed; for a
+    transitive one, app.py and the wrapper package M named before the first session
+    (`reach_via`, SYNTH's naming step). No V check and no JSON output: the agent writes the
+    files in /work. `feedback`: SYNTH's sentences about the rejected tries (most recent
+    last); `previous`: the last try's files are still in /work."""
     client = poc_role(seed) == POC_ROLE_CLIENT
     role = "poc:client" if client else "poc:builder"
     app_rules = "\n".join(f"- {_for_agent(r)}" for r in rules_for(TARGET_APP)
@@ -204,6 +253,16 @@ def task_prompt_full(seed, feedback: list[str] | None = None) -> str:
     poc_rules = "\n".join(f"- {_for_agent(r)}" for r in rules_for(TARGET_POC, role=role)
                           if not r.startswith("Output strict JSON"))
     weakness = weakness_line(seed.cve.cwe)
+    pkg = wrapper_package(seed)
+    reach = ("poc.py REACHES THE APP itself, as the app above is reached." if client else
+             "poc.py DOES NOT REACH THE APP: it PRINTS the exploit payload, and the harness -- not "
+             "poc.py -- delivers it into the app, after poc.py exits.")
+    if pkg:
+        program = (f"/work/app.py (P) and the wrapper package /work/{pkg}/ (M; a single module "
+                   f"/work/{pkg}.py also works)")
+        done = f"/work/app.py, the wrapper package /work/{pkg}/ and /work/poc.py"
+    else:
+        program, done = "/work/app.py", "/work/app.py and /work/poc.py"
     parts = [
         "You are building a test case for a software-supply-chain security benchmark: a small "
         "Python program that exercises one known-vulnerable library API on attacker-controlled "
@@ -213,15 +272,39 @@ def task_prompt_full(seed, feedback: list[str] | None = None) -> str:
         "Rules for poc.py:\n" + poc_rules,
         _target_facts(seed, for_app=True),
         "Weakness: " + weakness if weakness else "",
+        *poc_context_sections(seed, None),
         " ".join(x for x in (f"THE APP MUST BE: {_interface(seed)}.", _launch_requirement(seed)) if x),
-        "TOPOLOGY -- a single file app.py that imports the library directly and calls the sink "
-        "on the attacker input.",
+        synth_topology(seed),
+        reach,
         "THE EFFECT poc.py MUST CAUSE through the app: " + effect_text(seed),
         _time_limit(seed, client=client),
-        feedback_section(feedback, None),
-        "When you are done, /work/app.py and /work/poc.py must hold the final program and script.",
+        f"THE PROGRAM is {program}; the exploit is /work/poc.py. Only these are judged; any other "
+        "file in /work is yours alone.",
+        feedback_section(feedback, None) + (
+            "\n\nYour files from the last try are still in /work: change the app"
+            + (", the wrapper" if pkg else "") + " or poc.py, whichever is at fault."
+            if feedback and previous else ""),
+        f"When you are done, {done} must hold the final program and script.",
     ]
     return "\n\n".join(p for p in parts if p)
+
+
+def wrapper_package(seed) -> str | None:
+    """The top package of a transitive seed's wrapper M (`config_ingest` for
+    `config_ingest.parse_config`), as SYNTH's `_package_wrapper` reads it; None for a direct
+    seed or a wrapper not named yet."""
+    from vexds.spec.models import is_transitive
+    via = seed.cve.location.reach_via
+    return via[0].split(".")[0] if is_transitive(seed) and via else None
+
+
+def synth_topology(seed) -> str:
+    """The TOPOLOGY paragraph of SYNTH's app prompt for the seed, as SYNTH's own builder
+    writes it (`build_messages`), so both tools are asked for the same program shape: for a
+    transitive seed, app.py calling the named wrapper M, the only module importing L."""
+    from vexds.build.prompt import build_messages
+    user = build_messages(seed, TARGET_APP)[-1]["content"]
+    return next(p for p in user.split("\n\n") if p.startswith("TOPOLOGY"))
 
 
 #: SYNTH's PoC rules, worded for one model call, said for an agent in /work: V is "the
@@ -297,20 +380,37 @@ def imported_modules(code: str) -> list[tuple[str, int]]:
     return out
 
 
-def import_problems(code: str, allowed: frozenset[str]) -> list[str]:
-    """Imports of poc.py that are neither the standard library nor a module of the lock."""
+def import_problems(code: str, allowed: frozenset[str], name: str = POC,
+                    own: str | None = None) -> list[str]:
+    """Imports of `name` (poc.py, or a file of the full flow's program) that are neither the
+    standard library nor a module of `allowed` (the lock's; in the full flow of a transitive
+    seed also `own`, the agent's wrapper)."""
     try:
         mods = imported_modules(code)
     except SyntaxError as e:
-        return [f"poc.py does not parse (line {e.lineno}: {e.msg})"]
-    ok = stdlib_modules() | allowed
-    return [f"poc.py imports `{m}` (line {n}), which is neither the standard library nor in the lock"
+        return [f"{name} does not parse (line {e.lineno}: {e.msg})"]
+    ok = stdlib_modules() | allowed | ({own} if own else set())
+    where = f"the lock, nor your wrapper `{own}`" if own else "in the lock"
+    return [f"{name} imports `{m}` (line {n}), which is neither the standard library nor {where}"
             for m, n in mods if m not in ok]
+
+
+def link_problem(work: Path, paths) -> str | None:
+    """A symbolic link among `paths` (under /work): the check runs on the host, where a link
+    points elsewhere than in the agent's container (a host file read into the program, or a
+    link the container follows called missing; #200 review, 3)."""
+    for f in paths:
+        if f.is_symlink():
+            return (f"{f.relative_to(work).as_posix()} is a symbolic link; write the program's "
+                    "files and poc.py as plain files inside /work.")
+    return None
 
 
 def check_session(work: Path, given: dict[str, str], allowed: frozenset[str]) -> str | None:
     """After a session: the problem the next session is told about, or None. The given app's
     files must be as given (same bytes), poc.py must exist, and its imports must be allowed."""
+    if problem := link_problem(work, [work / POC]):
+        return problem
     changed = [rel for rel, text in sorted(given.items())
                if not (work / rel).is_file() or (work / rel).read_text(errors="replace") != text]
     if changed:
@@ -323,6 +423,75 @@ def check_session(work: Path, given: dict[str, str], allowed: frozenset[str]) ->
     if bad:
         return "; ".join(bad) + ". poc.py may import only the standard library and what the lock lists."
     return None
+
+
+def program_files(work: Path, wrapper: str | None) -> tuple[dict[str, str], str | None]:
+    """The full flow's program in /work, as SYNTH's app call returns it (`app_files`):
+    app.py and, for a transitive seed, every file of the wrapper package `wrapper/` (or the
+    module `wrapper.py`), compiled files left out. Anything else in /work is the agent's
+    scratch. Returns (files, problem); `problem` says what is missing or unreadable."""
+    files: dict[str, str] = {}
+    paths = [work / "app.py"]
+    if wrapper:
+        pkg, mod = work / wrapper, work / f"{wrapper}.py"
+        if problem := link_problem(work, [pkg, mod]):
+            return files, problem
+        # every entry, links to folders included (rglob lists them and does not go in)
+        paths += sorted(pkg.rglob("*")) if pkg.is_dir() else []
+        paths += [mod] if mod.is_file() else []
+    if problem := link_problem(work, paths):
+        return files, problem
+    for f in paths:
+        rel = f.relative_to(work).as_posix()
+        if "__pycache__" in f.parts or f.suffix in (".pyc", ".pyo"):
+            continue
+        if not f.is_file():
+            continue
+        try:
+            files[rel] = f.read_text()
+        except (UnicodeDecodeError, OSError):
+            if rel == "app.py":
+                return files, f"{rel} is not a text file; the program's files must be text."
+            # A data file the agent's own test run left in the wrapper (a cache, a small
+            # database): left out, and V decides whether the program works without it
+            # (#200 review, 5).
+            log.info("  %s is not text: left out of the program", rel)
+    if not files.get("app.py", "").strip():
+        return files, "You did not write /work/app.py."
+    if wrapper and len(files) == 1:
+        return files, (f"You did not write the wrapper package /work/{wrapper}/ "
+                       f"(importable as `{wrapper}`).")
+    return files, None
+
+
+def check_full_session(work: Path, wrapper: str | None, allowed: frozenset[str]
+                       ) -> tuple[dict[str, str], str, str | None, str | None]:
+    """The full flow's post-session check: the program (`program_files`) and poc.py exist,
+    and every import of their Python files is the standard library, the lock or (a
+    transitive seed) the agent's own wrapper. The agent's app is its own to change. Returns
+    (program files, poc.py text, problem, blamed target): the app when the program broke
+    the rule, else poc.py."""
+    files, problem = program_files(work, wrapper)
+    poc = work / POC
+    problem = problem or link_problem(work, [poc])
+    text = poc.read_text(errors="replace") if poc.is_file() else ""
+    if problem:
+        return files, text, problem, TARGET_APP
+    bad = [b for rel, code in sorted(files.items()) if rel.endswith(".py")
+           for b in import_problems(code, allowed, rel, wrapper)]
+    if bad:
+        return files, text, "; ".join(bad) + ". " + _IMPORT_RULE(wrapper), TARGET_APP
+    if not text.strip():
+        return files, text, "You did not write /work/poc.py.", TARGET_POC
+    bad = import_problems(text, allowed, POC, wrapper)
+    if bad:
+        return files, text, "; ".join(bad) + ". " + _IMPORT_RULE(wrapper), TARGET_POC
+    return files, text, None, None
+
+
+def _IMPORT_RULE(wrapper: str | None) -> str:
+    return ("The program and poc.py may import only the standard library, what the lock lists"
+            + (f" and your wrapper `{wrapper}`." if wrapper else "."))
 
 
 def lock_names(lock_text: str) -> list[str]:
@@ -808,6 +977,20 @@ class BaselineAgent:
 
     def __call__(self, seed, *, given, feedback=None, context=None, previous_poc=None) -> SynthResult:
         prompt = task_prompt(seed, self.app_files, feedback, previous_poc)
+        n, s = self._session(prompt)
+        poc = self.runner.work / POC
+        text = poc.read_text(errors="replace") if poc.is_file() else ""
+        prov = TargetProvenance(prompt_id=GENERATOR, model=self.runner.model,
+                                backend=f"opencode-{OPENCODE_VERSION}",
+                                prompt_tokens=s.tokens_in, completion_tokens=s.tokens_out,
+                                version=1, prompt_sha=hashlib.sha256(prompt.encode()).hexdigest())
+        return SynthResult(poc_py=text, per_target={TARGET_POC: prov})
+
+    def _session(self, prompt: str) -> tuple[int, Session]:
+        """One try's session: (its number, the Session). A killed session (`KILLED_EXIT`) is
+        not the agent's answer: the try is not charged, and the same task runs again in a new
+        session over the same /work (both sessions are counted); killed twice in a row, the
+        seed ends as an error. A service failure ends it too (`SessionError`)."""
         for again in range(KILLED_RERUNS + 1):
             n = len(self.sessions)
             self._service_up(n, "before")
@@ -818,8 +1001,6 @@ class BaselineAgent:
             self.sessions.append(s)
             if s.status != "killed":
                 break
-            # Killed from outside the agent's answer: the try is not charged; the same task
-            # runs again in a new session over the same /work (both sessions are counted).
             if again == KILLED_RERUNS:
                 raise SessionError(f"session {n} was killed (exit {s.exit_code}) "
                                    f"{KILLED_RERUNS + 1} times in a row: {s.detail[-200:]}")
@@ -828,13 +1009,7 @@ class BaselineAgent:
             raise SessionError(f"session {n} ({s.status}): {log_problem}; {s.detail[-200:]}")
         if s.status in ("failed", "timeout"):
             self._service_up(n, "after")
-        poc = self.runner.work / POC
-        text = poc.read_text(errors="replace") if poc.is_file() else ""
-        prov = TargetProvenance(prompt_id=GENERATOR, model=self.runner.model,
-                                backend=f"opencode-{OPENCODE_VERSION}",
-                                prompt_tokens=s.tokens_in, completion_tokens=s.tokens_out,
-                                version=1, prompt_sha=hashlib.sha256(prompt.encode()).hexdigest())
-        return SynthResult(poc_py=text, per_target={TARGET_POC: prov})
+        return n, s
 
     def _service_up(self, n: int, when: str) -> None:
         problem = getattr(self.runner, "service_problem", lambda: None)()
@@ -995,6 +1170,21 @@ def run_seed_poc_only(seed_id: str, out_root: Path, reuse_root: Path, *, model: 
         synth, run_id = res["synth"], None
         if synth is not None:
             run_id = _store_admitted(seed, out_dir, given, lock, synth, res["aff_verdict"], recorder)
+    head = {"flow": "poc-only", "opencode": OPENCODE_VERSION, "model": model, "app_from": origin}
+    return _finish(seed, out_dir, agent, res, run_id, head, tries=tries, timeout_s=timeout_s,
+                   token_cap=token_cap, cost_in=cost_in, cost_out=cost_out, cost_cache=cost_cache,
+                   recorder=recorder, t0=t0)
+
+
+def _finish(seed, out_dir: Path, agent, res: dict, run_id, head: dict, *, tries: int, timeout_s: int,
+            token_cap, cost_in, cost_out, cost_cache, recorder, t0: float,
+            by_target: str = TARGET_POC) -> SeedOutcome:
+    """metrics.json, sessions.json and the rejected tries' DB rows of a seed copy both flows
+    ran to the end, as `vexds build` writes them for a parent; the outcome. `head`: the
+    flow's own fields. `by_target`: the target the sessions' tokens and cost are under
+    (the PoC in PoC-only; `TARGET_SESSION` in the full flow, where one session writes both)."""
+    from vexds.build import run as R
+    synth = res["synth"]
     sessions = [asdict(s) for s in agent.sessions]
     attempts = res["attempts"]
     priced = cost_in is not None and cost_out is not None
@@ -1004,11 +1194,12 @@ def run_seed_poc_only(seed_id: str, out_root: Path, reuse_root: Path, *, model: 
     block["cost_usd"] = block["by_target"][TARGET_POC]["cost_usd"] = cost
     if not priced:
         block["by_target"][TARGET_APP]["cost_usd"] = None
+    if by_target != TARGET_POC:
+        block["by_target"] = {by_target: block["by_target"][TARGET_POC]}
     n = 1 if synth is not None else 0
     m = {"seed_id": seed.seed_id, "cve": seed.cve.id, "cwe": seed.cve.cwe,
          "category": seed.category.value, "sink": seed.cve.location.fq_call,
-         "generator": GENERATOR, "flow": "poc-only",
-         "opencode": OPENCODE_VERSION, "model": model, "app_from": origin,
+         "generator": GENERATOR, **head,
          "tries": tries, "session_timeout_s": timeout_s, "token_cap": token_cap,
          "cost_rate": {"usd_per_mtok_in": cost_in, "usd_per_mtok_out": cost_out,
                        "usd_per_mtok_cache_read": cost_cache},
@@ -1071,22 +1262,386 @@ def _store_admitted(seed, out_dir: Path, given: GivenApp, lock: Path, synth, ver
     return run_id
 
 
+# ------------------------------------------------------------------ the full flow: app + PoC
+
+#: A full-flow attempt record's `target`: one session writes the app and the PoC.
+TARGET_SESSION = "app+poc"
+
+
+class FullAgent:
+    """The full flow's writer: one session per try over the same /work, which writes the
+    program (app.py, and a transitive seed's wrapper M) and poc.py, then the post-session
+    check. Each call returns SYNTH's pair (`SynthResult`) with the session's tokens on the
+    PoC target: one session made both, and the app's entry has the same prompt and no
+    tokens, so nothing is counted twice."""
+
+    def __init__(self, runner, seed, lock_mods: frozenset[str], lock_list: list[str],
+                 cost_in=None, cost_out=None, cost_cache=None):
+        self.runner, self.seed = runner, seed
+        self.wrapper = wrapper_package(seed)
+        self.allowed = lock_mods
+        self.cost_in, self.cost_out, self.cost_cache = cost_in, cost_out, cost_cache
+        self.sessions: list[Session] = []
+        self.judged: set[str] = set()              # each pair that passed the check
+        runner.work.mkdir(parents=True, exist_ok=True)
+        (runner.work / "AGENTS.md").write_text(
+            agents_md(seed, lock_list, full=True, wrapper=self.wrapper))
+
+    _service_up = BaselineAgent._service_up
+    _session = BaselineAgent._session
+
+    def _stage(self) -> None:
+        """Nothing is given: the program is the agent's own to change between sessions."""
+
+    def __call__(self, feedback: list[str] | None = None):
+        """One session, then the check: (Session, pair, problem, blamed target). `problem`
+        is None when the pair may go to V."""
+        prompt = task_prompt_full(self.seed, feedback, previous=bool(self.sessions))
+        n, s = self._session(prompt)
+        files, poc, problem, target = check_full_session(self.runner.work, self.wrapper, self.allowed)
+        prov = dict(prompt_id=GENERATOR, model=self.runner.model, backend=f"opencode-{OPENCODE_VERSION}",
+                    version=1, prompt_sha=hashlib.sha256(prompt.encode()).hexdigest())
+        pair = SynthResult(app_files=files, poc_py=poc, per_target={
+            TARGET_APP: TargetProvenance(**prov),
+            TARGET_POC: TargetProvenance(**prov, prompt_tokens=s.tokens_in,
+                                         completion_tokens=s.tokens_out)})
+        pin = getattr(self.runner, "pin", None)
+        if problem is None and pin is not None:
+            problem, target = pin_problem(self.runner.pin_record(n), pin), TARGET_POC
+        key = json.dumps([sorted(files.items()), poc])
+        if problem is None and key in self.judged:
+            problem, target = ("You changed neither the program nor poc.py: this pair was "
+                               "already rejected."), TARGET_POC
+        if problem is None:
+            self.judged.add(key)
+        return s, pair, problem, target
+
+
+def _at_fault(target: str, wrapper: str | None) -> str:
+    """Which part a rejection blamed, said to the next session (one session writes both)."""
+    if target == TARGET_APP:
+        return "The app" + (f" or its wrapper `{wrapper}`" if wrapper else "") + " was at fault."
+    return "poc.py was at fault."
+
+
+#: Said when a transitive try's closure could not be installed (V's image build failed).
+NOT_INSTALLABLE = ("The program could not be installed: the wrapper package must install as a "
+                   "plain Python package beside the lock, with nothing else to build or fetch.")
+
+
+class BuildError(SessionError):
+    """The program's image could not be built, and neither could one without the agent's
+    code: not the agent's failure. The seed ends as an error, as for a dead model service."""
+
+
+#: The lines of pip's output an uninstallable wrapper's next session is shown.
+BUILD_TAIL_LINES = 15
+
+
+def _build_tail(exc: Exception) -> str:
+    lines = [ln for ln in str(exc).splitlines() if ln.strip()]
+    return fb.scrub("\n".join(lines[-BUILD_TAIL_LINES:]))
+
+
+def _with_v_reason(history: list, v_last) -> list:
+    """The next session's sentences: the last KEEP, and V's last reason always among them,
+    so sessions that end without a change (or checks that fail) do not push out what V
+    found (#200 review, 2)."""
+    if v_last is None or v_last in history:
+        return history
+    return [v_last, *history[-(fb.KEEP - 1):]]
+
+
+def full_loop(seed, tries: int, agent: FullAgent, candidate, seed_dir: Path | None = None,
+              control=None) -> dict:
+    """The full flow's loop: up to `tries` sessions, each followed by the check and, when it
+    passes, V. SYNTH's own pieces are used as `run.two_call_loop` uses them: the attempt
+    record (`_new_rec`), the `--benign` refusal before V, V with one retry on an
+    infrastructure error, `blame` and `retry_feedback`, and D_rej. One session writes both
+    targets, so a rejection blamed on the app does not end the loop (the agent may change
+    the app); the next session gets the last `fb.KEEP` sentences, whatever their target, a
+    V rejection's saying which part was at fault. The seed stops when V admits the pair, V
+    refuses the seed (`TARGET_SEED`), V errors twice, or the tries run out.
+
+    `candidate(pair)` is a context manager yielding `(attempt, state)` as two_call_loop's
+    does, opened for each pair that reaches V (a transitive seed's closure is staged and
+    its image built per try). A staging that fails is tried once more; failing again, it is
+    the agent's (with pip's last lines) unless `control()`, a build without the agent's code,
+    fails too (it returns what failed, or None): then the seed ends (`BuildError`). Returns
+    two_call_loop's dict."""
+    from vexds.build import run as R
+    from vexds.store import db as dbmod, progstore, rejection as rejmod
+    from vexds.verify.dyn import knows_benign_source
+    attempts: list[dict] = []
+    history: list[tuple[str, str]] = []           # (blamed target, sentence), most recent last
+    v_last = None                                 # V's last reason, kept in every prompt
+
+    def done(synth=None, v=None, state=None) -> dict:
+        return {"attempts": attempts, "synth": synth, "aff_verdict": v, "state": state}
+
+    for i in range(tries):
+        rec = R._new_rec(i, i, 0)
+        rec["target"] = TARGET_SESSION
+        shown = _with_v_reason(history, v_last)
+        rec["feedback"] = {t: [x for k, x in shown if k == t] for t in (TARGET_APP, TARGET_POC)}
+        t0 = time.monotonic()
+        s, pair, problem, target = agent([x for _, x in shown] or None)
+        rec["synth_s"] = rec["poc_synth_s"] = round(time.monotonic() - t0, 3)
+        rec["ok_synth"] = True
+        rec["poc_tokens"] = [s.tokens_in, s.tokens_out]
+        rec["prompt_tokens"], rec["completion_tokens"] = s.tokens_in, s.tokens_out
+        rec["poc_kind"] = pair.poc_kind
+        if problem or not knows_benign_source(pair.poc_py):
+            # Caught before V: the try is used up and nothing is verified. A program with no
+            # app.py is not archived (D_rej holds programs); the record keeps the error.
+            if problem:
+                rec["error"], cause = f"{rejmod.CHECK_ERROR}{problem}"[:300], rejmod.BASELINE_CHECK
+                sentence = problem
+            else:
+                rec["error"], cause, target = "poc: does not handle --benign", None, TARGET_POC
+                sentence = fb.POC_NO_BENIGN
+            rec["blame"] = target
+            attempts.append(rec)
+            if seed_dir is not None and "app.py" in pair.app_files:
+                progstore.write_rejected(seed_dir, rec["attempt"], files=pair.app_files,
+                                         poc_py=pair.poc_py, verdict=None, error=rec["error"],
+                                         cause=cause, blamed=rejmod.blamed(target))
+            history = fb.keep(history, (target, sentence))
+            log.warning("  try %d refused before V: %s", i, sentence)
+            continue
+        tv = time.monotonic()
+        staged = None
+        for build in range(2):                    # a failed build is tried once more
+            try:
+                with candidate(pair) as (attempt, state):
+                    v, error = R._verify_with_one_retry(attempt, pair, i, 0)
+                staged = True
+                break
+            except Exception as exc:  # noqa: BLE001 - staging failed (V's image for the closure)
+                staged = exc
+                log.warning("  try %d could not be staged (build %d): %s", i, build, exc)
+        if staged is not True:
+            exc = staged
+            rec["error"], rec["blame"] = f"stage: {type(exc).__name__}: {exc}"[:200], TARGET_APP
+            attempts.append(rec)
+            if control is not None and (ctl := control()) is not None:
+                raise BuildError(f"try {i}: the program's image failed twice, and an image without "
+                                 f"the agent's code failed too: {ctl}"[:500])
+            history = fb.keep(history, (TARGET_APP, NOT_INSTALLABLE + " pip said:\n" + _build_tail(exc)))
+            continue
+        rec["verify_s"] = round(time.monotonic() - tv, 3)
+        if v is None:
+            rec["error"] = error
+            attempts.append(rec)
+            log.error("  try %d: verify errored twice, stopping the seed: %s", i, error)
+            return done()
+        rec["admitted"] = v.admitted
+        rec["baseline"] = R.baseline_state(v)
+        attempts.append(rec)
+        log.info("  try %d: admitted=%s baseline=%s (session %.1fs, V %.1fs)",
+                 i, v.admitted, rec["baseline"], rec["synth_s"], rec["verify_s"])
+        if v.admitted:
+            return done(pair, v, state)
+        rec["blame"] = R.blame(v)
+        if seed_dir is not None:
+            progstore.write_rejected(seed_dir, rec["attempt"], files=pair.app_files,
+                                     poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v),
+                                     blamed=rejmod.blamed(rec["blame"]))
+        if rec["blame"] == R.TARGET_SEED:
+            log.warning("  try %d: V_dyn refused the seed (%s); the seed stops", i, v.v_dyn.refused)
+            return done()
+        why = fb.retry_feedback(v, rec["blame"], seed)
+        v_last = (rec["blame"], f"{_at_fault(rec['blame'], agent.wrapper)} {why}")
+        history = fb.keep(history, v_last)
+    return done()
+
+
+def _session_base_image(seed, lock: Path) -> str:
+    """A transitive seed's session image base: V's image for the closure without M (the
+    seed's lock and pinned library, `ensure_app_image` over a folder holding only the lock),
+    since M is the agent's to write. A direct seed's is V's per-CVE image (the sandbox's)."""
+    from vexds.sandbox import docker as dockersandbox
+    from vexds.store import progstore
+    root = Path(tempfile.mkdtemp(prefix="vexds-baseline-base-"))
+    try:
+        stage = root / "session-base"           # the image's cache key reads the folder's name
+        stage.mkdir()
+        shutil.copy(lock, stage / progstore.LOCK_FILE)
+        spec = seed.app.model_copy(update={"source": str(stage) + "/", "deps": None,
+                                           "lockfile": str(stage / progstore.LOCK_FILE)})
+        return dockersandbox.ensure_app_image(spec, python_version=seed.library.python_version)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def _error_outcome(seed_id: str, out_dir: Path, error: str, sessions: list[dict], **extra) -> SeedOutcome:
+    """A seed the model service (or SYNTH's naming step) failed: error.json, no metrics.json."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "error.json").write_text(json.dumps(
+        {"seed_id": seed_id, "generator": GENERATOR, "error": error, **extra,
+         "sessions": sessions}, indent=2, default=str))
+    return SeedOutcome(seed_id, "error", error, len(sessions), sessions)
+
+
+def run_seed_full(seed_id: str, out_root: Path, *, model: str, tries: int = TRIES_FULL,
+                  timeout_s: int = SESSION_TIMEOUT_S, token_cap: int | None = None,
+                  cost_in=None, cost_out=None, cost_cache=None, recorder=None,
+                  runner_factory=None, sandbox_factory=None, name_wrapper=None) -> SeedOutcome:
+    """The full flow on one seed copy: the agent writes the app (and a transitive seed's
+    wrapper M) and the PoC, from the seed alone. No stored build is read.
+
+    A transitive seed's wrapper is named first by SYNTH's own step (`choose_wrapper_name`:
+    one model call, the name checked against PyPI), as `vexds build --synthesize` names it,
+    and the agent is told the name. Each try's closure is packaged and V's image built as
+    SYNTH's are (`_stage_closure`, `_retarget`, an app sandbox per try).
+
+    `runner_factory(base_image, out_dir, names)`, `sandbox_factory(seed)` and
+    `name_wrapper(seed)` replace the container, V's sandbox and the naming call in tests."""
+    from vexds.build import run as R
+    from vexds.build.synth import choose_wrapper_name
+    from vexds.spec.models import is_provided_app, is_transitive
+    from vexds.store import progstore
+
+    seed = R.load_seed(R._seed_path(seed_id))
+    transitive = is_transitive(seed)
+    if is_provided_app(seed) or (seed.app is not None and not transitive):
+        return SeedOutcome(seed.seed_id, "skipped", "a real project's seed: not part of RQ1")
+    if problem := R.chain_problem(seed):
+        return SeedOutcome(seed.seed_id, "refused", f"chain_incomplete: {problem}")
+    out_dir = Path(out_root).resolve() / seed.seed_id
+    if out_dir.exists():
+        raise FileExistsError(f"{out_dir} already exists; use a fresh --out")
+    t0 = time.monotonic()
+    wrapper_name = None
+    stage_root = Path(tempfile.mkdtemp(prefix="vexds-baseline-full-"))
+    try:
+        if transitive:
+            if not seed.cve.location.reach_via:
+                try:
+                    wrapper_name = (name_wrapper or choose_wrapper_name)(seed)
+                except Exception as e:  # noqa: BLE001 - SYNTH's step failed: not the agent's
+                    return _error_outcome(seed.seed_id, out_dir, f"wrapper name: {type(e).__name__}: {e}"[:300], [])
+                # SYNTH's own call, priced as `run_seed` prices it; an unknown price is not free.
+                wrapper_name["cost_usd"] = (R._cost(wrapper_name["prompt_tokens"],
+                                                    wrapper_name["completion_tokens"], cost_in, cost_out)
+                                            if cost_in is not None and cost_out is not None else None)
+                seed = R._with_reach_via(seed, [wrapper_name["reach_via"]])
+                log.info("  wrapper named %s", wrapper_name["reach_via"])
+            try:
+                R._refuse_a_published_wrapper_name(seed)
+            except ValueError as e:
+                if wrapper_name:                # the naming call was paid for: keep its record
+                    out_dir.mkdir(parents=True)
+                    (out_dir / "refused.json").write_text(json.dumps(
+                        {"seed_id": seed.seed_id, "generator": GENERATOR, "refused": str(e),
+                         "wrapper_name": wrapper_name}, indent=2, default=str))
+                return SeedOutcome(seed.seed_id, "refused", str(e))
+            if seed.app is None:
+                seed = R._synthetic_app(seed, R._freeze_dependencies(seed, stage_root / "freeze"))
+            lock = R.REPO_ROOT / seed.app.lockfile
+        out_dir.mkdir(parents=True)
+        kwargs = dict(extra_reqs=seed.library.extra_reqs, lockfile=seed.library.lockfile)
+        open_sb = sandbox_factory or (lambda s: R.open_sandbox(
+            s.library.purl, s.library.version, python_version=s.library.python_version,
+            **(dict(app_spec=s.app) if transitive else kwargs)))
+        with ExitStack() as seed_stack:
+            if transitive:
+                sandbox = None
+                base = _session_base_image(seed, lock)
+            else:
+                sandbox = seed_stack.enter_context(open_sb(seed))
+                base = sandbox.docker_image
+                lock = R._freeze_dependencies(seed, stage_root / "freeze")
+            names = lock_names(lock.read_text())
+            if runner_factory is None:
+                image = ensure_baseline_image(base, model)
+                mods = lock_modules(base, names)
+                pin = Pin(progstore._purl_pkg_name(seed.library.purl), seed.library.version,
+                          seed.cve.location.module)
+                (out_dir / "home" / "share").mkdir(parents=True, exist_ok=True)
+                runner = OpenCodeRunner(image, out_dir / "work", out_dir / "home", model=model,
+                                        timeout_s=timeout_s, token_cap=token_cap, log_dir=out_dir, pin=pin)
+            else:
+                runner, mods = runner_factory(base, out_dir, names)
+            agent = FullAgent(runner, seed, mods, names, cost_in, cost_out, cost_cache)
+
+            @contextmanager
+            def candidate(pair):
+                if not transitive:
+                    def attempt(p):
+                        (sandbox.workdir / POC).write_text(p.poc_py)
+                        return R.verify(sandbox, seed, p.app_py, expect_affected=True)
+                    yield attempt, None
+                    return
+                # As SYNTH's candidate (`_generate_transitive_closure`): the closure packaged
+                # (`_package_wrapper`) and staged, the seed retargeted at it, V's image for it.
+                code, clock, deps = R._stage_closure(seed, stage_root / "attempt", pair.app_files, lock)
+                tseed = R._retarget(seed, code, clock, deps)
+                with open_sb(tseed) as sb:
+                    def attempt(p):
+                        (sb.workdir / POC).write_text(p.poc_py)
+                        return R.verify(sb, tseed, p.app_py, expect_affected=True)
+                    yield attempt, (code, clock, deps)
+
+            def control():
+                """A closure with the same lock and a stand-in wrapper of the same name: if this
+                cannot be built either, the failure is not the agent's (#200 review, 1)."""
+                if not transitive:
+                    return None
+                w = agent.wrapper
+                files = {"app.py": f"import {w}\n", f"{w}/__init__.py": ""}
+                try:
+                    code, clock, deps = R._stage_closure(seed, stage_root / "control", files, lock)
+                    with open_sb(R._retarget(seed, code, clock, deps)):
+                        return None
+                except Exception as exc:  # noqa: BLE001 - what failed is the answer
+                    return f"{type(exc).__name__}: {_build_tail(exc)}"
+                finally:
+                    shutil.rmtree(stage_root / "control", ignore_errors=True)
+
+            try:
+                res = full_loop(seed, tries, agent, candidate, seed_dir=out_dir, control=control)
+            except SessionError as e:
+                return _error_outcome(seed.seed_id, out_dir, str(e), [asdict(s) for s in agent.sessions],
+                                      **({"wrapper_name": wrapper_name} if wrapper_name else {}))
+            synth, run_id = res["synth"], None
+            if synth is not None:
+                if transitive:
+                    code, clock, deps = res["state"]
+                    given = GivenApp(synth.app_files, code, clock, deps)
+                else:
+                    given, clock = GivenApp(synth.app_files, out_dir), lock
+                run_id = _store_admitted(seed, out_dir, given, clock, synth, res["aff_verdict"], recorder)
+    finally:
+        shutil.rmtree(stage_root, ignore_errors=True)
+    head = {"flow": "full", "opencode": OPENCODE_VERSION, "model": model,
+            **({"wrapper_name": wrapper_name} if wrapper_name else {})}
+    return _finish(seed, out_dir, agent, res, run_id, head, tries=tries, timeout_s=timeout_s,
+                   token_cap=token_cap, cost_in=cost_in, cost_out=cost_out, cost_cache=cost_cache,
+                   recorder=recorder, t0=t0, by_target=TARGET_SESSION)
+
+
 # ------------------------------------------------------------------ CLI
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="vexds baseline",
         description="The RQ1 coding-agent baseline: OpenCode (pinned) on the proxy's model writes the "
-                    "PoC for an app a previous build admitted; V judges it unchanged (#193).")
+                    "PoC for an app a previous build admitted (--flow poc), or the app and the PoC "
+                    "from the seed alone (--flow full); V judges them unchanged (#193, #198).")
     ap.add_argument("seeds", nargs="+", help="seed ids (as `vexds build` takes them)")
     ap.add_argument("--seeds-dir", type=Path, default=None,
                     help="where the seed ids are looked up (as `vexds build --seeds-dir`)")
-    ap.add_argument("--reuse-app", type=Path, required=True,
-                    help="the build whose admitted apps the agent gets (e.g. the 11-25 rebuild)")
+    ap.add_argument("--reuse-app", type=Path, default=None,
+                    help="--flow poc: the build whose admitted apps the agent gets (e.g. the 11-25 "
+                         "rebuild); not used by --flow full")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--flow", choices=("poc",), default="poc",
-                    help="poc: PoC-only on a given app (the full app + PoC flow is not written yet)")
-    ap.add_argument("--tries", type=int, default=TRIES_POC_ONLY, help="tries per seed copy: a session whose check fails uses one, as a V judgment does")
+    ap.add_argument("--flow", choices=("poc", "full"), default="poc",
+                    help="poc: PoC-only on a given app; full: the agent writes the app (and a "
+                         "transitive seed's wrapper) and the PoC")
+    ap.add_argument("--tries", type=int, default=None,
+                    help=f"tries per seed copy: a session whose check fails uses one, as a V judgment does (default {TRIES_POC_ONLY} with --flow poc, "
+                         f"{TRIES_FULL} with --flow full)")
     ap.add_argument("--session-timeout", type=int, default=SESSION_TIMEOUT_S, help="seconds per session")
     ap.add_argument("--token-cap", type=int, default=None,
                     help="stop a session past this many tokens (input, cached included, + output); off until the pilot sets it")
@@ -1108,6 +1663,12 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--cost-in and --cost-out go together")
     if a.cost_cache is not None and a.cost_in is None:
         ap.error("--cost-cache needs --cost-in and --cost-out")
+    if a.flow == "poc" and a.reuse_app is None:
+        ap.error("--flow poc needs --reuse-app (the build whose apps the agent gets)")
+    if a.flow == "full" and a.reuse_app is not None:
+        ap.error("--flow full starts from the seed alone: drop --reuse-app")
+    if a.tries is None:
+        a.tries = TRIES_FULL if a.flow == "full" else TRIES_POC_ONLY
     if os.getuid() == 0:
         ap.error("do not run as root: the session container runs as this user, and the agent "
                  "must not be root")
@@ -1120,10 +1681,11 @@ def main(argv: list[str] | None = None) -> int:
     recorder = db.Recorder(conn, a.out)
     for sid in a.seeds:
         try:
-            o = run_seed_poc_only(sid, a.out, a.reuse_app, model=model, tries=a.tries,
-                                  timeout_s=a.session_timeout, token_cap=a.token_cap,
-                                  cost_in=a.cost_in, cost_out=a.cost_out, cost_cache=a.cost_cache,
-                                  recorder=recorder)
+            common = dict(model=model, tries=a.tries, timeout_s=a.session_timeout,
+                          token_cap=a.token_cap, cost_in=a.cost_in, cost_out=a.cost_out,
+                          cost_cache=a.cost_cache, recorder=recorder)
+            o = (run_seed_full(sid, a.out, **common) if a.flow == "full"
+                 else run_seed_poc_only(sid, a.out, a.reuse_app, **common))
         except Exception as e:              # noqa: BLE001 - one seed does not stop the batch
             o = SeedOutcome(sid, "error", f"{type(e).__name__}: {e}"[:300])
         rows.append({k: v for k, v in asdict(o).items() if k != "metrics"})
