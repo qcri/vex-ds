@@ -281,6 +281,24 @@ def test_codeql_gets_a_copy_of_an_installed_m_and_symlinks_the_rest(tmp_path):
     assert (dst / "yaml").is_symlink()
 
 
+def test_the_closure_staging_takes_a_provided_apps_files_wherever_they_sit(tmp_path):
+    """C3 audit M2: given a folder of the app's own files, CodeQL's source root holds all of
+    them (a plain folder, a top-level module), beside the closure."""
+    from vexds.verify.stat import _stage_transitive_source_root
+    site = tmp_path / "site"
+    (site / "yaml").mkdir(parents=True)
+    (site / "yaml" / "__init__.py").write_text("x = 1\n")
+    app = tmp_path / "app"
+    for rel in ("app.py", "server/routes.py", "helpers.py", "pkg/__init__.py", "pkg/mod.py"):
+        (app / rel).parent.mkdir(parents=True, exist_ok=True)
+        (app / rel).write_text("import yaml\n")
+    dst = tmp_path / "src"
+    _stage_transitive_source_root(dst, app, site)
+    assert sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*.py") if "yaml" not in p.parts) == [
+        "app.py", "helpers.py", "pkg/__init__.py", "pkg/mod.py", "server/routes.py"]
+    assert (dst / "yaml").is_symlink()
+
+
 # ---- Copilot's second review of #108 ----
 
 def test_a_pip_check_that_fails_on_stderr_only_fails_the_cnp_image():
