@@ -69,7 +69,7 @@ def test_the_gate_checks_a_staged_apps_files_on_the_affected_parent(tmp_path, mo
             p.relative_to(path).as_posix() for p in Path(path).rglob("*.py"))
         return gate.VStatResult(ok=True, rule="semgrep:fsspec.filesystem(...)", issues_for_rule=1, raw={}, detail="")
     monkeypatch.setattr(gate, "v_stat", fake_stat)
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     wd = _workdir(tmp_path)
     sb = SimpleNamespace(workdir=wd, backend="host")
@@ -83,8 +83,9 @@ def test_a_seed_without_an_app_block_keeps_the_app_py_check(tmp_path, monkeypatc
     from vexds.verify import gate
     seed = _staged_seed().model_copy(update={"app": None})
     monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: gate.VStatResult(
-        ok=True, rule="r", issues_for_rule=1, raw={"path": str(path)}, detail=""))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+        ok=True, rule="r", issues_for_rule=1, detail="", raw={"path": str(path), "files": sorted(
+            q.relative_to(path).as_posix() for q in path.rglob("*.py")) if path.is_dir() else None}))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     v = gate.verify(SimpleNamespace(workdir=_workdir(tmp_path), backend="host"), seed, LAUNCHER,
                     expect_affected=True)
@@ -95,7 +96,7 @@ def _verify_mutant(tmp_path, monkeypatch, justification):
     from vexds.verify import gate
     monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: gate.VStatResult(
         ok=True, rule="r", issues_for_rule=0, raw={}, detail=""))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     return gate.verify(SimpleNamespace(workdir=_workdir(tmp_path), backend="host"), _staged_seed(),
                        LAUNCHER, expect_affected=False, justification=justification)
@@ -141,8 +142,9 @@ def _verify_transitive(tmp_path, monkeypatch, files, *, consumer=None, expect_af
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
     monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: gate.VStatResult(
-        ok=True, rule="r", issues_for_rule=1, raw={"path": str(path)}, detail=""))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+        ok=True, rule="r", issues_for_rule=1, detail="", raw={"path": str(path), "files": sorted(
+            q.relative_to(path).as_posix() for q in path.rglob("*.py")) if path.is_dir() else None}))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyyaml==5.3.1\n")
     # V_stat is stubbed; an empty venv gives #103's closure scan no site-packages.
@@ -204,7 +206,7 @@ def test_a_transitive_parent_follows_an_aliased_wrapper_import(tmp_path, monkeyp
 
 def test_a_real_app_calls_the_wrapper_from_another_file_and_app_py_only_starts_the_server(tmp_path, monkeypatch):
     """A real app (titiler-eopf's shape): app.py starts the server, main.py calls M.
-    Who wrote the app no longer changes the check."""
+    Who wrote the app does not change V_spec; V_stat reads the app's files when it is provided."""
     launcher = "import uvicorn\nfrom svc.main import app\n\nuvicorn.run(app)\n"
     main = ("from fastapi import FastAPI, Request\nfrom config_ingest import parse_config\n\n"
             "app = FastAPI()\n\n@app.post('/ingest')\nasync def ingest(r: Request):\n"
@@ -213,7 +215,13 @@ def test_a_real_app_calls_the_wrapper_from_another_file_and_app_py_only_starts_t
     for consumer in ("provided", None):
         v = _verify_transitive(tmp_path, monkeypatch, files, consumer=consumer)
         assert v.v_spec.ok and "svc/main.py (1)" in v.v_spec.detail, v.v_spec.detail
-        assert v.v_stat.raw["path"].endswith("app.py")          # V_stat is unchanged
+        # V_stat reads what V_spec checked: all of a real app's files (C3 audit M2), app.py
+        # (with M beside it and the closure) for SYNTH's program
+        if consumer == "provided":
+            # with the wrapper M, which this helper stages beside the app
+            assert v.v_stat.raw["files"] == sorted([*files, "config_ingest/__init__.py"]), v.v_stat.raw
+        else:
+            assert v.v_stat.raw["path"].endswith("app.py")
 
 
 def test_m_is_found_only_where_it_defines_the_wrapper(tmp_path):

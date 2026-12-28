@@ -1,8 +1,8 @@
 """VCNP's dummies (wiki/concepts/mutation-vcnp.md): each vulnerable function's
 body becomes the feature-off raise shared with the dead guard and CNP
 (wiki/decisions/2026-10-21-feature-off-expected-error.md), in place; the
-library-first V_spec on the installed files; the runner finding the raise in the
-library; the probes' roles; the `dummy_function` form, on fq_call or on the
+library-first V_spec on the installed files; the chain tracer finding the raise in the
+library; the `dummy_function` form, on fq_call or on the
 seed's `vulnerable_functions`; the archive and replay records."""
 
 from __future__ import annotations
@@ -22,9 +22,6 @@ from vexds.build.vcnp_dummy import apply_dummies, dummy_targets, resolve_fq_call
 from vexds.spec.models import MutationSpec, Seed, VexJustification, load_stored_seed
 from vexds.store import progstore
 from vexds.verify.feature_off import MESSAGE
-from vexds.verify.probes import (
-    FEATURE_OFF_HANDLED_PROBE, FEATURE_OFF_REACH_PROBE, HANDLED_PROBE, ROLE_DECIDES_NOT_AFFECTED,
-    ROLE_RECORDED, benign_probes_for, probes_for)
 from vexds.verify.vcnp import VCNP_KEYS, check_installed, find_function, is_dummy
 
 REPO = Path(__file__).resolve().parents[2]
@@ -126,6 +123,10 @@ def test_the_real_pyyaml_full_load_becomes_a_dummy():
 
 # ------------------------------------------------------------------ V_spec on the installed file
 
+#: The manifest of the program, which still declares L (#180).
+DECLARED = {"manifest": "proto==1.0\n", "library": "proto"}
+
+
 def _record(**kw):
     rec = {"fq_call": "proto.helper",
            "dummies": [{"file": "lib/proto.py", "function": "helper", "door": True}]}
@@ -138,11 +139,11 @@ def test_check_installed_reads_the_library_under_site_packages(tmp_path):
     lib.parent.mkdir()
     lib.write_text(apply_dummies(LIB, ["helper", "Protocol.substitute"]))
     app = "from lib import proto\nproto.helper(1)\n"
-    ok, detail = check_installed(_record(), app, tmp_path)
-    assert ok, detail
+    ok, detail = check_installed(_record(), app, tmp_path, **DECLARED)
+    assert ok and "manifest: declares `proto`" in detail, detail
     two = _record(dummies=[{"file": "lib/proto.py", "function": "helper", "door": True},
                            {"file": "lib/proto.py", "function": "Protocol.substitute"}])
-    ok, detail = check_installed(two, app, tmp_path)
+    ok, detail = check_installed(two, app, tmp_path, **DECLARED)
     assert ok and "are dummies" in detail, detail
     assert not check_installed(_record(dummies=[{"file": "lib/gone.py", "function": "helper"}]),
                                app, tmp_path)[0]
@@ -156,6 +157,25 @@ def test_check_installed_reads_the_library_under_site_packages(tmp_path):
     assert set(_record()) == set(VCNP_KEYS)
 
 
+def test_check_installed_needs_the_manifest_to_still_declare_the_library(tmp_path):
+    """The writer's rule for VCNP (`build.writer.STRUCT_RULES`): the dummies are in
+    the installed L, and the manifest still declares L, checked as for CNP
+    (`spec.manifest_mentions`, #180)."""
+    lib = tmp_path / "lib" / "proto.py"
+    lib.parent.mkdir()
+    lib.write_text(apply_dummies(LIB, ["helper"]))
+    app = "from lib import proto\nproto.helper(1)\n"
+    ok, detail = check_installed(_record(), app, tmp_path,
+                                 manifest="# pinned\nProto==1.0\nrequests==2.31.0\n",
+                                 library="proto")
+    assert ok and "manifest: declares `proto`" in detail, detail
+    ok, detail = check_installed(_record(), app, tmp_path,
+                                 manifest="requests==2.31.0\n", library="proto")
+    assert not ok and detail == "manifest: no longer declares `proto`", detail
+    ok, detail = check_installed(_record(), app, tmp_path, library="proto")
+    assert not ok and detail == "manifest: no manifest supplied to check", detail
+
+
 def test_check_installed_counts_the_wrapper_call_when_m_is_a_dependency(tmp_path):
     """M in site-packages (handoff/2026-11-05-transitive-m-as-dependency): app.py calls
     the wrapper, which reaches fq_call inside M; without reach_via it has no call."""
@@ -164,53 +184,30 @@ def test_check_installed_counts_the_wrapper_call_when_m_is_a_dependency(tmp_path
     lib.write_text(apply_dummies(LIB, ["helper"]))
     app = "from config_ingest import parse_config\nparse_config(body)\n"
     assert not check_installed(_record(), app, tmp_path)[0]
-    ok, detail = check_installed(_record(), app, tmp_path, ["config_ingest.parse_config"])
+    ok, detail = check_installed(_record(), app, tmp_path, ["config_ingest.parse_config"],
+                                 **DECLARED)
     assert ok and "or `config_ingest.parse_config`" in detail, detail
 
 
-# ------------------------------------------------------------------ the runner, library side
+# ------------------------------------------------------------------ the tracer, library side
 
-def _runner_fns():
-    """The runner's `_feature_off_library` and its helpers, run here (the runner
-    runs in the app's Python, without vexds)."""
-    from vexds.verify.dyn import _COVERAGE_RUNNER
-    tree = ast.parse(_COVERAGE_RUNNER)
-    names = {"_feature_off_library", "_feature_off_lines", "_is_off_raise"}
-    fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in names]
-    import sys
-    ns = {"ast": ast, "os": os, "sys": sys}
-    exec(compile(ast.Module(body=fns, type_ignores=[]), "runner", "exec"), ns)
-    return ns["_feature_off_library"]
-
-
-def test_the_runner_finds_the_named_library_raise(tmp_path, monkeypatch):
-    lib = tmp_path / "lib" / "proto.py"
-    lib.parent.mkdir()
+def test_the_tracer_finds_the_dummys_raise_as_a_site():
+    """The dummy's body is the feature-off raise: the chain tracer finds it as a site of t
+    in the stubbed file (V_dyn gives it the file, `dyn.site_files` stubs), with the dummy as
+    its scope, and reports the stubbed root cause's sink as removed (`stub`;
+    tests/unit/test_chain_tracer.py runs it)."""
+    from vexds.verify.chain import tracer
     out = apply_dummies(LIB, ["Protocol.substitute"])
-    lib.write_text(out)
-    monkeypatch.syspath_prepend(str(tmp_path))
-    find = _runner_fns()
     line = find_function(ast.parse(out), "Protocol.substitute").body[0].lineno
-    assert find([{"file": "lib/proto.py", "function": "Protocol.substitute"}]) == [
-        (os.path.realpath(lib), line)]
-    # not a dummy, not there, not named: nothing
-    assert find([{"file": "lib/proto.py", "function": "helper"}]) == []
-    assert find([{"file": "lib/nope.py", "function": "helper"}]) == []
-    assert find([]) == []
-
-
-# ------------------------------------------------------------------ roles
-
-def test_the_feature_off_probes_decide_for_vcnp():
-    roles = lambda probes: {p.name: p.role for p in probes}
-    assert roles(probes_for(SEED, VCNP))[FEATURE_OFF_REACH_PROBE] == ROLE_DECIDES_NOT_AFFECTED
-    benign = roles(benign_probes_for(expect_affected=False, justification=VCNP))
-    assert benign[FEATURE_OFF_HANDLED_PROBE] == ROLE_DECIDES_NOT_AFFECTED
-    assert benign[HANDLED_PROBE] == ROLE_RECORDED
-    assert "vcnp_dummy_reached" not in roles(probes_for(SEED, VCNP))
+    sites = [(st.lineno, qual) for st, _scope, qual in tracer.off_raises(ast.parse(out))]
+    assert (line, "Protocol.substitute") in sites
+    assert tracer.is_stub(tracer.def_node(ast.parse(out), "Protocol.substitute"))
 
 
 # ------------------------------------------------------------------ the form, end to end on PyYAML
+
+PYYAML_DECLARED = {"manifest": "pyyaml==5.3.1\n", "library": "pyyaml"}
+
 
 def _installed_pyyaml(fq_call: str) -> dict:
     """What `sandbox.docker.read_installed` returns, read from this venv's PyYAML."""
@@ -241,7 +238,7 @@ def test_dummy_function_keeps_the_name_and_the_app(tmp_path):
     assert "return load(stream, FullLoader)" in lib           # full_load still calls it
     (tmp_path / "yaml").mkdir()
     (tmp_path / "yaml" / "__init__.py").write_text(lib)
-    ok, detail = check_installed(mut.vcnp, app, tmp_path)
+    ok, detail = check_installed(mut.vcnp, app, tmp_path, **PYYAML_DECLARED)
     assert ok, detail
 
 
@@ -290,7 +287,7 @@ def test_dummy_function_replaces_the_seeds_vulnerable_functions(tmp_path):
     for rel, text in {**installed["files"], **mut.library_files}.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text)
-    assert check_installed(mut.vcnp, app, tmp_path)[0]
+    assert check_installed(mut.vcnp, app, tmp_path, **PYYAML_DECLARED)[0]
     probe = textwrap.dedent("""
         import yaml
         assert yaml.full_load("a: [1, 2]") == {"a": [1, 2]}
@@ -606,9 +603,9 @@ def test_vcnp_image_tag_names_the_refresh_script(monkeypatch):
     script with the files."""
     from vexds.sandbox import docker
     monkeypatch.setattr(docker, "_image_exists", lambda tag: True)
-    args = ("vexds-seed_v0-2-0", {"lib/proto.py": "x = 1\n"}, "/site", "lib")
+    args = ("vexds-seed_v0-2-1", {"lib/proto.py": "x = 1\n"}, "/site", "lib")
     before = docker.ensure_patched_image(*args)
     monkeypatch.setattr(docker, "_REFRESH_SCRIPT", docker._REFRESH_SCRIPT + "\n# changed\n")
     after = docker.ensure_patched_image(*args)
     assert before != after
-    assert before.startswith("vexds-seed_vcnp_") and before.endswith("_v0-2-0")
+    assert before.startswith("vexds-seed_vcnp_") and before.endswith("_v0-2-1")

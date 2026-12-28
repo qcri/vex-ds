@@ -8,6 +8,8 @@ context assembled from them.
 
 from __future__ import annotations
 
+from tests.unit.vdyn_fakes import v_dyn as fake_v_dyn
+
 import json
 from pathlib import Path
 
@@ -21,7 +23,6 @@ from vexds.spec.models import VexJustification, VexStatus, load_seed
 from vexds.sandbox import open_sandbox
 from vexds.build.synth import SynthResult, TargetProvenance
 from vexds.verify import (
-    VDynResult,
     VSpecResult,
     VStatResult,
     VerdictBreakdown,
@@ -41,10 +42,7 @@ def _breakdown(admitted: bool) -> VerdictBreakdown:
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=ok, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=ok, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(
-            ok=ok, location_reached=ok, side_effect_observed=ok, runnable=True,
-            server_exit_code=0, duration_s=0.1, detail="dyn",
-        ),
+        v_dyn=fake_v_dyn(ok=ok, failed=() if ok else [("x_a", "Pass_eps")], detail="dyn"),
     )
 
 

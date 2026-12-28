@@ -19,7 +19,8 @@ import pytest
 
 from vexds.build.mutate import _apply_dead_guard
 from vexds.spec.models import VulnLocation, load_seed
-from vexds.verify.feature_off import MESSAGE, RAISE_SOURCE, raise_lines
+from vexds.verify.feature_off import MESSAGE, RAISE_SOURCE
+from vdyn_fakes import site_lines as raise_lines
 
 LOC = VulnLocation(module="yaml", symbol="load", fq_call="yaml.load")
 RAISE = RAISE_SOURCE.strip()
@@ -84,7 +85,7 @@ def test_a_call_that_runs_at_startup_is_refused(src):
 
 def test_the_raise_stops_the_handler_and_is_raised_at_its_own_line():
     """What the verifier relies on: the error's innermost traceback frame is the
-    raise line `raise_lines` finds, and nothing after the guard runs."""
+    raise line the tracer finds (a site of t), and nothing after the guard runs."""
     out, _ = _guard(_in_fn("result = yaml.load(body)\nreturn result.encode()\n"))
     ns: dict = {}
     exec(compile(out, "app.py", "exec"), ns)
@@ -107,35 +108,29 @@ def test_an_app_that_catches_it_answers_its_own_error():
 
 
 # --------------------------------------------------------------------------
-# The runner's copy of the rule
+# The sites of t: the tracer's one copy of the structural rule
 # --------------------------------------------------------------------------
 
-def _runner_fn():
-    """`_feature_off_lines` from the coverage runner, run here: the runner runs in
-    the app's Python (no vexds), so it carries its own copy of `raise_lines`."""
-    from vexds.verify.dyn import _COVERAGE_RUNNER
-    tree = ast.parse(_COVERAGE_RUNNER)
-    fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)
-           and n.name in ("_feature_off_lines", "_is_off_raise")]
-    ns = {"ast": ast}
-    exec(compile(ast.Module(body=fns, type_ignores=[]), "runner", "exec"), ns)
-    return ns["_feature_off_lines"]
-
-
-@pytest.mark.parametrize("src", [
-    _in_fn("result = yaml.load(body)\n"),
-    "import yaml\ntry:\n    import yaml\nexcept ImportError:\n    yaml = None\n"
-    "def f(b):\n    if yaml is not None:\n        r = yaml.load(b)\n    else:\n"
-    "        raise NotImplementedError('feature disabled')\n",
-    # not ours: another message, a cause, a second statement, another test
-    "def f():\n    if False:\n        pass\n    else:\n        raise NotImplementedError('todo')\n",
-    "def f():\n    if False:\n        pass\n    else:\n        raise NotImplementedError('feature disabled') from None\n",
-    "def f():\n    if False:\n        pass\n    else:\n        x = 1\n        raise NotImplementedError('feature disabled')\n",
-    "def f(a):\n    if a:\n        pass\n    else:\n        raise NotImplementedError('feature disabled')\n",
-    "def (",
+@pytest.mark.parametrize("src,lines", [
+    (_in_fn("result = yaml.load(body)\n"), []),
+    ("import yaml\ntry:\n    import yaml\nexcept ImportError:\n    yaml = None\n"
+     "def f(b):\n    if yaml is not None:\n        r = yaml.load(b)\n    else:\n"
+     "        raise NotImplementedError('feature disabled')\n", [10]),
+    # the call-only CNP guard and a VCNP stub
+    ("def f(b):\n    try:\n        return g(b)\n    except ImportError:\n"
+     "        raise NotImplementedError('feature disabled')\n", [5]),
+    ("class C:\n    def load(self):\n        raise NotImplementedError('feature disabled')\n", [3]),
+    # not ours: another message, a cause, a second statement, another test, outside a guard
+    ("def f():\n    if False:\n        pass\n    else:\n        raise NotImplementedError('todo')\n", []),
+    ("def f():\n    if False:\n        pass\n    else:\n        raise NotImplementedError('feature disabled') from None\n", []),
+    ("def f():\n    if False:\n        pass\n    else:\n        x = 1\n        raise NotImplementedError('feature disabled')\n", []),
+    ("def f(a):\n    if a:\n        pass\n    else:\n        raise NotImplementedError('feature disabled')\n", []),
+    ("def f(a):\n    x = 1\n    raise NotImplementedError('feature disabled')\n", []),
+    ("raise NotImplementedError('feature disabled')\n", []),
+    ("def (", []),
 ])
-def test_the_runner_finds_the_same_raise_lines(src):
-    assert _runner_fn()(src) == raise_lines(src)
+def test_the_sites_are_where_the_mutations_put_the_raise(src, lines):
+    assert raise_lines(src) == lines
 
 
 def test_only_the_exact_raise_counts():

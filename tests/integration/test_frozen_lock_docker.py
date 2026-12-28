@@ -38,6 +38,32 @@ def test_the_frozen_lock_pins_the_library_and_builds_the_app_image(tmp_path):
     assert dockersandbox.ensure_app_image(spec, python_version=lib.python_version)
 
 
+
+@pytest.mark.slow
+def test_a_seed_lock_builds_its_own_closure_and_the_fix_goes_over_it(tmp_path):
+    """A seed's own lock (wiki/decisions/2026-12-23-seed-lock.md): the per-CVE image built
+    from it freezes back to the same pins, and the fixed run's image has the fixed release
+    over the same closure (the version the fixed run test uses, 6.0.1)."""
+    lib = load_seed(SEED).library
+    lock = dockersandbox.freeze_cve_image(lib.purl, lib.version, extra_reqs=lib.extra_reqs,
+                                          python_version=lib.python_version)
+    path = tmp_path / "requirements.lock"
+    path.write_text(lock)
+    pins = lock.splitlines()[1:]
+    again = dockersandbox.freeze_cve_image(lib.purl, lib.version, extra_reqs=lib.extra_reqs,
+                                           python_version=lib.python_version, lockfile=str(path))
+    assert again.splitlines()[1:] == pins
+
+    fixed = dockersandbox.ensure_cve_image(lib.purl, "6.0.1", extra_reqs=lib.extra_reqs,
+                                           python_version=lib.python_version, lockfile=str(path))
+    out = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python",
+                          fixed, "-m", "pip", "freeze", "--all", "--disable-pip-version-check",
+                          "--exclude", "coverage"], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-400:]
+    installed = set(out.stdout.split())
+    assert "PyYAML==6.0.1" in installed
+    assert {p for p in pins if not p.startswith("PyYAML==")} <= installed
+
 @contextmanager
 def _direct_replay_image(tmp_path, seed, justification=None):
     """Freeze `seed`'s per-CVE image into its shared/requirements.lock, assemble the

@@ -67,7 +67,82 @@ def refusals(b: SeedBundle) -> list[str]:
     if b.seed.library.system_deps:
         out.append("library.system_deps: not carried for a synthesized seed yet (the per-CVE image "
                    "gets its apt layer after #67)")
+    if (why := seed_lock_problem(b)) is not None:
+        out.append(why)
+    if (why := provided_pin_problem(b)) is not None:
+        out.append(why)
     return out
+
+
+def _seed_lock_path(b: SeedBundle):
+    """The seed's own `requirements.lock` beside seed.yaml, for a synthesized seed (a
+    provided app brings `app.lockfile`); None when there is none."""
+    from vexds.sandbox import SEED_LOCK_FILE
+    if b.seed_dir is None or b.synth.consumer == "provided":
+        return None
+    p = b.seed_dir / SEED_LOCK_FILE
+    return p if p.is_file() else None
+
+
+def seed_lock_problem(b: SeedBundle) -> str | None:
+    """Why the seed's lock cannot stand for its library (None when it can, or there is
+    none): it must pin the library at `affected_version`, every line `name==version`.
+    A lock frozen from another version would install the wrong library."""
+    from vexds.sandbox import SEED_LOCK_FILE, lock_pin, same_version
+    path = _seed_lock_path(b)
+    if path is None:
+        return None
+    lib = b.seed.library
+    dist = lib.purl.removeprefix("pkg:pypi/")
+    try:
+        pinned = lock_pin(path.read_text(), dist)
+    except ValueError as exc:
+        return f"{SEED_LOCK_FILE}: {exc}"
+    if pinned is None:
+        return f"{SEED_LOCK_FILE} does not pin {dist}: it is not a freeze of this seed's library"
+    if not same_version(pinned, lib.affected_version):
+        return (f"{SEED_LOCK_FILE} pins {dist}=={pinned}, not affected_version "
+                f"{lib.affected_version}: remove the lock (the next build writes it again) or "
+                "fix affected_version")
+    return None
+
+
+def provided_pin_problem(b: SeedBundle) -> str | None:
+    """Why a provided app's library is not the seed's affected release (None when it is,
+    or for a synthesized seed, whose lock `seed_lock_problem` checks): `app.library_pin`
+    must pin the library at `affected_version`, and so must the app's lock where it names
+    the library with `==`. V's image installs the pin and asserts it won, so a pin of
+    another release would build a sample of the wrong version (C3 audit M4). A real
+    app's lock may hold other lines (a git URL, an index option): only the library's
+    own line is read."""
+    import re
+    from vexds.sandbox import parse_library_pin, same_version
+    if b.synth.consumer != "provided" or b.synth.app is None:
+        return None
+    lib, app = b.seed.library, b.synth.app
+    dist = lib.purl.removeprefix("pkg:pypi/")
+    canon = lambda n: re.sub(r"[-_.]+", "-", n).lower()  # noqa: E731
+    want = f"{dist}=={lib.affected_version}"
+    if not app.library_pin:
+        return (f"app.library_pin is not set: a provided app pins its library ({want}), which "
+                "V's image installs and checks")
+    try:
+        name, version = parse_library_pin(app.library_pin)
+    except ValueError as exc:
+        return f"app.library_pin: {exc}"
+    if canon(name) != canon(dist):
+        return f"app.library_pin {app.library_pin!r} is not a pin of the seed's library {dist} ({want})"
+    if not same_version(version, lib.affected_version):
+        return (f"app.library_pin {app.library_pin!r} is not affected_version {lib.affected_version} "
+                f"({want}): the sample would be built on another release")
+    lock = (b.seed_dir / app.lockfile) if (b.seed_dir is not None and app.lockfile) else None
+    if lock is not None and lock.is_file():
+        for line in lock.read_text().splitlines():
+            m = re.fullmatch(r"\s*([A-Za-z0-9._-]+)\s*==\s*([^\s;#]+).*", line)
+            if m and canon(m.group(1)) == canon(dist) and not same_version(m.group(2), lib.affected_version):
+                return (f"app.lockfile pins {dist}=={m.group(2)}, not affected_version "
+                        f"{lib.affected_version} ({want})")
+    return None
 
 
 def mutations(b: SeedBundle) -> list[MutationSpec]:
@@ -142,7 +217,9 @@ def to_seed(b: SeedBundle) -> Seed:
         library=Library(
             purl=s.library.purl, version=s.library.affected_version,
             python_version=s.library.python_version, extra_reqs=s.library.extra_reqs,
-            fixed_version=s.library.fixed_version, upstream_fix=s.library.upstream_fix),
+            fixed_version=s.library.fixed_version, fixed_commit=s.library.fixed_commit,
+            upstream_fix=s.library.upstream_fix,
+            lockfile=None if (lock := _seed_lock_path(b)) is None else _seed_path(b, lock.name)),
         cve=CveRecord(
             id=s.advisory.id, cwe=s.advisory.cwe, advisory_uri=s.advisory.uri,
             advisory_text=s.advisory.description,
@@ -165,11 +242,8 @@ def to_seed(b: SeedBundle) -> Seed:
                 by=rp.by, model=rp.model, prompt_sha=rp.prompt_sha, verified=rp.verified)),
         verification=VerificationSpec(
             v_dyn=VDynSpec(
-                location_filename_substring=v.v_dyn.entry_file,
-                location_function_name=v.v_dyn.entry_function,
                 timeout_seconds=v.v_dyn.timeout_seconds, witness=v.v_dyn.witness,
                 start_timeout_seconds=v.v_dyn.start_timeout_seconds,
-                library_reach_file=b.library_reach_file,
                 library_reach_function=v.v_dyn.library_reach_function),
             v_stat=VStatSpec(bandit_rule=v.v_stat.rule, engine=v.v_stat.engine, mode=v.v_stat.mode),
             v_spec=VSpecSpec(affected_must_contain_call_to=b.must_call)),

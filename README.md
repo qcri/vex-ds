@@ -191,9 +191,9 @@ the app's call so the PoC no longer triggers:
   yields *a* valid dataset, not a byte-identical one. A dataset's `vexds.db` is the
   frozen artifact, and every table and kappa replays from it deterministically.
 - **Docker images are cached by tag**: tags carry the framework version, so after
-  changing framework code remove the images whose tag ends in `-v0-2-0` or `_v0-2-0`
+  changing framework code remove the images whose tag ends in `-v0-2-1` or `_v0-2-1`
   to rebuild the in-container code:
-  `docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-0$' | xargs -r docker rmi`.
+  `docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '[-_]v0-2-1$' | xargs -r docker rmi`.
 
 ## License
 

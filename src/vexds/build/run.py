@@ -56,18 +56,20 @@ from vexds.spec.models import (VexJustification, VexStatus, is_provided_app, is_
 from vexds.build.mutate import apply_mutation, apply_mutation_files, apply_mutation_transitive  # noqa: E402
 from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator, supported_obfuscators  # noqa: E402
 from vexds.build.strip_comments import CommentStripRefused, strip_comments  # noqa: E402
-from vexds.sandbox import open_sandbox  # noqa: E402
+from vexds.sandbox import SEED_LOCK_FILE, open_sandbox  # noqa: E402
 from vexds.build.prompt import TARGET_APP, TARGET_POC  # noqa: E402
+#: blame() of a verdict whose cause is the seed's own fault (`rejection.seed_cause`): neither
+#: target can fix it, so the seed's SYNTH stops (rej_blamed `seed`).
+TARGET_SEED = "seed"
 from vexds.build import feedback as fb  # noqa: E402
 from vexds.build.synth import (SynthResult, TargetProvenance, choose_wrapper_name,  # noqa: E402
                                safe_relpath, synthesize)
 from vexds.verify import resolve_wrapper_file, verify  # noqa: E402
 from vexds.verify.spec import app_sink_sites, staged_app_files  # noqa: E402
 from vexds.verify.dyn import knows_benign_source  # noqa: E402
-from vexds.verify.gate import apply_fixed_reading, fixed_run  # noqa: E402
-from vexds.verify.probes import (  # noqa: E402
-    ANSWER_PROBE, BASELINE_PROBE, HANDLED_PROBE, LEGACY_BASELINE_PROBE,
-    SINK_ARGS_PROBE, library_reach_missing)
+from vexds.verify.gate import fixed_run, fixed_run_summary, record_fixed_reading  # noqa: E402
+from vexds.verify.chain.record import RUN_HARMLESS  # noqa: E402
+from vexds.verify.chain.seedchain import CONSUMER_CTOR, chain_problem, seed_chain  # noqa: E402
 from vexds.build.writer import fresh_sample_id, make_sample, write_sample  # noqa: E402
 
 log = logging.getLogger("rq1")
@@ -219,9 +221,9 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
     wiki/decisions/2026-09-30-synth-targets.md).
 
     With --reuse-app (`reuse_root`), the PoC is the one a previous build admitted
-    (<reuse_root>/<seed_id>/shared/poc.py), recorded as `reused` with its sha256, and no
-    model is called, even when the gate rejects it; the app is still staged from the
-    seed, as it was in that build."""
+    (<reuse_root>/<seed_id>/shared/poc.py), recorded with that build's record of it
+    (`_reused`; its path and sha256 go to the attempt record), and no model is called, even when the gate rejects it;
+    the app is still staged from the seed, as it was in that build."""
     app_py = (sandbox.workdir / "app.py").read_text()
     script = sandbox.workdir / "poc.py"
     poc_prov = TargetProvenance.staged()
@@ -235,7 +237,7 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
         reused_text = src_poc_py.read_text()
         script.write_text(reused_text)
         reused_sha = hashlib.sha256(reused_text.encode()).hexdigest()
-        poc_prov = TargetProvenance.reused(_recorded_path(reuse_root))
+        poc_prov = _reused(Path(reuse_root), seed.seed_id, TARGET_POC)
         reused_from = _recorded_path(src_poc_py, reuse_root)
     poc_py = script.read_text() if script.is_file() else None
     if poc_py is None and retry_poc > 0:
@@ -247,7 +249,7 @@ def stage_affected(seed, sandbox, seed_dir: Path | None = None, retry_poc: int =
         per_target={TARGET_APP: TargetProvenance.staged(),
                     TARGET_POC: poc_prov})
     t = time.monotonic()
-    v = verify(sandbox, seed, app_py, expect_affected=True, baseline=True)
+    v = verify(sandbox, seed, app_py, expect_affected=True)
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
@@ -283,7 +285,7 @@ def staged_poc_loop(seed, sandbox, retry_poc: int, seed_dir: Path | None = None)
     def candidate(app):
         def attempt(pair):
             (sandbox.workdir / "poc.py").write_text(pair.poc_py)
-            return verify(sandbox, seed, app.app_py, expect_affected=True, baseline=True)
+            return verify(sandbox, seed, app.app_py, expect_affected=True)
         yield attempt, None
 
     out = two_call_loop(seed, 1, retry_poc, candidate=candidate, seed_dir=seed_dir,
@@ -293,77 +295,40 @@ def staged_poc_loop(seed, sandbox, retry_poc: int, seed_dir: Path | None = None)
 
 
 def blame(v) -> str:
-    """Which target to regenerate after a rejected affected verdict.
-
-    The PoC is at fault only when the app
-    is demonstrably sound -- it calls the sink (V_spec), is statically seen to
-    reach it (V_stat, when required), and ran -- yet no effect was observed.
-    Anything else is the app's: it never started, it lacks the call, or the effect
-    appeared without the library's own vulnerable function running (the app
-    produced it itself).
-    """
+    """Which target to regenerate after a rejected affected verdict: the app when V_spec or
+    V_stat (when required) refused it, or when it never started; otherwise whoever
+    `rejection.blamed_by` blames for V_dyn's deciding cause (`rejection.deciding_cause`, the
+    attempt's rej_cause) and the attack run's effect: the consumer -> the app, the PoC ->
+    the PoC. The table (`rejection.BLAMED_BY_CAUSE`) holds the decisions (12-22, 12-23): a
+    missing effect, an acting PoC, the chain stopping inside a sound P with no effect
+    blame the PoC; an effect before the sink, the chain stopping inside P with an effect, P
+    not calling api_c on the harmless input or failing it, the app. No
+    deciding cause: the PoC. A cause that is the seed's own fault (`rejection.seed_cause`: a
+    refusal before any run, `chain_incomplete` or `no_row`, or api_c, F_c or H_c with no point
+    in Lib) blames the seed, `TARGET_SEED`, before anything else: it is the attempt's cause
+    (`rejection.synth_cause`), not V_spec, and not an app that never started."""
+    if rejmod.seed_cause(v.v_dyn.causes) is not None:
+        return TARGET_SEED
     if not v.v_spec.ok:
         return TARGET_APP
     if v.v_stat_required and not v.v_stat.ok:
         return TARGET_APP
-    if not v.v_dyn.runnable:        # the APP never ran (`poc_delivered` is not part of it)
+    if not v.v_dyn.runnable:        # the APP never started (delivery is not part of it)
         return TARGET_APP
-    # A script that wrote the effect itself or drove a process is the PoC's fault
-    # whatever else was observed: an effect seen beside it proves nothing about
-    # the app. (A stub without the probe lookup, or a verdict from before this
-    # probe existed, simply has no reading.) A library load in the script with neither
-    # execution in the app nor an effect is not acting itself: it falls through
-    # (`fb.poc_acted_itself`).
-    probe = getattr(v.v_dyn, "probe", lambda name: None)("poc_client")
-    if fb.poc_acted_itself(probe, bool(v.v_dyn.side_effect_observed)):
-        return TARGET_POC
-    # The effect appeared in the BENIGN run too. The app is never told the watched
-    # directory or the canary port, so it cannot produce the effect by accident: the
-    # "harmless" input the PoC built was an exploit. The PoC's fault.
-    # Inert while `benign_no_effect` is recorded only (registry.BENIGN_ROLES): a
-    # verdict rejected for another reason may still carry a failed reading.
-    base = _benign_reading(v, BASELINE_PROBE)
-    if base is not None and base.measured and not base.triggered:
-        return TARGET_POC
-    # The app crashed on the harmless input: the app's fault. The PoC only sent
-    # an ordinary input of the shape the app was asked to accept.
-    handled = _benign_reading(v, HANDLED_PROBE)
-    if handled is not None and handled.measured and not handled.triggered:
-        return TARGET_APP
-    if v.v_dyn.side_effect_observed:
-        return TARGET_APP
-    return TARGET_POC
-
-
-def _benign_reading(v, name: str):
-    """One benign-run reading of a verdict, or None. The no-effect reading is also
-    found under its name before 2026-10-13 (`benign_baseline`)."""
-    probe = getattr(getattr(v, "v_dyn", None), "probe", lambda n: None)
-    found = probe(name)
-    if found is None and name == BASELINE_PROBE:
-        found = probe(LEGACY_BASELINE_PROBE)
-    return found
-
-
-def parent_output(v) -> str | None:
-    """The admitted parent's whole benign output, which each mutant's answer and
-    sentinel check are compared with (`benign_answer`, `benign_handled`; #42
-    review). A verdict recorded before the whole output was kept gives its last
-    line. None when it gave none."""
-    reading = _benign_reading(v, ANSWER_PROBE)
-    if reading is None or not reading.measured:
-        return None
-    return reading.evidence.get("output") or reading.evidence.get("answer") or None
+    effect = v.v_dyn.side_effect_observed
+    cause = rejmod.deciding_cause(v.v_dyn.causes, effect)
+    return TARGET_APP if rejmod.blamed_by(cause, effect) == rejmod.BLAMED[TARGET_APP] else TARGET_POC
 
 
 def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None, *,
                         cause: str | None, blamed: str | None, detail: str | None = None,
                         reused: bool = False) -> None:
-    """Archive a parent the fixed run rejected under D_rej/, with EVERY file of
-    its app (a transitive app's wrapper M too, as the synth loop's own rejections
+    """Archive a parent rejected after SYNTH admitted it under D_rej/, with EVERY file
+    of its app (a transitive app's wrapper M too, as the synth loop's own rejections
     do), and only then drop its promoted closure, which held the only other copy
-    of M (#42 review, second round, point 4). Also a parent the comment strip
-    refuses (P12), and a --reuse-app closure the current gate rejects.
+    of M (#42 review, second round, point 4): a parent the comment strip refuses
+    (P12), and a --reuse-app closure the current gate rejects. (Named for the fixed
+    run, which used it until #186 made that run recorded only.)
 
     A transitive closure is archived whole from where it was promoted, not only
     from `synth`: a --reuse-app parent's `app_files` holds app.py alone
@@ -372,9 +337,8 @@ def reject_by_fixed_run(out_dir: Path, attempt: int, synth, verdict: dict | None
     copied as bytes, every other file of the promoted code dir (a real app's
     closure, reused, has databases, PDFs, images), and deps/ a copy of shared/deps/
     (PR #140 review). A direct seed has neither: code/ is its `app_files`, as before.
-    `cause` (fixed_run, comment_strip; None: the first failed check of `verdict`, for a
-    reused closure the gate rejects), `blamed` (rej_blamed: `seed` for the fixed run,
-    `consumer` for the comment strip, the verdict's `blame` for a reused closure),
+    `cause` (comment_strip; None: the first failed check of `verdict`, for a reused
+    closure the gate rejects), `blamed` (rej_blamed: `consumer` for the comment strip, the verdict's `blame` for a reused closure),
     `reused` (the parent came from --reuse-app) and `detail` go to rejection.json."""
     archive = progstore.write_rejected(out_dir, attempt,
                                        files=dict(synth.app_files or {"app.py": synth.app_py}),
@@ -402,22 +366,59 @@ def _copy_missing(src: Path, dst: Path) -> None:
             shutil.copy2(p, target)
 
 
-def parent_sink_calls(v) -> list[dict]:
-    """What the admitted parent's benign run recorded at the sink
-    (`benign_sink_args`, D5): the values VCCA's constants come from. [] when it
-    recorded nothing, so VCCA refuses rather than guesses."""
-    reading = _benign_reading(v, SINK_ARGS_PROBE)
-    if reading is None or not reading.measured:
-        return []
-    return list(reading.evidence.get("calls") or [])
+def parent_c_p_calls(v, seed) -> list[dict]:
+    """The calls of the consumer call c_P the admitted parent's harmless run made while P
+    handled it (Args(P, x_h, c_P), the chain trace's record; decision page 12-22): api_c for
+    a direct seed, the `reach_via` wrapper M.f for a transitive one. The values VCCA's
+    constants come from, each `{"qualname", "args": [{"name", "repr", "literal"} (+ "file",
+    "entry_files")]}`: `qualname` is the name VCCA's mutator looks the call up by (the
+    seed's `Head.name` for api_c, the wrapper's dotted path for M.f); `literal` when the
+    recorded repr is whole (the tracer did not shorten it) and reads back as a Python
+    literal; `file` / `entry_files` the copies the tracer saved of a file or loopback-URL
+    argument (D6/P8, `parent_c_p_files`). Also the calls of the constructor of the class
+    c_P is a method of (`consumer_ctor`), under `<Head>.__init__`: the receiver built on
+    another line (`d = Head(...)`, then `d.name(x)`) takes them. [] when it recorded none,
+    so VCCA refuses rather than guesses."""
+    import ast
+    chain = seed_chain(seed)
+    direct = chain.consumer_role == "entry"
+    harmless = v.v_dyn.run(RUN_HARMLESS) or {}
+    out = []
+    for fn, slot in (harmless.get("args") or {}).items():
+        if slot.get("role") == chain.consumer_role and fn in chain.c_p:
+            qualname = seed.cve.location.fq_call if direct else fn
+        elif slot.get("role") == CONSUMER_CTOR and fn in chain.c_p_heads:
+            head = seed.cve.location.fq_call.rpartition(".")[0] if direct else fn
+            qualname = f"{head}.__init__"
+        else:
+            continue
+        for call in slot.get("calls") or []:
+            args = []
+            short = set(call.get("short") or ())
+            files, entry_files = call.get("files") or {}, call.get("entry_files") or {}
+            for name, text in (call.get("args") or {}).items():
+                # A shortened repr (`'aaa...'`, a list ending in `...`) may still read back
+                # as a literal, of another value: it is never one (#188's rule).
+                try:
+                    ast.literal_eval(text)
+                    literal = name not in short
+                except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError):
+                    literal = False
+                arg = {"name": name, "repr": text, "literal": literal}
+                if name in files:
+                    arg["file"] = files[name]
+                if name in entry_files:
+                    arg["entry_files"] = entry_files[name]
+                args.append(arg)
+            out.append({"qualname": qualname, "args": args})
+    return out
 
 
-def parent_sink_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
-    """D6: the bytes of the files the parent's benign-run sink calls took, which
-    the runner saved beside its trace under a name made from their hash. Read once,
-    right after the parent is admitted; a missing file is simply absent (VCCA then
-    refuses a path sink). Also the copies of loopback URLs the sink took (P8), and
-    the files and URLs inside a `**kwargs` dict argument (`entry_files`)."""
+def parent_c_p_files(calls: list[dict], workdir: Path) -> dict[str, bytes]:
+    """D6/P8: the bytes of the files and loopback URLs the parent's harmless-run c_P calls
+    took, which the tracer saved beside its trace under a name made from their hash
+    (`file`, and a dict argument's `entry_files`). Read once, right after the parent is
+    admitted; a missing copy is simply absent (VCCA then refuses a path sink)."""
     out: dict[str, bytes] = {}
     for call in calls:
         for arg in call.get("args") or []:
@@ -513,7 +514,7 @@ def app_deps_names(seed) -> tuple[str, ...]:
 
 def drop_promoted_closure(out_dir: Path) -> None:
     """A transitive parent's closure is promoted into the dataset when it is
-    admitted (`_promote_closure`); one the fixed run then rejects must not stay
+    admitted (`_promote_closure`); one rejected after that (the comment strip) must not stay
     there as if it had made samples (#42 review). The attempt itself is kept under
     D_rej/ by `write_rejected`. No-op for a direct seed."""
     shutil.rmtree(progstore.store_path(out_dir, progstore.STORE_D, "synth"), ignore_errors=True)
@@ -530,14 +531,6 @@ def _drop_manifests(out_dir: Path) -> None:
     from vexds.build.manifests import MANIFEST_FILES
     for name in MANIFEST_FILES:
         (out_dir / progstore.SHARED_DIR / name).unlink(missing_ok=True)
-
-
-def mark_rejected_by_fixed_run(m: dict) -> None:
-    """A parent the fixed run rejects is not admitted: the seed's synth block is
-    written before the fixed run, so without this `aggregate()` counted it in
-    n_seeds_synth_admitted, Y_synth and N_total_samples (#42 review)."""
-    m["synth"]["admitted"] = False
-    m["synth"]["rejected_by"] = "fixed_run"
 
 
 #: How `strip_synthetic_parent` keys a file of the packaged M in what it returns.
@@ -636,14 +629,15 @@ def install_stripped_m(sandbox, seed, changed) -> None:
         seed.app, python_version=seed.library.python_version)
 
 
-def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict):
+def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict, fixed_run_on: bool = False):
     """P12, Mohannad's #140 review: a parent that lost a docstring is admitted again
     over the stripped program. A docstring is runtime data: ply's yacc builds its
     grammar from `p_*` docstrings, click shows a command's docstring as help, and
     neither the tree check nor a search for `__doc__` in the app sees such a read.
     (Comments alone need no re-verification: the tree is the same.) So the parent's
     admission is run again as the synth loop ran it, `verify` with the benign
-    baseline and then the fixed run, in the sandbox the mutants use (its workdir
+    baseline (and, with `fixed_run_on`, the fixed run, recorded only: #186), in the
+    sandbox the mutants use (its workdir
     holds the stripped app, its image the stripped M: `install_stripped_m` ran).
     Returns the new verdict, which becomes the parent's (its evidence, benign output
     and sink calls are the stored program's). A parent no longer admitted, or a
@@ -652,12 +646,12 @@ def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict):
     rather than mutated over a program that changed. Recorded in
     `m["parent_reverify"]`."""
     try:
-        v = verify(sandbox, seed, strip.synth.app_py, expect_affected=True, baseline=True)
+        v = verify(sandbox, seed, strip.synth.app_py, expect_affected=True)
         rec = {k: val for k, val in dbmod.verdict_summary(v).items() if k != "evidence"}
-        if v.admitted:
+        if v.admitted and fixed_run_on:
             reading = fixed_run(sandbox, seed)
             rec["fixed_run"] = fixed_state(reading)
-            rec["admitted"] = apply_fixed_reading(v, reading)
+            record_fixed_reading(v, reading)
     except Exception as exc:  # noqa: BLE001 - refused and recorded, never a half-stripped seed
         m["parent_reverify"] = {"admitted": False,
                                 "error": f"{type(exc).__name__}: {exc}"[:300]}
@@ -670,36 +664,51 @@ def reverify_stripped_parent(sandbox, seed, strip: ParentStrip, m: dict):
         failed = [name for name in ("v_spec_ok", "v_stat_ok", "v_dyn_ok") if not rec[name]]
         raise CommentStripRefused(
             "without its docstrings the parent is no longer admitted (re-verify, P12): "
-            + (", ".join(failed) + " failed" if failed else "the fixed run fires"))
+            + (", ".join(failed) + " failed" if failed else "not admitted"))
     log.info("  parent re-verified without its docstrings (P12): admitted")
     return v
 
 
-#: The fixed run's state of a not_affected sample (a mutant, or an obfuscation of
-#: one): it shows no effect, so the fixed run has none to remove and is not run
-#: (2026-11-25-full-runs-and-vstat-rule).
+#: The fixed run's state of a sample it was not run on: a not_affected sample (a mutant,
+#: or an obfuscation of one) shows no effect, so the fixed run has none to remove
+#: (2026-11-25-full-runs-and-vstat-rule); an affected variant of a build without
+#: `--fixed-run` (off by default since #186).
 FIXED_NA = "n/a"
 
 
-def fixed_state(reading) -> str:
+def fixed_state(reading: dict) -> str:
     """The fixed run's reading for the metrics: "clean" (no effect on the fixed
-    version), "fires" (the parent or the obfuscation is rejected), or "unavailable"
-    (no reading). A sample with no fixed run records FIXED_NA."""
-    if not reading.measured:
-        return "unavailable"
-    return "clean" if reading.triggered else "fires"
+    version), "fires" (the effect appears there; recorded, never a rejection since
+    #186), or "unavailable" (no reading). A sample with no fixed run records FIXED_NA."""
+    return reading["state"]
+
+
+def fixed_run_record(reading: dict) -> dict:
+    """What metrics.json keeps of a fixed run, for a parent and for an obfuscated variant:
+    `fixed_run` (fixed_state); when unavailable, `fixed_run_reason` (so the summary can
+    count it); `fixed_run_installed`, the release or `git+<repo>@<hash>` the image
+    installed; `fixed_run_harmless`, Ok on the harmless input on the fixed version
+    (gate.fixed_reading)."""
+    rec = {"fixed_run": fixed_state(reading)}
+    if rec["fixed_run"] == "unavailable":
+        rec["fixed_run_reason"] = reading.get("reason")
+    if reading.get("fixed_version"):
+        rec["fixed_run_installed"] = reading["fixed_version"]
+    if "harmless_ok" in reading:
+        rec["fixed_run_harmless"] = {"ok": reading["harmless_ok"]}
+    return rec
 
 
 def baseline_state(v) -> str | None:
-    """The benign-baseline reading of a verdict, for the attempt record and the
-    metrics: "clean" (no effect in the benign run), "effect" (the effect appeared),
-    "unmeasured" (no reading to conclude from), or None when no baseline was taken."""
-    probe = _benign_reading(v, BASELINE_PROBE)
-    if probe is None:
+    """The harmless run's effect reading, for the attempt record and the metrics: "clean"
+    (no effect on x_h), "effect" (the effect appeared), "unmeasured" (no reading), or None
+    when the harmless run's observations are not there (a verdict refused before any run)."""
+    harmless = v.v_dyn.run(RUN_HARMLESS)
+    if harmless is None:
         return None
-    if not probe.measured:
+    if harmless.get("eff") is None:
         return "unmeasured"
-    return "clean" if probe.triggered else "effect"
+    return "effect" if harmless["eff"] else "clean"
 
 
 def _new_rec(i: int, app_try: int, poc_try: int | None) -> dict:
@@ -712,7 +721,8 @@ def _new_rec(i: int, app_try: int, poc_try: int | None) -> dict:
 
 
 def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
-                  seed_dir: Path | None = None, given_app=None, poc_context=None) -> dict:
+                  seed_dir: Path | None = None, given_app=None, poc_context=None,
+                  synthesize_poc=None, precheck=None) -> dict:
     """Generate the app, then the PoC given that app, until a pair is admitted.
 
     `retry_app` bounds app generations and `retry_poc` bounds PoC generations
@@ -727,7 +737,8 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
     A rejected attempt tells the next attempt at the blamed target why
     (`build/feedback.py`, #80): the app's prompt carries the last `fb.KEEP` app
     failures, the PoC's the last `fb.KEEP` PoC failures against the same app
-    (a new app starts the PoC's with none). Each record keeps the feedback its
+    (a new app starts the PoC's with none), and a PoC prompt also shows the last
+    rejected poc.py against that app under its feedback. Each record keeps the feedback its
     prompts carried (`feedback`). A PoC that does not handle `--benign` is
     rejected before it is verified, so no parent is admitted without the
     harmless check (#49 point 4).
@@ -741,6 +752,13 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
     nothing can regenerate it. `poc_context`: what the PoC prompt is shown of the
     installed code (build/context.py): a PocContext, or a function returning one,
     called once the first candidate is staged (its sandbox is the one to read).
+
+    `synthesize_poc`: what writes a PoC instead of SYNTH's PoC call, called as
+    `synthesize_poc(seed, given=, feedback=, context=, previous_poc=)` and returning a
+    SynthResult with `poc_py` (the coding-agent baseline, build/baseline.py). `precheck`:
+    a check of each pair before V, `precheck(pair) -> str | None`; a sentence is a
+    rejection that uses up the attempt without a V run, and becomes the next attempt's
+    feedback (the baseline's post-session check). Both None for SYNTH.
     """
     attempts: list[dict] = []
     app_fb: list[str] = []
@@ -759,6 +777,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
         rec["feedback"]["app"] = list(app_fb)
         given_app_fb = list(app_fb)
         poc_fb: list[str] = []
+        last_poc: str | None = None     # the last rejected poc.py against this app
         t0 = time.monotonic()
         try:
             app = given_app or synthesize(seed, TARGET_APP, feedback=app_fb or None)
@@ -794,8 +813,12 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                     app_charged = True
                 t1 = time.monotonic()
                 try:
-                    poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None,
-                                     context=context())
+                    if synthesize_poc is not None:
+                        poc = synthesize_poc(seed, given=app, feedback=poc_fb or None,
+                                             context=context(), previous_poc=last_poc)
+                    else:
+                        poc = synthesize(seed, TARGET_POC, given=app, feedback=poc_fb or None,
+                                         context=context(), previous_poc=last_poc)
                 except (ValueError, RuntimeError) as exc:
                     rec["poc_synth_s"] = round(time.monotonic() - t1, 3)
                     rec["error"] = f"poc: {type(exc).__name__}: {exc}"[:200]
@@ -812,6 +835,20 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                 rec["completion_tokens"] = rec["app_tokens"][1] + rec["poc_tokens"][1]
                 pair = app.with_poc(poc)
                 rec["poc_kind"] = pair.poc_kind
+                problem = precheck(pair) if precheck is not None else None
+                if problem:
+                    # Caught before V (the baseline's post-session check): the try is used
+                    # up, nothing is verified, and the next attempt is told what broke.
+                    rec["error"], rec["blame"] = f"{rejmod.CHECK_ERROR}{problem}"[:300], TARGET_POC
+                    attempts.append(rec)
+                    if seed_dir is not None:
+                        progstore.write_rejected(
+                            seed_dir, rec["attempt"], files=app.app_files,
+                            poc_py=pair.poc_py, verdict=None, error=rec["error"],
+                            cause=rejmod.BASELINE_CHECK, blamed=rejmod.blamed(rec["blame"]))
+                    poc_fb, last_poc = fb.keep(poc_fb, problem), pair.poc_py or None
+                    log.warning("  poc attempt %d.%d failed the check: %s", a, b, problem)
+                    continue
                 if not knows_benign_source(pair.poc_py):
                     # Without `--benign` the harmless run cannot measure, and an
                     # unmeasured reading abstains: the pair would be admitted
@@ -823,7 +860,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                             seed_dir, rec["attempt"], files=app.app_files,
                             poc_py=pair.poc_py, verdict=None, error=rec["error"],
                             blamed=rejmod.blamed(rec["blame"]))
-                    poc_fb = fb.keep(poc_fb, fb.POC_NO_BENIGN)
+                    poc_fb, last_poc = fb.keep(poc_fb, fb.POC_NO_BENIGN), pair.poc_py
                     log.warning("  poc attempt %d.%d does not handle --benign", a, b)
                     continue
                 tv = time.monotonic()
@@ -856,6 +893,14 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                         seed_dir, rec["attempt"], files=app.app_files,
                         poc_py=pair.poc_py, verdict=dbmod.verdict_summary(v),
                         blamed=rejmod.blamed(rec["blame"]))
+                if rec["blame"] == TARGET_SEED:
+                    # V_dyn refused the seed, or a chain point it names cannot be located in Lib: no app or
+                    # PoC can change that, so no retry is paid for (recorded above with its
+                    # cause).
+                    log.warning("  attempt %d.%d: the seed is at fault (%s); it stops",
+                                a, b, rejmod.seed_cause(v.v_dyn.causes))
+                    return {"attempts": attempts, "synth": None, "aff_verdict": None,
+                            "state": None}
                 why = fb.retry_feedback(v, rec["blame"], seed)
                 if rec["blame"] == TARGET_APP:
                     if given_app is not None:
@@ -863,7 +908,7 @@ def two_call_loop(seed, retry_app: int, retry_poc: int, *, candidate,
                                     "regenerated, so the seed stops", a, b)
                     app_fb = fb.keep(app_fb, why)
                     break   # the app is at fault: regenerate it, not the PoC
-                poc_fb = fb.keep(poc_fb, why)
+                poc_fb, last_poc = fb.keep(poc_fb, why), pair.poc_py
     return {"attempts": attempts, "synth": None, "aff_verdict": None, "state": None}
 
 
@@ -916,7 +961,7 @@ def synth_with_retry(seed, sandbox, retry_app: int, retry_poc: int,
     def candidate(app):
         def attempt(pair):
             (sandbox.workdir / "poc.py").write_text(pair.poc_py)
-            return verify(sandbox, seed, app.app_py, expect_affected=True, baseline=True)
+            return verify(sandbox, seed, app.app_py, expect_affected=True)
         yield attempt, None
 
     from vexds.build.context import gather
@@ -964,26 +1009,58 @@ def _synth_block(attempts: list[dict], synth, cost_in, cost_out) -> dict:
     return block
 
 
+def obf_app_files(seed, sandbox, source: str, overrides: dict | None) -> dict[str, str]:
+    """A provided app's files an obfuscation rewrites besides app.py (C3 audit M3): each of
+    its own files that calls the location (or, transitive, the wrapper), as the program to
+    obfuscate has them (the staged files, a mutant's own over them). A real app's app.py is
+    often only its launch glue, so obfuscating it alone left the code the label is about
+    unchanged. Empty for a synthesized program: app.py is all of it."""
+    if not is_provided_app(seed):
+        return {}
+    files = real_app_files(sandbox.workdir, source) if sandbox is not None else {}
+    files.update({k: v for k, v in (overrides or {}).items() if isinstance(v, str) and k.endswith(".py")})
+    files.pop("app.py", None)
+    sites = app_sink_sites(files, seed.cve.location.fq_call, seed.cve.location.reach_via)
+    return {rel: files[rel] for rel in sorted(sites)}
+
+
+def _obfuscate_files(files: dict[str, str], obf_id: str, salt: str, preserve) -> dict[str, str]:
+    """Each of `files` obfuscated with the rename-back check; the ones that changed. A
+    refused file refuses the variant: ObfuscationRefused names it, with `files` set to the
+    rewrites so far and the refused one."""
+    out: dict[str, str] = {}
+    for rel, text in files.items():
+        try:
+            r = apply_obfuscator(text, obf_id, salt=salt, preserve=preserve)
+        except ObfuscationRefused as exc:
+            refused = ObfuscationRefused(f"{rel}: {exc}")
+            refused.files = {**out, **({rel: exc.new_source} if getattr(exc, "new_source", None) else {})}
+            raise refused from exc
+        if r.new_source != text:
+            out[rel] = r.new_source
+    return out
+
+
 def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                out_dir, synth, metrics_obfs, recorder=None, run_id=None,
                parent_program_id=None, wrapper_override=None,
                parent_name: str = "synth", extra_overrides=None,
                vcnp: dict | None = None, library=None,
-               parent_benign: str | None = None, salt: str | None = None) -> list[bool]:
+               salt: str | None = None,
+               fixed_run_on: bool = False) -> list[bool]:
     # Each obfuscation gets the runs of the sample it rewrites
     # (wiki/decisions/2026-11-25-full-runs-and-vstat-rule.md): the attack run and the
-    # harmless run, in that sample's roles (an affected parent's, or a mutant's
-    # justification roles: VCCA's constant, CNP's absent component, the feature-off
-    # error), the benign answer compared with `parent_benign`, the admitted parent's
-    # (as for a mutant). An affected one also gets the fixed run: the effect must be
-    # gone with the library at its fixed version. A not_affected one shows no effect,
-    # so it has none to remove: `fixed_run: n/a`.
+    # harmless run, checked against its parent class's row of Table 2 (decision
+    # 2026-12-21-vdyn-chain-observations). With `fixed_run_on` (off by default), an affected one also gets
+    # the fixed run, recorded only (#186). A not_affected one shows no effect, so it has
+    # none to remove: `fixed_run: n/a`.
     # `salt`: the names the obfuscators make are hashed with it; the parent's id in
     # the build --reuse-app reuses (`_reused_sample_id`), else `parent_id`.
     # `parent_name` is the parent program's lineage folder; each obfuscation is
     # written to <out_dir>/<store>/<parent_name>.obf-<obfuscator id>/.
     # `wrapper_override` = (rel_path, content) of a transitive mutant's MUTATED
-    # wrapper M. Obfuscation only rewrites app.py, so M is unchanged across the
+    # wrapper M. Obfuscation rewrites app.py and, for a provided app, its other files
+    # that call the location (`others` below), never M, so M is unchanged across the
     # loop; we archive the same mutated M with each obfuscation program. The
     # mutated M is already staged in sandbox.workdir by the caller, so V_dyn/
     # V_stat/V_spec see it -- this only threads it into the on-disk archive.
@@ -997,15 +1074,20 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
     obf_overrides = {k: v for k, v in {
         **({wrapper_override[0]: wrapper_override[1]} if wrapper_override else {}),
         **(extra_overrides or {})}.items() if k != "app.py"} or None
+    # A provided app: its other files that call the location are obfuscated with app.py
+    # (C3 audit M3), staged in the workdir for V and restored after, archived with the variant.
+    others = obf_app_files(seed, sandbox, source, extra_overrides)
     preserved = []
     expect_affected = status == VexStatus.affected
     # For a method-call sink (`receiver.method`, e.g. httpx `client.get`) keep the
     # receiver identifier out of rename_locals: it is part of the sink the
     # verifiers key on, so renaming it would defeat V_spec/V_stat on an otherwise
     # label-preserving variant. No-op for module-level sinks.
+    # A transitive app is matched by its wrapper call (`reach_via`, e.g. `converter.convert`),
+    # whose receiver can be a local variable too: keep it as well (#203 review).
     from vexds.build.obfuscate import sink_receiver
-    recv = sink_receiver(seed.cve.location.fq_call)
-    preserve = {recv} if recv else None
+    loc = seed.cve.location
+    preserve = {r for c in (loc.fq_call, *loc.reach_via) if (r := sink_receiver(c))} or None
     # A twin tests the label only if it is the parent with names changed (the
     # rename-back check, inside apply_obfuscator) and its app ran. One that fails
     # either is not a sample: it goes to D_rej as `obf_refused` (code, rejection.json,
@@ -1015,26 +1097,51 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                   expect_affected=expect_affected, justification=justification,
                   parent_program_id=parent_program_id, extra_file_overrides=obf_overrides)
     for obf_id in supported_obfuscators():
+        obf = None
         try:
             obf = apply_obfuscator(source, obf_id, salt=salt or parent_id, preserve=preserve)
+            rewritten = _obfuscate_files(others, obf_id, salt or parent_id, preserve)
         except ObfuscationRefused as exc:
             log.warning("  obf %s refused: %s", obf_id, exc)
             metrics_obfs.append({"parent": parent_id, "obfuscator": obf_id,
                                  "refused": str(exc)[:600]})
-            _refuse_variant(recorder, run_id, out_dir, obf_id=obf_id, source=exc.new_source,
-                            reason=str(exc)[:600], **refuse)
+            files = getattr(exc, "files", None)
+            _refuse_variant(recorder, run_id, out_dir, obf_id=obf_id,
+                            source=obf.new_source if files is not None else exc.new_source,
+                            reason=str(exc)[:600],
+                            **{**refuse, "extra_file_overrides": {**(obf_overrides or {}), **files}
+                               if files else obf_overrides})
             continue
         except Exception as exc:  # noqa: BLE001
             log.warning("  obf %s skipped: %s", obf_id, exc)
             continue
-        if obf.new_source == source:
+        if obf.new_source == source and not rewritten:
             continue
-        tv = time.monotonic()
-        v = verify_twin(lambda: verify(
-            sandbox, seed, obf.new_source, expect_affected=expect_affected,
-            justification=None if expect_affected else justification,
-            baseline=True, parent_output=parent_benign, vcnp=vcnp), obf_id)
-        vs = round(time.monotonic() - tv, 3)
+        var_overrides = {**(obf_overrides or {}), **rewritten} or None
+        var_refuse = {**refuse, "extra_file_overrides": var_overrides}
+        staged_old: dict[Path, bytes | None] = {}
+        try:
+            # staged inside the try: a write that fails puts back the files already written
+            for rel, text in rewritten.items():
+                dst = sandbox.workdir / rel
+                staged_old[dst] = dst.read_bytes() if dst.exists() else None
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(text)
+            tv = time.monotonic()
+            v = verify_twin(lambda: verify(
+                sandbox, seed, obf.new_source, expect_affected=expect_affected,
+                justification=None if expect_affected else justification,
+                vcnp=vcnp), obf_id)
+            vs = round(time.monotonic() - tv, 3)
+            fixed_reading = (fixed_run(sandbox, seed)
+                             if expect_affected and fixed_run_on and v.admitted
+                             and not getattr(v, "infra_error", None) and v.v_dyn.runnable else None)
+        finally:
+            for path, pristine in staged_old.items():     # the next variant, and the mutants,
+                if pristine is None:                       # start from the program's own files
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(pristine)
         # Docker failed twice: nothing is known about the twin, so it is not
         # recorded as a broken rewrite ("not runnable") but as what happened.
         if getattr(v, "infra_error", None):
@@ -1056,15 +1163,15 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
                                  "detail": v.v_dyn.detail[:600], "verify_s": vs})
             _refuse_variant(recorder, run_id, out_dir, obf_id=obf.obfuscator_id,
                             source=obf.new_source, reason="not runnable",
-                            detail=v.v_dyn.detail[:600], verdict=v, **refuse)
+                            detail=v.v_dyn.detail[:600], verdict=v, **var_refuse)
             continue
-        # The app.py verify() staged is the twin's, so the fixed run fires at it.
+        # The fixed run fired at the twin's program, staged above.
         fixed = FIXED_NA
-        if expect_affected and v.admitted:
-            reading = fixed_run(sandbox, seed)
-            fixed = fixed_state(reading)
-            if not apply_fixed_reading(v, reading):
-                log.warning("  obf %s: the effect also fires on %s", obf_id, seed.library.fixed_version)
+        fixed_rec: dict = {}
+        if fixed_reading is not None:
+            fixed_rec = fixed_run_record(fixed_reading)
+            fixed = fixed_rec.pop("fixed_run")
+            record_fixed_reading(v, fixed_reading)
         vs = round(time.monotonic() - tv, 3)
         sid = fresh_sample_id()
         obf_status = status if v.admitted else VexStatus.under_investigation
@@ -1077,7 +1184,7 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
             poc_py=poc_py, expect_affected=expect_affected,
             justification=None if expect_affected else justification,
             parent_program_id=parent_program_id, transform=obf.obfuscator_id,
-            extra_file_overrides=obf_overrides, store=obf_store,
+            extra_file_overrides=var_overrides, store=obf_store,
             rejection=None if v.admitted else rejmod.verified("obfuscate", v))
         if library is not None:
             progstore.write_library(obf_dir, library[0], vcnp, library[1])
@@ -1100,7 +1207,9 @@ def _emit_obfs(seed, sandbox, parent_id, source, poc_py, status, justification,
         preserved.append(v.admitted)
         metrics_obfs.append({"parent": parent_id, "obfuscator": obf.obfuscator_id,
                              "label_preserved": v.admitted, "verify_s": vs,
-                             "baseline": baseline_state(v), "fixed_run": fixed})
+                             "baseline": baseline_state(v), "fixed_run": fixed, **fixed_rec,
+                             **({"files": ["app.py", *sorted(rewritten)]
+                                 if obf.new_source != source else sorted(rewritten)} if others else {})})
     return preserved
 
 
@@ -1130,6 +1239,20 @@ def _recorded_path(path: Path, anchor: Path | None = None) -> str:
         except ValueError:
             pass
     return str(Path(rel.name))
+
+
+def _reused(reuse_root: Path, seed_id: str, target: str) -> TargetProvenance:
+    """--reuse-app: the provenance of `target`, copied from <reuse_root>/<seed_id>: the
+    record that build's synth sample.json holds for it, unchanged, so the reused
+    program's record is the generating build's (null fields when that build kept none;
+    wiki/decisions/2026-12-03-carry-provenance.md). Where the code came from stays in
+    the attempt's `reused_from` in metrics.json."""
+    sample = progstore.find_program_dir(reuse_root / seed_id, "synth") / progstore.SAMPLE_FILE
+    entry = None
+    if sample.is_file():
+        prov = json.loads(sample.read_text()).get("provenance") or {}
+        entry = (prov.get("synth") or {}).get(target)
+    return TargetProvenance.reused(entry)
 
 
 #: The pyproject.toml the builder gives SYNTH's wrapper M: M declares L, so the
@@ -1245,8 +1368,27 @@ def _freeze_dependencies(seed, stage: Path) -> Path:
     lock = stage / progstore.LOCK_FILE
     lock.write_text(dockersandbox.freeze_cve_image(
         seed.library.purl, seed.library.version, extra_reqs=seed.library.extra_reqs,
-        python_version=seed.library.python_version))
+        python_version=seed.library.python_version, lockfile=seed.library.lockfile))
     return lock
+
+
+def _keep_seed_lock(seed_folder: Path | None, frozen: Path) -> Path | None:
+    """A synthesized v2 seed with no lock of its own keeps the frozen lock of its admitted
+    parent (`frozen`, the build's shared/requirements.lock) beside its seed.yaml, to be
+    committed with it: the next build installs it instead of resolving today
+    (wiki/decisions/2026-12-23-seed-lock.md). An existing lock is never overwritten.
+    Returns the path written, else None."""
+    if seed_folder is None:
+        return None
+    dst = seed_folder / SEED_LOCK_FILE
+    text = frozen.read_text()
+    try:
+        with open(dst, "x") as fh:
+            fh.write(text)
+    except FileExistsError:
+        return None
+    log.info("  seed lock written: %s (commit it with the seed)", dst)
+    return dst
 
 
 def _promote_closure(seed, out_dir: Path, code: Path, lock: Path, deps: Path | None = None):
@@ -1326,7 +1468,7 @@ def _generate_transitive_closure(seed, out_dir: Path, retry_app: int, retry_poc:
                           app_spec=tseed.app) as sb:
             def attempt(pair):
                 (sb.workdir / "poc.py").write_text(pair.poc_py)
-                return verify(sb, tseed, app.app_py, expect_affected=True, baseline=True)
+                return verify(sb, tseed, app.app_py, expect_affected=True)
             sandboxes[:] = [sb]
             yield attempt, (code, lock, deps)
 
@@ -1353,9 +1495,9 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
     was a script has no shared/poc.py and cannot be reused. The closure is COPIED into this run's out_dir and the seed
     retargeted at the copy, exactly like _generate_transitive_closure.
 
-    Nothing was generated in this run, so both targets are recorded as `reused`
-    and named after the dataset they came from (decision 6) -- not as the frozen
-    run's model. Token counts are zero (no new LLM call).
+    Nothing was generated in this run: each target keeps the record of the build
+    that generated it, unchanged (`_reused`); a provided app is `staged`, as a fresh
+    build writes it. Token counts are zero (no new LLM call).
 
     Admission is NOT inherited: the copy is re-verified expect_affected under
     the CURRENT gate. On failure `synth` is None, the copy is removed and `seed`
@@ -1375,11 +1517,13 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
                              src_deps if src_deps.is_dir() else None)
     gen_code = progstore.store_path(out_dir, progstore.STORE_D, "synth") / progstore.CODE_DIR
     app_py = (gen_code / "app.py").read_text()
-    origin = _recorded_path(reuse_root)
+    # A real project is staged from its seed, whatever the reused build recorded.
+    app_prov = (TargetProvenance.staged() if is_provided_app(seed)
+                else _reused(reuse_root, seed.seed_id, TARGET_APP))
     synth = SynthResult(
         app_files={"app.py": app_py}, poc_py=poc_py,
-        per_target={TARGET_APP: TargetProvenance.reused(origin),
-                    TARGET_POC: TargetProvenance.reused(origin)})
+        per_target={TARGET_APP: app_prov,
+                    TARGET_POC: _reused(reuse_root, seed.seed_id, TARGET_POC)})
 
     rec = {"attempt": 0, "ok_synth": True, "admitted": False, "synth_s": 0.0,
            "verify_s": None, "prompt_tokens": 0, "completion_tokens": 0,
@@ -1394,7 +1538,7 @@ def _stage_frozen_closure(seed, out_dir: Path, reuse_root: Path) -> dict:
                           python_version=seed.library.python_version,
                           app_spec=tseed.app) as sb:
             _stage_poc(sb, synth)
-            v = verify(sb, tseed, app_py, expect_affected=True, baseline=True)
+            v = verify(sb, tseed, app_py, expect_affected=True)
     except Exception as exc:  # noqa: BLE001
         rec["verify_s"] = round(time.monotonic() - tv, 3)
         rec["error"] = f"verify: {type(exc).__name__}: {exc}"[:200]
@@ -1421,7 +1565,8 @@ def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None
     the model, so the mutations can be rebuilt on the same parents through
     `vexds build` (#57 review, point 8). Admission is NOT inherited: the copy is
     re-verified expect_affected under the CURRENT gate. Returns the same shape as
-    synth_with_retry; both targets are recorded as `reused` (decision 6)."""
+    synth_with_retry; each target keeps the record of the build that generated it
+    (`_reused`)."""
     frozen = Path(reuse_root) / seed.seed_id
     src_code = progstore.find_program_dir(frozen, "synth") / progstore.CODE_DIR
     src_poc_py = frozen / progstore.SHARED_DIR / "poc.py"
@@ -1436,14 +1581,13 @@ def reuse_affected(seed, sandbox, reuse_root: Path, seed_dir: Path | None = None
         dst = sandbox.workdir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(text)
-    origin = _recorded_path(reuse_root)
     synth = SynthResult(
         app_files=app_files, poc_py=src_poc_py.read_text(),
-        per_target={TARGET_APP: TargetProvenance.reused(origin),
-                    TARGET_POC: TargetProvenance.reused(origin)})
+        per_target={TARGET_APP: _reused(Path(reuse_root), seed.seed_id, TARGET_APP),
+                    TARGET_POC: _reused(Path(reuse_root), seed.seed_id, TARGET_POC)})
     _stage_poc(sandbox, synth)
     t = time.monotonic()
-    v = verify(sandbox, seed, synth.app_py, expect_affected=True, baseline=True)
+    v = verify(sandbox, seed, synth.app_py, expect_affected=True)
     rec = {"attempt": 0, "ok_synth": True, "admitted": v.admitted, "synth_s": 0.0,
            "verify_s": round(time.monotonic() - t, 3), "prompt_tokens": 0,
            "completion_tokens": 0, "error": None, "poc_kind": synth.poc_kind,
@@ -1503,9 +1647,14 @@ def _reused_sample_id(reuse_from: Path | None, seed_id: str, lineage: str) -> st
 
 def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_in, cost_out,
              recorder=None, synthesize: bool = False,
-             reuse_from: Path | None = None) -> dict:
-    seed = load_seed(_seed_path(seed_id))
+             reuse_from: Path | None = None, fixed_run_on: bool = False) -> dict:
+    seed_src = _seed_path(seed_id)
+    seed = load_seed(seed_src)
     out_dir = out_root / seed.seed_id
+    # Where the admitted parent's frozen lock is kept for the next build: the folder of
+    # a synthesized v2 seed without a lock (a provided app brings its own lockfile).
+    lock_home = (seed_src if seed_src.is_dir() and seed.app is None
+                 and seed.library.lockfile is None else None)
     if is_transitive(seed) and seed.app is None and not synthesize and reuse_from is None:
         raise ValueError(f"{seed.seed_id}: a synthetic transitive seed has no app to stage; "
                          "build it with --synthesize or --reuse-app")
@@ -1595,7 +1744,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             return m
 
     sandbox_kwargs = dict(python_version=seed.library.python_version,
-                          extra_reqs=seed.library.extra_reqs)
+                          extra_reqs=seed.library.extra_reqs, lockfile=seed.library.lockfile)
     if has_app:
         # app: mode — stage the pinned closure; no synth (the affected sample IS
         # the staged/synthesized app.py, a faithful transitive fixture).
@@ -1621,36 +1770,31 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         attempts = sr["attempts"]
         n_attempts = len(attempts)
         # The admitted parent came from an earlier build (--reuse-app): a rejection of it
-        # below (fixed run, comment strip) is rej_reused, as the gate's own is.
+        # below (the comment strip) is rej_reused, as the gate's own is.
         reused_parent = bool(attempts and attempts[-1].get("reused_from"))
         m["synth"] = _synth_block(attempts, synth, cost_in, cost_out)
 
-        # The fixed run (#34): the admitted parent must not fire with the library at
-        # its fixed version. Checked once, on the final parent; a parent that still
-        # fires is rejected with its whole lineage (no mutants, no obfuscations)
-        # and no new SYNTH attempt is made (Jawed, 2026-10-13).
+        # The PoC must be in the workdir from here on: a sandbox opened over a closure
+        # starts without one, so a transitive seed's fixed run always read "clean" (#42
+        # review), and the mutants and obfuscations need it too.
         if synth is not None:
-            # The PoC must be in the workdir for the fixed run too: a sandbox opened
-            # over a closure starts without one, so a transitive seed's fixed run
-            # always read "clean" (#42 review).
             _stage_poc(sandbox, synth)
+        # The fixed run (#34), off by default and recorded only (#186, Jawed 2026-12-17):
+        # the fixed-release run no longer decides admission; `vexds audit fixed` audits
+        # the admitted PoCs on a stored build. With --fixed-run, the final parent's reading
+        # goes into metrics.json and its verdict, and nothing is rejected for it.
+        if synth is not None and fixed_run_on:
             reading = fixed_run(sandbox, seed)
-            m["fixed_run"] = fixed_state(reading)
-            log.info("  fixed run: %s", m["fixed_run"])
-            if not apply_fixed_reading(aff, reading):
-                reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
-                                    synth, dbmod.verdict_summary(aff), cause=rejmod.FIXED_RUN,
-                                    blamed=rejmod.BLAMED_BY_CAUSE[rejmod.FIXED_RUN],
-                                    reused=reused_parent)
-                log.error("  REJECTED by the fixed run: the effect also fires on %s; "
-                          "no samples", seed.library.fixed_version)
-                mark_rejected_by_fixed_run(m)
-                synth = None
+            m.update(fixed_run_record(reading))
+            record_fixed_reading(aff, reading)
+            log.info("  fixed run (recorded): %s%s%s", m["fixed_run"],
+                     f" on {m['fixed_run_installed']}" if m.get("fixed_run_installed") else "",
+                     f" ({m['fixed_run_reason']})" if m.get("fixed_run_reason") else "")
 
         # P12: a synthetic parent loses SYNTH's comments once admitted, before it is
         # archived, mutated and obfuscated (strip_synthetic_parent). A staged app (a
         # real project, a hand-written fixture) keeps its own. A strip that changes
-        # the program refuses the seed, as the fixed run does.
+        # the program refuses the seed.
         if synth is not None and not is_provided_app(seed) and (pre_sr is not None or not has_app):
             # A docstring removed re-verifies the parent over the stripped program
             # (reverify_stripped_parent); its verdict becomes the parent's. `synth`
@@ -1664,7 +1808,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                              strip.comments, strip.docstrings)
                 install_stripped_m(sandbox, seed, strip.changed)
                 if strip.docstrings:
-                    aff = reverify_stripped_parent(sandbox, seed, strip, m)
+                    aff = reverify_stripped_parent(sandbox, seed, strip, m, fixed_run_on)
                 synth = strip.synth
             except CommentStripRefused as exc:
                 reject_by_fixed_run(out_dir, attempts[-1]["attempt"] if attempts else 0,
@@ -1679,7 +1823,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                 synth = None
 
         if synth is None:
-            if m.get("fixed_run") != "fires" and not m["synth"].get("rejected_by"):
+            if not m["synth"].get("rejected_by"):
                 log.error("  SYNTH FAILED after %d attempts; no samples", n_attempts)
             m["wall_s"] = round(time.monotonic() - t_seed, 3)
             m["counts"] = {"affected": 0, "not_affected": 0, "held_out": 0,
@@ -1689,11 +1833,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             return m
 
         # ---- open the DB run now that Synth admitted a program ----
-        # (The PoC is already in the workdir, staged before the fixed run; it serves
+        # (The PoC is already in the workdir, staged after SYNTH admitted it; it serves
         # the affected program, every mutant and every obfuscation.)
         progstore.write_shared(out_dir, seed, poc_py=synth.poc_py)
         if seed.app is None:
             _freeze_dependencies(seed, out_dir / progstore.SHARED_DIR)
+        _keep_seed_lock(lock_home, out_dir / progstore.SHARED_DIR / progstore.LOCK_FILE)
         if seed.app is not None and seed.app.deps:
             _write_closure_manifests(seed, out_dir)
         if recorder is not None:
@@ -1721,11 +1866,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
         _emit_obfs(seed, sandbox, aff_id, synth.app_py, synth.poc_py,
                    VexStatus.affected, None, out_dir, synth, m["obfuscations"],
                    recorder=recorder, run_id=run_id, parent_program_id=synth_pid,
-                   parent_benign=parent_output(aff),
-                   salt=_reused_sample_id(reuse_from, seed.seed_id, "synth"))
+                   salt=_reused_sample_id(reuse_from, seed.seed_id, "synth"),
+                   fixed_run_on=fixed_run_on)
 
         # ---- status-changing mutations + their obfuscations ----
-        # Transitive (P->M->L) seeds mutate the WRAPPER file M, not app.py. Cache
+        # Transitive (P->M->L) seeds with M in the workdir mutate the WRAPPER file M, not
+        # app.py (VCCA excepted: P's call of M.f). Cache
         # M's pristine (rel_path, content) so every mutation transforms a clean
         # copy; each mutant stages its mutated M into the shared sandbox workdir
         # for verification and RESETS it afterwards (see the finally below).
@@ -1747,10 +1893,10 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
             ("requirements.lock", _manifest_path.read_text())
             if _manifest_path.is_file() else None
         )
-        # What the admitted parent's benign run recorded at the sink (D5) and the
-        # files it took (D6): VCCA builds its constants from them.
-        sink_calls = parent_sink_calls(aff)
-        sink_files = parent_sink_files(sink_calls, sandbox.workdir)
+        # The arguments of c_P in the admitted parent's harmless run, and the copies of its
+        # file and loopback-URL arguments (D6/P8): VCCA builds its constants from them.
+        c_p_calls = parent_c_p_calls(aff, seed)
+        c_p_files = parent_c_p_files(c_p_calls, sandbox.workdir)
         # The forms the seed refuses by design (its `skip:`, its profile's `none`), each
         # with why, beside the ones refused while mutating (#109).
         for j, reason in seed.mutation_skips.items():
@@ -1774,7 +1920,7 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     mut = apply_mutation_files(
                         seed, spec, app_pristine, app_sites,
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, sink_files=sink_files, installed=installed,
+                        c_p_calls=c_p_calls, c_p_files=c_p_files, installed=installed,
                         cnp_call_only=calls_only)
                     # Which files the mutant rewrote, for the per-app table (#109).
                     entry["files"] = sorted(r for r in mut.file_overrides if r in app_pristine)
@@ -1784,12 +1930,12 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                     mut = apply_mutation_transitive(
                         seed, spec, synth.app_py, wrapper_pristine[1], wrapper_pristine[0],
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, sink_files=sink_files, installed=installed)
+                        c_p_calls=c_p_calls, c_p_files=c_p_files, installed=installed)
                 else:
                     mut = apply_mutation(
                         synth.app_py, spec, seed,
                         manifest=progstore.build_manifest(seed, sandbox.workdir),
-                        sink_calls=sink_calls, sink_files=sink_files, installed=installed)
+                        c_p_calls=c_p_calls, c_p_files=c_p_files, installed=installed)
                 # CNP verifies in an image without the library, VCNP in one with the
                 # rewritten library files (the mutation names what changes).
                 if mut.uninstall:
@@ -1829,15 +1975,14 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                         staged_new.append(dst)
                     elif dst not in staged_old:
                         staged_old[dst] = dst.read_bytes()
-                    if isinstance(content, bytes):
+                    if isinstance(content, bytes):       # a VCCA mutant's shipped file (D6/P8)
                         dst.write_bytes(content)
                     else:
                         dst.write_text(content)
             try:
                 tv = time.monotonic()
                 na = verify(vsandbox, seed, mut.new_source, expect_affected=False,
-                            justification=spec.target_justification,
-                            baseline=True, parent_output=parent_output(aff), vcnp=mut.vcnp)
+                            justification=spec.target_justification, vcnp=mut.vcnp)
                 entry["verify_s"] = round(time.monotonic() - tv, 3)
                 entry["admitted"] = na.admitted
                 entry["fixed_run"] = FIXED_NA
@@ -1883,7 +2028,6 @@ def run_seed(seed_id: str, out_root: Path, retry_app: int, retry_poc: int, cost_
                                extra_overrides=mut_overrides, vcnp=mut.vcnp,
                                library=((mut.library_files, installed["site"])
                                         if mut.library_files else None),
-                               parent_benign=parent_output(aff),
                                salt=_reused_sample_id(reuse_from, seed.seed_id, mut_dir.name))
             finally:
                 for added in staged_new:
@@ -1990,6 +2134,10 @@ def aggregate(per_seed: list[dict], cost_in, cost_out) -> dict:
             "synth_attempts": synth_attempts, "mut_applied": mut_applied,
             "obf_attempted": obf_attempted, "obf_refused": obf_refused,
         },
+        # The parents the fixed run ran on (`--fixed-run`): no effect, effect, or no
+        # reading and why; recorded only (#186).
+        "fixed_run": fixed_run_summary([(m["seed_id"], m.get("fixed_run"), m.get("fixed_run_reason"))
+                                        for m in per_seed]),
         "synth_retries_to_first_affected": {
             "per_seed": {m["seed_id"]: m["synth"]["retries_to_first_affected"] for m in per_seed},
             "max": max(retries) if retries else None,
@@ -2042,6 +2190,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--cost-out", type=float, default=DEFAULT_COST_OUT)
     ap.add_argument("--db", dest="use_db", default=True, action=argparse.BooleanOptionalAction,
                     help="Materialize program bytes + index every sample in <out>/vexds.db (default on; --no-db to skip).")
+    ap.add_argument("--fixed-run", dest="fixed_run_on", default=False,
+                    action=argparse.BooleanOptionalAction,
+                    help="Also fire each admitted affected parent's PoC (and its affected "
+                         "variants') with the library at its fixed version, and record the "
+                         "reading in metrics.json (default off). It never rejects: the "
+                         "fixed-release run is an audit, `vexds audit fixed` (#186).")
     ap.add_argument("--temperature", type=float, default=None,
                     help="SYNTH sampling temperature for both backends (default: each "
                          "backend's own; recorded per target in sample.json)")
@@ -2079,13 +2233,12 @@ def main(argv: list[str] | None = None) -> None:
     taken = [s.seed_id for s in loaded if (args.out / s.seed_id).exists()]
     if taken:
         ap.error(f"already built into {args.out}: {', '.join(taken)}; use a fresh --out")
-    # library_reach is decisive unless the probe catalogue excepts the seed, so a
-    # seed that does not say where to look would have every affected run rejected.
-    unmeasurable = [f"{s.seed_id} (set {', '.join(missing)}, or list it under "
-                    "`exceptions: library_reach:` in resources/probes.yaml)"
-                    for s in loaded if (missing := library_reach_missing(s))]
-    if unmeasurable:
-        ap.error("cannot measure library reach for: " + "; ".join(unmeasurable))
+    # V_dyn checks the seed's chain (api_c -> F_c -> H_c -> effect): a seed whose chain
+    # is incomplete would have every sample refused (chain_incomplete), so it is
+    # refused here, before anything runs.
+    incomplete = [problem for s in loaded if (problem := chain_problem(s))]
+    if incomplete:
+        ap.error("the chain cannot be checked (chain_incomplete): " + "; ".join(incomplete))
 
     # One shared SQLite index for the whole run: seeds/runs/programs/verdicts/
     # samples land in <out>/vexds.db; each program's code and sample.json live
@@ -2104,7 +2257,8 @@ def main(argv: list[str] | None = None) -> None:
                 per_seed.append(run_seed(sid, args.out, args.retry_app, args.retry_poc,
                                          args.cost_in, args.cost_out, recorder=recorder,
                                          synthesize=args.synthesize,
-                                         reuse_from=args.reuse_app))
+                                         reuse_from=args.reuse_app,
+                                         fixed_run_on=args.fixed_run_on))
             except Exception as exc:  # noqa: BLE001
                 log.exception("seed %s crashed: %s", sid, exc)
                 per_seed.append({"seed_id": sid, "synth": {}, "mutants": [], "obfuscations": [],

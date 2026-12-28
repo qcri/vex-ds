@@ -1,7 +1,8 @@
 """VEX-DS: a framework that generates VEX-justification-labelled vulnerability datasets."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 # Docker images built by the framework carry this suffix, so images built by a
-# different framework version (e.g. the v3 checkout) are never reused by mistake.
+# different framework version (e.g. the v3 checkout) are never reused by mistake. Bump
+# __version__ when what the images install changes (0.2.1: coverage.py left them, #189).
 IMAGE_VERSION = "v" + __version__.replace(".", "-")
