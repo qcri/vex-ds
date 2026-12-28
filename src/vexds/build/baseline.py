@@ -86,6 +86,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -1589,7 +1590,10 @@ def run_seed_full(seed_id: str, out_root: Path, *, model: str, tries: int = TRIE
                 if not transitive:
                     return None
                 w = agent.wrapper
-                files = {"app.py": f"import {w}\n", f"{w}/__init__.py": ""}
+                # A line that changes on every call: the stand-in's image is keyed on the
+                # wrapper's hash, so a fixed one would be found from an earlier call (or run)
+                # and not built (#200 review, follow-up).
+                files = {"app.py": f"import {w}\n", f"{w}/__init__.py": f"# control {uuid.uuid4().hex}\n"}
                 try:
                     code, clock, deps = R._stage_closure(seed, stage_root / "control", files, lock)
                     with open_sb(R._retarget(seed, code, clock, deps)):
