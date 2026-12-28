@@ -715,6 +715,10 @@ def full(tmp_path, monkeypatch):
                 if "/control/" in str(seed.app.source):
                     box.setdefault("controls", 0)
                     box["controls"] += 1
+                    d = Path(seed.app.deps)
+                    d = d if d.is_absolute() else tmp_path / d
+                    box.setdefault("control_deps", []).append(
+                        {p.relative_to(d).as_posix(): p.read_text() for p in d.rglob("*") if p.is_file()})
                     if control_error:
                         raise control_error
                 elif errors is not None:
@@ -875,6 +879,17 @@ def test_full_transitive_a_closure_that_does_not_install_uses_the_try(full):
     assert B.NOT_INSTALLABLE in runner.prompts[1] and "pip said:\nimage build failed" in runner.prompts[1]
     assert o.metrics["synth"]["attempts"][0]["error"].startswith("stage: ")
     assert box["controls"] == 2                        # one control per uninstallable try
+
+
+def test_full_transitive_each_control_build_stages_a_new_stand_in(full):
+    """#200 review follow-up: the stand-in wrapper changes on every control build, so its
+    image (keyed on the wrapper's hash) is built each time, not found from an earlier one."""
+    o, runner, verified, out, box = full(
+        [write_files({"app.py": F_T_APP, "config_ingest/__init__.py": F_M, "poc.py": GOOD_POC}),
+         write_files({"config_ingest/__init__.py": F_M + "# 2\n"})],
+        [], seed_id=T_SEED_ID, tries=2, sandbox_error=RuntimeError("image build failed: V's log"))
+    a, b = box["control_deps"]
+    assert a.keys() == b.keys() and a != b
 
 
 def test_full_a_failed_naming_step_ends_the_seed_as_error(full):
