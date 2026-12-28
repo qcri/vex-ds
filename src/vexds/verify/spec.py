@@ -1138,7 +1138,7 @@ def v_spec(
     if justification == VexJustification.component_not_present:
         # Three conjuncts. The manifest must STILL declare the library: the sample
         # is "declared but not deployed" (uninstall_from_image; its absence from
-        # the image is V_dyn's `component_absent`), and a manifest without it
+        # the image is V_dyn's Lib ∉ E(P)), and a manifest without it
         # would make the sample test nothing (wiki/concepts/mutation-cnp.md). The
         # two structural ones keep the program runnable and honest about it, so a
         # CNP mutant is never admitted merely because it crashed on import.

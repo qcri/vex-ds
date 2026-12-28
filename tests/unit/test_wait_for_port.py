@@ -93,7 +93,7 @@ def test_v_dyn_waits_for_the_port_as_long_as_the_seed_says(tmp_path, monkeypatch
     monkeypatch.setattr(dyn, "wait_for_port", fake_wait)
     sb = Sandbox(library_purl="pkg:pypi/x", library_version="1", venv_dir=Path(sys.prefix), workdir=tmp_path)
     with pytest.raises(_Stop):
-        dyn.v_dyn(sb, seed, expect_reached=True)
+        dyn.v_dyn(sb, seed, cls="affected")
     assert seen == [42.0]
 
 

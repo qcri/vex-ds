@@ -1,8 +1,8 @@
 """A PoC that builds its payload with the seed library (a native load, allowed) whose request
 then never reaches the library: not "the script acted itself" (featurebyte, #150).
 
-featurebyte's 3 rejected attempts had `poc_client` failed with `n_violations: 0`,
-`allowed_native: pyarrow` and no app exec; blame and feedback treated that as the script
+featurebyte's 3 rejected attempts had the PoC client check failed with no action of the
+script's own, the allowed native load `pyarrow` and no code execution in the app; blame and feedback treated that as the script
 causing the effect, so every retry was told "must not cause the effect itself" instead of
 what the app answered.
 """
@@ -15,31 +15,27 @@ import pytest
 
 from vexds.build import feedback as fb
 from vexds.build import run
+from vdyn_fakes import run_obs, v_dyn as fake_v_dyn
 
 SEED = SimpleNamespace(seed_id="x", cve=SimpleNamespace(location=SimpleNamespace(fq_call="ipc.open_stream")))
 REJECTED_422 = ('HTTP Error 422: {"detail":[{"loc":["body"],'
                 '"msg":"Either feature_clusters or feature_list_id must be set"}]}')
+#: featurebyte: the seed library loaded native code in the PoC (allowed), and P showed no
+#: code execution from it, so Client(PoC) fails with no action of the PoC's own.
+NATIVE = [{"allowed_native": "None", "library": "pyarrow"}]
 
 
-def _client(**evidence):
-    return SimpleNamespace(measured=True, triggered=False, evidence=evidence)
-
-
-def _v(client, *, effect=False, output=None):
-    readings = {"poc_client": client}
+def _v(client: bool | None, actions=(), *, effect=False, output=None):
+    x_a = run_obs("x_a", eff=["fs_region"] if effect else [], client=client, poc_actions=actions)
     return SimpleNamespace(
         v_spec=SimpleNamespace(ok=True), v_stat=SimpleNamespace(ok=True), v_stat_required=False,
         admitted=False,
-        v_dyn=SimpleNamespace(runnable=True, side_effect_observed=effect, detail="",
-                              app_output=dict(output or {}), probe=lambda name: readings.get(name)))
-
-
-FEATUREBYTE = dict(finished=True, n_violations=0, violations=[],
-                   allowed_native=[{"native": "None", "library": "pyarrow"}], app_exec_events=[])
+        v_dyn=fake_v_dyn(ok=False, failed=[("x_a", "Client" if effect and client is False
+                                             else "Pass_eps")], x_a=x_a, app_output=output))
 
 
 def test_a_payload_built_with_the_library_that_never_worked_is_told_what_the_app_said():
-    v = _v(_client(**FEATUREBYTE), output={"answer": REJECTED_422})
+    v = _v(False, NATIVE, output={"answer": REJECTED_422})
     assert run.blame(v) == "poc"
     text = fb.retry_feedback(v, "poc", SEED)
     assert text.startswith(fb.EFFECT_DID_NOT_APPEAR)
@@ -47,27 +43,13 @@ def test_a_payload_built_with_the_library_that_never_worked_is_told_what_the_app
     assert "feature_list_id" in text
 
 
-@pytest.mark.parametrize("evidence", [
-    dict(n_violations=1, violations=[{"event": "open", "target": "/w/x"}]),
-    # a violation beside the allowed load still counts
-    dict(FEATUREBYTE, n_violations=1, violations=[{"event": "os.system", "target": "touch"}]),
-    # a reading recorded before n_violations existed: as before
-    dict(),
+@pytest.mark.parametrize("actions", [
+    [{"event": "open", "target": "/w/x"}],
+    # an action beside the allowed load still counts
+    NATIVE + [{"event": "os.system", "target": "touch"}],
 ])
-def test_a_script_that_acted_itself_is_still_told_so(evidence):
-    v = _v(_client(**evidence))
-    assert run.blame(v) == "poc"
-    assert fb.retry_feedback(v, "poc", SEED).startswith(fb.POC_CAUSED_EFFECT)
-
-
-def test_app_side_execution_beside_the_load_stays_the_scripts():
-    v = _v(_client(**dict(FEATUREBYTE, app_exec_events=[{"event": "pickle.find_class"}])))
-    assert run.blame(v) == "poc"
-    assert fb.retry_feedback(v, "poc", SEED).startswith(fb.POC_CAUSED_EFFECT)
-
-
-def test_a_null_n_violations_does_not_crash_blame_or_feedback():
-    v = _v(_client(**dict(FEATUREBYTE, n_violations=None)))
+def test_a_script_that_acted_itself_is_still_told_so(actions):
+    v = _v(False, actions)
     assert run.blame(v) == "poc"
     assert fb.retry_feedback(v, "poc", SEED).startswith(fb.POC_CAUSED_EFFECT)
 
@@ -78,24 +60,18 @@ def test_poc_acted_itself_is_exported():
 
 def test_an_effect_beside_the_load_stays_the_scripts():
     # native code in the script could have written the effect without an audit event
-    v = _v(_client(**FEATUREBYTE), effect=True)
+    v = _v(False, NATIVE, effect=True)
     assert run.blame(v) == "poc"
     assert fb.retry_feedback(v, "poc", SEED).startswith(fb.POC_CAUSED_EFFECT)
 
 
-@pytest.mark.parametrize("reading,effect,acted", [
-    (None, False, False),
-    (SimpleNamespace(measured=True, triggered=True, evidence={}), False, False),
-    (SimpleNamespace(measured=False, triggered=False, evidence={}), False, False),
-    (_client(**FEATUREBYTE), False, False),
-    (_client(**FEATUREBYTE), True, True),
-    (_client(n_violations=2), False, True),
-    (SimpleNamespace(measured=True, triggered=False), False, True),   # no evidence attribute
-    # the app ran code from the library: not a payload that never worked (#164 review)
-    (_client(**dict(FEATUREBYTE, app_exec_events=[{"event": "os.system", "via_lib": True}])),
-     False, True),
-    # a stored null n_violations: as a missing one, no TypeError (#164 review)
-    (_client(**dict(FEATUREBYTE, n_violations=None)), False, True),
+@pytest.mark.parametrize("client,actions,effect,acted", [
+    (None, [], False, False),               # Client not measured
+    (True, [], False, False),               # the PoC stayed a client
+    (True, NATIVE, True, False),            # the load, and P ran code from Lib: Client holds
+    (False, NATIVE, False, False),          # the load, no execution in P, no effect
+    (False, NATIVE, True, True),            # ... with an effect: the script's
+    (False, [{"event": "os.system", "target": "id"}], False, True),
 ])
-def test_poc_acted_itself(reading, effect, acted):
-    assert fb.poc_acted_itself(reading, effect) is acted
+def test_poc_acted_itself(client, actions, effect, acted):
+    assert fb.poc_acted_itself(_v(client, actions, effect=effect).v_dyn) is acted

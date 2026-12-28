@@ -4,6 +4,8 @@ readers that must understand both the new and the old provenance shape
 
 from __future__ import annotations
 
+from vdyn_fakes import v_dyn as fake_v_dyn
+
 import json
 from pathlib import Path
 
@@ -14,7 +16,6 @@ from vexds.build.writer import fresh_sample_id, make_sample, write_sample
 from vexds.evaluate.metrics import rq1
 from vexds.spec.models import Seed, VexStatus
 from vexds.store import progstore
-from vexds.verify.dyn import VDynResult
 from vexds.verify.gate import VerdictBreakdown
 from vexds.verify.spec import VSpecResult
 from vexds.verify.stat import VStatResult
@@ -28,8 +29,7 @@ def _breakdown() -> VerdictBreakdown:
     return VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=True, location_reached=True, side_effect_observed=True,
-                         runnable=True, server_exit_code=0, duration_s=0.1, detail="dyn"),
+        v_dyn=fake_v_dyn(ok=True, detail="dyn"),
     )
 
 
@@ -64,6 +64,25 @@ def test_a_reused_app_is_llm_written_code_not_a_fixture():
               "poc": {"prompt_id": "reused", "model": None, "from": "ds"}}
     s = _sample(reused)
     assert s.provenance.origin == "llm" and s.provenance.synth == reused
+
+
+def test_a_provided_app_is_a_fixture_whatever_its_entry_says():
+    """A real project a transitive --reuse-app build recorded as `reused` was written
+    `origin: llm` (writer.py, M7 of the 2026-12-03 paper review): never again."""
+    tseed = Seed.model_validate(yaml.safe_load(
+        (REPO / "tests/fixtures/seeds/pyyaml_cve_2020_14343_transitive.yaml").read_text()))
+    reused = {"app": {"prompt_id": "reused", "model": None, "from": "ds"},
+              "poc": {"prompt_id": "reused", "model": None, "from": "ds"}}
+
+    def origin(seed):
+        return make_sample(seed=seed, sample_id=fresh_sample_id(), program_source="x = 1\n",
+                           poc_py="print(1)\n", status=VexStatus.affected, justification=None,
+                           breakdown=_breakdown(), synth=reused).provenance.origin
+
+    assert origin(tseed) == "llm"                         # SYNTH's closure: generated code
+    provided = tseed.model_copy(deep=True)
+    provided.app.consumer = "provided"
+    assert origin(provided) == "fixture"
 
 
 def test_the_poc_section_describes_the_script():

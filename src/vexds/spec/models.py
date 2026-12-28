@@ -111,6 +111,34 @@ def harmful_calls_problem(harmful_calls, vulnerable_functions: list, where: str)
     return None
 
 
+#: How a sink in `sink_functions` is reached (decision page 2026-12-28-sink-functions).
+#: `call`: the root cause calls it, so a root-cause call is on the stack when the harmful
+#: call runs (only those hits count); `later`: the root cause stores state that the sink
+#: uses afterwards, e.g. in a later request (mlflow-like), so any hit counts.
+SINK_REACHED = ("call", "later")
+
+
+def sink_functions_problem(sink_functions: list, harmful_calls, vulnerable_functions: list,
+                           reached: str, where: str) -> str | None:
+    """Why `sink_functions` (at `where`) and `reached` do not go with the rest of the sink
+    (None when they do). The sink's own functions hold the harmful calls when the sink lies
+    outside the root cause: they need the root cause it is reached from, and the names of
+    the calls to look for in them (`entry` means entering a root cause, so it has no sink
+    functions)."""
+    if not sink_functions:
+        if reached != "call":
+            return (f"{where} is empty but the sink's reached is {reached!r}: `later` is for a "
+                    "sink in its own functions, outside the root cause")
+        return None
+    if not vulnerable_functions:
+        return (f"{where} is set but there are no vulnerable_functions: the sink is reached "
+                "from the root cause")
+    if harmful_calls is None or isinstance(harmful_calls, str):
+        return (f"{where} is set, so harmful_calls must list the calls to look for in them "
+                f"(not {harmful_calls!r})")
+    return None
+
+
 class VulnLocation(BaseModel):
     module: str
     symbol: str
@@ -136,7 +164,7 @@ class VulnLocation(BaseModel):
     # call to `fq_call` -- the alias tells V_spec "this wrapper call IS the sink
     # site", so its dead-guard / constant-arg / presence postconditions are checked
     # right there on app.py without going interprocedural. It is an ASSERTION (the
-    # seed claims the wrapper reaches the sink); V_dyn's coverage proves the reach.
+    # seed claims the wrapper reaches the sink); V_dyn's chain trace proves the reach.
     #   e.g. reach_via: ["RichPromptTemplate.format"]  # -> banks.Prompt.text
     reach_via: list[str] = Field(default_factory=list)
     # transitive (a V_stat/admission concern): when True, V_stat's CodeQL engine
@@ -155,17 +183,28 @@ class VulnLocation(BaseModel):
     # The calls inside `vulnerable_functions` where the harm happens (schema v2
     # `sink.harmful_calls`, #143 review, Jawed 2026-11-19): each the callee's dotted
     # text as the library's code writes it (`jinja2.Template`). A VCCA mutant's
-    # harmless run must execute the line of one of them (`vulnerable_function_reached`):
+    # harmless run must execute the line of one of them (H_c ∩ Exec on x_h, Table 2):
     # entering the function is not enough (titiler: `_process_gen` entered with
     # `gens=[]`, its jinja2.Template never runs). `entry`: the harm runs on every
     # path through the function, so entering it is the test. None with
     # vulnerable_functions listed: VCCA is refused at mutation (no silent fallback).
     harmful_calls: list[str] | str | None = None
+    # Where `harmful_calls` are when the sink lies outside the root cause: the functions
+    # holding them (schema v2 `sink.sink_functions`; the sink-below and three-function chains
+    # of #190, decision page 2026-12-28-sink-functions). Empty: they are looked for in
+    # vulnerable_functions, as before.
+    sink_functions: list[LibraryFunction] = Field(default_factory=list)
+    # How that sink is reached (`SINK_REACHED`, schema v2 `sink.reached`): `call`, only its
+    # hits with a root-cause call on the stack count; `later`, any hit.
+    sink_reached: Literal["call", "later"] = "call"
 
     @model_validator(mode="after")
     def _harmful_calls_valid(self):
-        problem = harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
-                                        "cve.location.harmful_calls")
+        problem = (harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
+                                         "cve.location.harmful_calls")
+                   or sink_functions_problem(self.sink_functions, self.harmful_calls,
+                                             self.vulnerable_functions, self.sink_reached,
+                                             "cve.location.sink_functions"))
         if problem:
             raise ValueError(problem)
         return self
@@ -192,6 +231,21 @@ class VulnLocation(BaseModel):
         return v
 
 
+class FixedCommit(BaseModel):
+    """A fix that is a commit, not a PyPI release: the fixed image installs the library
+    as `<dist> @ git+<repo>@<commit>` (Jawed, 2026-12-10; x.js, arXiv 2610.18585
+    §3.2.2, uses the patching commit when no patched release is named). The full hash,
+    so the install and the image tag name one tree."""
+    model_config = {"extra": "forbid"}
+    repo: str = Field(pattern=r"^https://[^\s@#?]+$")       # e.g. https://github.com/owner/project
+    commit: str = Field(pattern=r"^[0-9a-f]{40}$")
+
+    @property
+    def ref(self) -> str:
+        """What the fixed run installs and records: `git+<repo>@<commit>`."""
+        return f"git+{self.repo}@{self.commit}"
+
+
 class Library(BaseModel):
     purl: str
     version: str
@@ -215,10 +269,32 @@ class Library(BaseModel):
     # fix (ply, snorkel, terminal-controller, ai-prompter): the check is recorded
     # as unavailable, not blocking (#42 review, 2026-10-14).
     fixed_version: str | None = None
+    # The fix as a commit, when no fixed release is on PyPI (templated_dictionary's
+    # 1.4.1): the fixed run installs it instead. Never with fixed_version.
+    fixed_commit: FixedCommit | None = None
     # Where `cve.location.vulnerable_functions` was read from: the release or commit
     # that fixes the CVE, or "none" (schema v2 `library.upstream_fix`). Required with
     # a non-empty list.
     upstream_fix: str | None = None
+    # The seed's own frozen closure (`<seed folder>/requirements.lock`, set by the v2
+    # loader for a synthesized seed), repo-relative or absolute like `app.lockfile`.
+    # The per-CVE image installs it with --no-deps instead of resolving today; None
+    # (no lock yet) resolves as before, and the build then writes one
+    # (wiki/decisions/2026-12-23-seed-lock.md).
+    lockfile: str | None = None
+
+    @model_validator(mode="after")
+    def _one_fixed_form(self):
+        if self.fixed_version and self.fixed_commit:
+            raise ValueError("library: fixed_version and fixed_commit both set; the fixed run "
+                             "installs one, so give the release or the commit")
+        return self
+
+    @property
+    def fixed_install(self) -> str | None:
+        """What the fixed run installs: the fixed release, else `git+<repo>@<commit>`, else
+        None (no fixed run)."""
+        return self.fixed_version or (self.fixed_commit.ref if self.fixed_commit else None)
 
 
 class AppSpec(BaseModel):
@@ -367,19 +443,18 @@ class SynthSpec(BaseModel):
 
 
 class VDynSpec(BaseModel):
-    # Where V_dyn checks the location was reached. Defaults: the generated app's
-    # handler (P5 of the alignment review); seeds that point into the library
-    # (pyyaml: `load` in `yaml/__init__.py`) keep setting them.
-    location_filename_substring: str = "app.py"
-    location_function_name: str = "do_POST"
+    # What V_dyn traces is the seed's chain (`cve.location`: fq_call, vulnerable_functions,
+    # harmful_calls; verify/chain/seedchain.py). Keys older seed files still carry
+    # (`location_filename_substring`, `location_function_name`, `library_reach_file`,
+    # `side_effect_path`, `canary_port`) are ignored.
     timeout_seconds: int = 10
     # How long V_dyn waits for an http app to bind its port (the wait ends at once if
     # the app exits). 8 s fits every generated seed; a staged real app that imports
-    # torch/transformers/gradio under coverage sets more (#104 review). The container
+    # torch/transformers/gradio sets more (#104 review). The container
     # envelopes grow by the excess, per launch (gate.start_wait_extra_s).
     start_timeout_seconds: float = 8.0
-    # Which KIND of effect the exploit has. Where it is looked for is the probe
-    # catalogue's (resources/probes.yaml), the same for every seed (P5 of the
+    # Which KIND of effect the exploit has. Where it is looked for is V_dyn's effect
+    # channel's (verify/chain/effects.py), the same for every seed (P5 of the
     # alignment review): the seed names no path and no port.
     #   "filesystem"  (default): a new file in the watched directory (`fs_region`).
     #   "ssrf_canary": an outbound request to an internal-only service (CWE-918),
@@ -388,27 +463,17 @@ class VDynSpec(BaseModel):
     #                 isolated netns is what makes it a sound internal-only
     #                 witness (nothing else can reach it).
     #   "file_read":  the app reads a file it should not (a path traversal or a URI
-    #                 scheme that reads, #98). V_dyn creates the catalogue's file
-    #                 before launch; the app's audit hook records an `open` of it
-    #                 made from inside the seed library (`file_read_canary`).
-    # The old per-seed `side_effect_path` and `canary_port` keys are ignored when
-    # a seed file still carries them.
-    witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
-    # Where the CVE'd package's OWN vulnerable code is, so V_dyn can tell whether
-    # the run executed it (vs. the app re-implementing the sink locally): the
-    # `library_reach` probe. That probe is decisive for the affected direction of
-    # every seed except those the probe catalogue lists under
-    # `exceptions: library_reach:` (resources/probes.yaml), which keep it recorded
-    # only. The probe menu decides, not the seed (Jawed, 2026-10-14).
-    #   library_reach_file:     path substring identifying the package source
-    #                           (e.g. "docling_core", "yaml/__init__.py").
-    #   library_reach_function: the real in-library vulnerable function name
-    #                           inside that file (e.g. "load_from_yaml").
-    # A seed may load without them (a harvester draft must load), but
-    # `vexds build` refuses a seed that needs them and names neither
-    # (`registry.library_reach_missing`): every affected run would read "not
-    # reached" and be rejected.
-    library_reach_file: str | None = None
+    #                 scheme that reads, #98). V_dyn creates the file before launch;
+    #                 the tracer's audit hook records an `open` of it made from
+    #                 inside the seed library (`file_read_canary`).
+    #   "file_delete": the app deletes a file it should not (gitpython CVE-2026-44243,
+    #                 Jawed 2026-12-21). V_dyn plants a marker file before launch; the
+    #                 effect is its absence after the run, timed by the tracer's audit
+    #                 event that removed it.
+    witness: Literal["filesystem", "ssrf_canary", "file_read", "file_delete"] = "filesystem"
+    # The real in-library function the sink leads to (e.g. "load_from_yaml"): the PoC
+    # prompt's library context shows its source (build/context.py). V_dyn does not
+    # read it.
     library_reach_function: str | None = None
 
     @model_validator(mode="before")
@@ -421,8 +486,8 @@ class VDynSpec(BaseModel):
             data = {k: v for k, v in data.items() if k != "require_library_reach"}
             if not (info.context or {}).get("stored"):
                 warnings.warn(
-                    "verification.v_dyn.require_library_reach is ignored: the probe "
-                    "catalogue decides (resources/probes.yaml `exceptions:`)",
+                    "verification.v_dyn.require_library_reach is ignored: V_dyn checks the "
+                    "seed's chain (cve.location)",
                     FutureWarning, stacklevel=2)
         return data
 
@@ -657,10 +722,12 @@ class Provenance(BaseModel):
     # targets.md, decision 4). One entry per target, `app` and `poc`:
     #   {"app": {"prompt_id": "rho_app_v1", "model": "claude-opus-4-6"},
     #    "poc": {"prompt_id": "rho_poc_v1", "model": "claude-opus-4-6"}}
-    # A target no model wrote in this run is a marker, never a fake model call:
-    # {"prompt_id": "staged", "model": None} for a committed fixture, and
-    # {"prompt_id": "reused", "model": None, "from": <dataset>} for one copied
-    # from an older dataset. Replaces the flat synth_prompt_id / synth_model that
+    # A target no model wrote in this run is {"prompt_id": "staged", "model": None}
+    # for a committed fixture or a provided app; one copied from an older dataset
+    # holds the record of the build that generated it, unchanged, with null fields
+    # where that build kept none (wiki/decisions/2026-12-03-carry-provenance.md).
+    # Datasets built before 2026-12-03 may hold {"prompt_id": "reused", "model": None,
+    # "from": <dataset>} instead. Replaces the flat synth_prompt_id / synth_model that
     # the 586 samples of datasets/paper10* still carry; readers accept both
     # (evaluate/metrics/rq1.py).
     synth: dict[str, dict]

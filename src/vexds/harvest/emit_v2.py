@@ -69,6 +69,10 @@ def _capi_provenance(h: Harvest) -> dict:
         return {"by": "auto", "source": "no candidate found"}
     p = {"confidence": top.confidence, "candidates": [c.name for c in h.capi]}
     form = f"; written as Head.name, head = {h.fq_call_head_from}" if h.fq_call else ""
+    if h.kind_rejected:      # what the kind check removed before the pick, so a reviewer sees it
+        form += "; kind check dropped " + ", ".join(f"{d['name']} ({d['kind']})" for d in h.kind_rejected[:5])
+    if h.kind_flagged:
+        form += "; not found statically, kept: " + ", ".join(d["name"] for d in h.kind_flagged[:5])
     j = h.judge
     if j and j.get("abstained"):
         # The name is the heuristic pick: the judge said no candidate is the entry point.
@@ -123,6 +127,8 @@ def build(h: Harvest) -> dict[str, dict]:
     library["affected_version"] = h.affected_version
     if h.fixed_version:
         library["fixed_version"] = h.fixed_version
+    elif getattr(h, "fixed_commit", None):
+        library["fixed_commit"] = dict(h.fixed_commit)      # the fix has no PyPI release
     library["python_version"] = DEFAULT_PYTHON
     db = getattr(h, "db_engines", None)
     if db is not None:
@@ -163,8 +169,13 @@ def build(h: Harvest) -> dict[str, dict]:
                        f"prompt {h.safe_alt.get('prompt_id', 'safealt')} v{h.safe_alt.get('version', 1)}"
                        + ("; SAME model as SYNTH: schema v2 model separation not met"
                           if h.safe_alt.get("same_model_as_synth") else ""))}
-    if h.fixed_version:
-        seed_prov["library.fixed_version"] = {"by": "auto", "source": "advisory fix boundary"}
+    # Also when it is unset: the source then says why (no fix, a fix only as a commit, the
+    # fixed release not on PyPI), so the fixed run's "no fixed version" is never silent.
+    if h.fixed_version or h.fixed_version_from:
+        seed_prov["library.fixed_version"] = {"by": "auto",
+                                              "source": h.fixed_version_from or "advisory fix boundary"}
+    if "fixed_commit" in library:
+        seed_prov["library.fixed_commit"] = {"by": "auto", "source": h.fixed_commit_from}
     if db is not None:
         how = "; ".join(f"{e['engine'] or 'any (engine-neutral layer)'} ({e['how']}: {e['what']})"
                         for e in db.get("evidence", [])[:12])
@@ -208,14 +219,14 @@ def build(h: Harvest) -> dict[str, dict]:
         **hdr,
         "v_dyn": {"witness": h.witness, "library_reach_function": h.library_reach_function},
         "v_stat": v_stat,
-        "provenance": {"v_dyn.witness": {"by": "auto" if "GUESSED" in h.witness_from else "derived",
+        "provenance": {"v_dyn.witness": {"by": "auto" if h.witness_guessed else "derived",
                                           "source": h.witness_from},
                        "v_dyn.library_reach_function": {"by": "auto", "source": (
             f"qualname of '{call}' in the installed library" if (h.resolved or {}).get("found")
             else f"last segment of the c.api pick '{call}'")}},
         # A path CWE whose advisory says neither read nor write: the witness is a guess.
         "unverified": ["v_dyn.library_reach_function"]
-                      + (["v_dyn.witness"] if "GUESSED" in h.witness_from else []),
+                      + (["v_dyn.witness"] if h.witness_guessed else []),
     }
     mutation = {**hdr}
     skip = _skips(h)

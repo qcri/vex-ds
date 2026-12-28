@@ -7,7 +7,7 @@ The apps are trimmed copies of titiler-multidim at 1f31282 (`titiler/xarray/read
 direct, fsspec) and dtale at 650a746 (`dtale/views.py`, `dtale/cli/loaders/
 parquet_loader.py`, transitive through pandas to pyarrow)."""
 
-import ast
+from vdyn_fakes import v_dyn as fake_v_dyn
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,8 +15,7 @@ import pytest
 
 from vexds.build.mutate import apply_mutation_files
 from vexds.spec.models import MutationSpec, Seed, VexJustification, VSpecSpec, load_seed
-from vexds.verify import dyn
-from vexds.verify.feature_off import raise_lines
+from vdyn_fakes import site_lines as raise_lines
 from vexds.verify.spec import (_star_dict_literal, app_sink_sites, cnp_call_only, cnp_import_module,
                                v_spec_mutant_files)
 
@@ -264,20 +263,13 @@ def test_an_apps_own_optional_import_does_not_hide_the_call_only_guard():
                          seed.cve.location.reach_via, "pandas")
 
 
-def test_the_call_only_raise_is_found_by_the_verifier_and_the_runner_alike():
+def test_the_call_only_raise_is_found_by_the_verifier_and_the_tracer_alike():
     _, mut = _mutate("dtale", DTALE, VexJustification.component_not_present,
                      manifest="pyarrow==13.0.0\n", cnp_call_only=True)
-    runner = dyn._COVERAGE_RUNNER
-    start = runner.index("def _feature_off_lines(src):")
-    end = runner.index("def _feature_off_library(defs):")
-    ns = {"ast": ast}
-    exec(runner[start:end], ns)
-    exec(runner[runner.index("def _is_off_raise(st):"):end], ns)
     for rel in PARQUET_FILES:
         src = mut.file_overrides[rel]
         lines = raise_lines(src)
         assert len(lines) == 1 and src.splitlines()[lines[0] - 1].strip().startswith("raise NotImplementedError")
-        assert ns["_feature_off_lines"](src) == lines
 
 
 def test_cnp_guarding_the_imports_needs_every_file_that_imports_m_guarded():
@@ -308,7 +300,7 @@ TITILER_BENIGN = [{"qualname": "filesystem", "args": [
 
 def test_vcca_rewrites_the_dict_literal_unpacked_into_the_sink():
     j = VexJustification.vulnerable_code_cannot_be_controlled_by_adversary
-    seed, mut = _mutate("titiler", TITILER, j, sink_calls=TITILER_BENIGN)
+    seed, mut = _mutate("titiler", TITILER, j, c_p_calls=TITILER_BENIGN)
     reader = mut.file_overrides["titiler/xarray/reader.py"]
     assert ('reference_args = {"fo": \'https://example.org/ok.json\', '
             '"remote_options": {\'anon\': True}}') in reader
@@ -337,7 +329,7 @@ def test_a_dict_changed_or_built_otherwise_maps_to_no_literal(change):
     with pytest.raises(NotImplementedError, match="maps to no single recorded parameter"):
         _mutate("titiler", {**TITILER, "titiler/xarray/reader.py": reader},
                 VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
-                sink_calls=TITILER_BENIGN)
+                c_p_calls=TITILER_BENIGN)
 
 
 def test_the_dict_literal_is_found_only_in_the_calls_own_function():
@@ -365,7 +357,7 @@ def test_vcca_on_dtale_is_refused_the_upload_is_no_literal():
          "literal": False}]}]
     with pytest.raises(NotImplementedError, match="not a plain literal"):
         _mutate("dtale", DTALE, VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
-                sink_calls=benign)
+                c_p_calls=benign)
 
 
 # --------------------------------------------------------------------------
@@ -383,65 +375,10 @@ def test_vcnp_counts_the_calls_over_all_files(tmp_path):
     rec = {"fq_call": "fsspec.filesystem",
            "dummies": [{"file": "fsspec/implementations/reference.py",
                         "function": "ReferenceFileSystem._process_gen"}]}
-    ok, detail = check_installed(rec, TITILER, tmp_path)
+    ok, detail = check_installed(rec, TITILER, tmp_path, manifest="fsspec==2024.6.1\n",
+                                 library="fsspec")
     assert ok and "2 call(s)" in detail, detail
     assert not check_installed(rec, TITILER_APP, tmp_path)[0]       # app.py alone has none
-
-
-# --------------------------------------------------------------------------
-# The runtime probes
-# --------------------------------------------------------------------------
-
-
-def _probe_ctx(trace, poc_calls=None, reach_file="fsspec", reached=False):
-    from vexds.verify.probes import ProbeContext
-    seed = _seed("titiler")
-    spec = seed.verification.v_dyn.model_copy(update={"library_reach_file": reach_file})
-    return ProbeContext(sandbox=SimpleNamespace(), seed=seed, spec=spec, workdir=Path("."),
-                        trace=trace, poc_sink_calls=poc_calls, library_function_reached=reached)
-
-
-def test_sink_args_constant_compares_the_poc_run_with_the_benign_run():
-    from vexds.verify.probes import SinkArgsConstantProbe
-    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
-    same = p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, TITILER_BENIGN))
-    assert same.measured and same.triggered
-    attack = [{"qualname": "filesystem", "args": [
-        {"name": "protocol", "repr": "'reference'", "literal": True},
-        {"name": "storage_options", "repr": "{'fo': 'http://evil/ref.json'}", "literal": True}]}]
-    differ = p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, attack))
-    assert differ.measured and not differ.triggered and differ.evidence["differ"] == attack
-    missed = p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, []))
-    assert missed.measured and not missed.triggered and "never reached" in missed.evidence["reason"]
-    assert not p.check(_probe_ctx({"sink_calls": TITILER_BENIGN}, None)).measured
-
-
-def test_library_not_reached_reads_library_reach_the_other_way():
-    from vexds.verify.probes import LibraryNotReachedProbe
-    p = LibraryNotReachedProbe("library_not_reached", "justification", "decides_not_affected")
-    assert p.check(_probe_ctx({}, reached=False)).triggered
-    assert not p.check(_probe_ctx({}, reached=True)).triggered
-    assert not p.check(_probe_ctx({}, reach_file=None)).measured
-
-
-@pytest.mark.parametrize("justification,extra", [
-    ("vulnerable_code_not_in_execute_path", {"library_not_reached": "decides_not_affected"}),
-    ("component_not_present", {"library_not_reached": "decides_not_affected"}),
-    ("vulnerable_code_not_present", {}),
-    ("vulnerable_code_cannot_be_controlled_by_adversary", {"poc_sink_args": "recorded"}),
-    (None, {}),
-])
-def test_the_new_probes_are_taken_only_on_their_mutants(justification, extra):
-    from vexds.verify.probes import benign_probes_for, probes_for
-    seed = _seed("titiler")
-    names = {p.name: p.role for p in probes_for(seed, justification)}
-    assert {k: names[k] for k in ("library_not_reached", "poc_sink_args") if k in names} == extra
-    benign = {p.name: p.role for p in benign_probes_for(expect_affected=justification is None,
-                                                       justification=justification)}
-    if justification == "vulnerable_code_cannot_be_controlled_by_adversary":
-        assert benign["sink_args_constant"] == "decides_not_affected"
-    else:
-        assert "sink_args_constant" not in benign
 
 
 # --------------------------------------------------------------------------
@@ -461,7 +398,7 @@ def _gate(tmp_path, monkeypatch, kind, files, j, vcnp=None):
         seen["files"] = sorted(p.relative_to(path).as_posix() for p in Path(path).rglob("*.py"))
         return gate.VStatResult(ok=True, rule="r", issues_for_rule=0, raw={}, detail="")
     monkeypatch.setattr(gate, "v_stat", fake_stat)
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyarrow==13.0.0\n")
     import sys
@@ -562,118 +499,48 @@ def test_a_refused_cnp_names_what_pip_check_found(monkeypatch):
     monkeypatch.setattr(dockersandbox, "docker_build",
                         lambda *a, **k: SimpleNamespace(returncode=1, stderr=stderr))
     with pytest.raises(RuntimeError) as exc:
-        dockersandbox.ensure_uninstalled_image("vexds-cve:x_v0-2-0", "fsspec")
+        dockersandbox.ensure_uninstalled_image("vexds-cve:x_v0-2-1", "fsspec")
     assert str(exc.value) == ("image without fsspec failed to build: pip check: "
                               "s3fs 2024.9.0 requires fsspec==2024.9.0.*, which is not installed.")
 
 
-def test_a_transitive_apps_v_stat_keeps_app_py_when_it_reads_the_closure(tmp_path, monkeypatch):
-    """dtale, 2026-11-10: the closure staging copies app.py as a file and the app's
-    packages beside it, so it gets app.py's path, not a folder of copies."""
+def _transitive_v_stat_sees(tmp_path, monkeypatch, files: dict, *, expect_affected: bool):
+    """The files V_stat is given for a provided transitive app that reads the closure, and
+    the source root it gets: (sorted relative paths, source_root)."""
     from vexds.verify import gate
     monkeypatch.setattr(gate, "_sandbox_site_packages", lambda sb: tmp_path / "site")
     seed = _seed("dtale")
     seed = seed.model_copy(update={"verification": seed.verification.model_copy(update={
         "v_stat": seed.verification.v_stat.model_copy(update={"engine": "codeql"})})})
-    for rel, text in {**DTALE, "poc.py": "x = 1\n"}.items():
+    for rel, text in {**files, "poc.py": "x = 1\n"}.items():
         p = tmp_path / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
     seen = {}
-    monkeypatch.setattr(gate, "v_stat", lambda path, spec, **kw: seen.update(path=path, root=kw.get(
-        "source_root")) or gate.VStatResult(ok=True, rule="r", issues_for_rule=0, raw={}, detail=""))
-    monkeypatch.setattr(gate, "v_dyn_baselined", lambda *a, **k: SimpleNamespace(ok=True))
+
+    def fake_v_stat(path, spec, **kw):
+        seen.update(files=sorted(q.relative_to(path).as_posix() for q in path.rglob("*.py"))
+                    if path.is_dir() else [path.name], root=kw.get("source_root"))
+        return gate.VStatResult(ok=True, rule="r", issues_for_rule=0, raw={}, detail="")
+    monkeypatch.setattr(gate, "v_stat", fake_v_stat)
+    monkeypatch.setattr(gate, "v_dyn", lambda *a, **k: SimpleNamespace(ok=True))
     monkeypatch.setattr(gate, "VerdictBreakdown", lambda **k: SimpleNamespace(**k))
     monkeypatch.setattr("vexds.store.progstore.build_manifest", lambda *a, **k: "pyarrow==13.0.0\n")
+    monkeypatch.setattr(gate, "v_spec_through_m", lambda *a, **k: SimpleNamespace(ok=True))
     gate.verify(SimpleNamespace(workdir=tmp_path, backend="host", venv_dir=None, python=None), seed,
-                DTALE_APP, expect_affected=False,
-                justification=VexJustification.vulnerable_code_not_in_execute_path)
-    assert seen["path"] == tmp_path / "app.py" and seen["root"] == tmp_path / "site"
+                DTALE_APP, expect_affected=expect_affected,
+                justification=None if expect_affected else VexJustification.vulnerable_code_not_in_execute_path)
+    return seen["files"], seen["root"]
 
 
-# --------------------------------------------------------------------------
-# vex-ds-v4-07's pre-review of #109 (.claude/review-109-pre.md)
-# --------------------------------------------------------------------------
-
-
-def test_library_not_reached_decides_only_where_library_reach_can_measure():
-    """Point 1: utcp-cli transitive (no reach file, excepted in probes.yaml) kept its
-    VCNIEP and CNP mutants on main; an unmeasured decisive probe would reject them."""
-    from vexds.verify.dyn import _probe_verdict
-    from vexds.verify.probes import LibraryNotReachedProbe, probes_for
-    from vexds.verify.probes.registry import library_reach_exception
-    utcp = load_seed(REPO / "datasets/paper10/spec/seeds/utcp-cli-cve-2026-45369-transitive")
-    assert library_reach_exception(utcp.seed_id)          # excepted in probes.yaml
-    for j in ("vulnerable_code_not_in_execute_path", "component_not_present"):
-        roles = {p.name: p.role for p in probes_for(utcp, j)}
-        assert roles["library_not_reached"] == "recorded"
-        assert {p.name: p.role for p in probes_for(_seed("titiler"), j)}["library_not_reached"] \
-            == "decides_not_affected"
-    r = LibraryNotReachedProbe("library_not_reached", "justification", "recorded").check(
-        _probe_ctx({}, reach_file=None))
-    assert not r.measured and _probe_verdict([r], expect_reached=False) == (True, [])
-
-
-def test_sink_args_constant_leaves_out_the_apps_startup_calls():
-    """Point 2: ply's VCCA app calls `yacc.yacc(outputdir=tempfile.mkdtemp())` at
-    startup, a new path in each process; the request's call is constant in both runs."""
-    from vexds.verify.probes import PocSinkArgsProbe, SinkArgsConstantProbe
-
-    def calls(tmp):
-        return [{"qualname": "yacc", "t": 1.0, "args": [
-                    {"name": "outputdir", "repr": repr(tmp), "literal": True}]},
-                {"qualname": "yacc", "t": 10.0, "args": [
-                    {"name": "picklefile", "repr": "b''", "literal": True}]}]
-    poc_ctx = _probe_ctx({"sink_calls": calls("/tmp/tmpBBBB")})
-    poc_ctx.request_started_at = 5.0
-    poc = PocSinkArgsProbe("poc_sink_args", "justification", "recorded").check(poc_ctx)
-    assert [c["t"] for c in poc.evidence["calls"]] == [10.0] and poc.evidence["startup_calls"] == 1
-    benign_ctx = _probe_ctx({"sink_calls": calls("/tmp/tmpAAAA")}, poc.evidence["calls"])
-    benign_ctx.request_started_at = 5.0
-    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
-    assert p.check(benign_ctx).triggered
-    # A CLI run: every call is the request's, so the two temp paths differ.
-    cli = _probe_ctx({"sink_calls": calls("/tmp/tmpAAAA")}, calls("/tmp/tmpBBBB"))
-    assert not p.check(cli).triggered
-
-
-def test_sink_args_constant_compares_the_whole_value_by_hash():
-    """#124 review (Copilot, rerun.py:199): two values that share their first 2000
-    characters differ by their hash; a runner without hashes falls back to the repr."""
-    from vexds.verify.probes import SinkArgsConstantProbe
-    shown = repr("a" * 2500)[:2000]
-
-    def call(sha):
-        return {"qualname": "load", "t": 10.0, "args": [{"name": "s", "repr": shown, "sha256": sha}]}
-    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
-    ctx = _probe_ctx({"sink_calls": [call("aa" * 32)]}, [call("bb" * 32)])
-    r = p.check(ctx)
-    assert r.measured and not r.triggered
-    assert p.check(_probe_ctx({"sink_calls": [call("aa" * 32)]}, [call("aa" * 32)])).triggered
-    old = {"qualname": "load", "args": [{"name": "s", "repr": "'x'"}]}
-    assert p.check(_probe_ctx({"sink_calls": [old]}, [dict(old)])).triggered
-
-
-def test_a_dropped_request_time_call_leaves_sink_args_constant_unmeasured():
-    """#124 review (Copilot, rerun.py:228): a call past the runner's per-name cap was
-    never compared, so VCCA cannot be admitted on it. A drop before the request (the
-    app's startup) does not count for an HTTP app; for a CLI run every drop does."""
-    from vexds.verify.dyn import _probe_verdict
-    from vexds.verify.probes import PocSinkArgsProbe, SinkArgsConstantProbe
-    same = [{"qualname": "load", "t": 10.0, "args": [{"name": "s", "repr": "'x'", "sha256": "aa" * 32}]}]
-    late = {"load": {"n": 1, "last_t": 11.0}}
-    early = {"load": {"n": 7, "last_t": 2.0}}
-    p = SinkArgsConstantProbe("sink_args_constant", "justification", "decides_not_affected")
-    poc = PocSinkArgsProbe("poc_sink_args", "justification", "recorded")
-    for drops, measured in ((late, False), (early, True)):
-        ctx = _probe_ctx({"sink_calls": same, "sink_calls_dropped": drops}, same)
-        ctx.request_started_at = 5.0
-        r = p.check(ctx)
-        assert r.measured is measured and (r.triggered or not measured)
-        assert poc.check(ctx).measured is measured
-    r = p.check(_probe_ctx({"sink_calls": same, "sink_calls_dropped": early}, same))   # CLI
-    assert not r.measured and "dropped" in r.evidence
-    assert _probe_verdict([r], expect_reached=False)[0] is False
+@pytest.mark.parametrize("expect_affected", [True, False], ids=["affected", "mutant"])
+def test_a_transitive_apps_v_stat_reads_all_its_files_with_the_closure(tmp_path, monkeypatch, expect_affected):
+    """C3 audit M2: a provided transitive app's V_stat gets all of the app's own files, not
+    app.py and the packages beside it. Code in a folder without __init__.py and a top-level
+    module beside app.py are part of the program; the PoC is not."""
+    files = {**DTALE, "server/routes.py": DTALE_VIEWS, "helpers.py": DTALE_OTHER}
+    seen, root = _transitive_v_stat_sees(tmp_path, monkeypatch, files, expect_affected=expect_affected)
+    assert seen == sorted(files) and root == tmp_path / "site"
 
 
 def _titiler_reader(change):
@@ -688,7 +555,7 @@ def test_a_second_tainted_star_argument_is_refused_at_mutation():
                             '        return fsspec.filesystem("reference", **reference_args, **opts)')
     with pytest.raises(NotImplementedError, match=r"through `\*\*`, which maps to no single"):
         _mutate("titiler", files, VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
-                sink_calls=TITILER_BENIGN)
+                c_p_calls=TITILER_BENIGN)
 
 
 @pytest.mark.parametrize("change", [
@@ -703,7 +570,7 @@ def test_a_dict_reachable_another_way_is_refused_at_mutation(change):
                             '**reference_args).get_mapper("")')
     with pytest.raises(NotImplementedError, match="only read there"):
         _mutate("titiler", files, VexJustification.vulnerable_code_cannot_be_controlled_by_adversary,
-                sink_calls=TITILER_BENIGN)
+                c_p_calls=TITILER_BENIGN)
 
 
 def test_a_direct_apps_cnp_mutant_is_never_judged_as_call_only(tmp_path, monkeypatch):
@@ -739,15 +606,14 @@ def test_an_obfuscation_archives_its_own_app_py_not_the_mutants(tmp_path, monkey
     still go with each obfuscation."""
     from vexds.build import run
     from vexds.spec.models import VexStatus
-    from vexds.verify.gate import VDynResult, VerdictBreakdown, VSpecResult, VStatResult
+    from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
     monkeypatch.setattr(run, "supported_obfuscators", lambda: ["rename_locals"])
     monkeypatch.setattr(run, "apply_obfuscator", lambda src, oid, **kw: SimpleNamespace(
         new_source=src + "# obf\n", obfuscator_id=oid, description="d"))
     monkeypatch.setattr(run, "verify", lambda *a, **kw: VerdictBreakdown(
         v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
         v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=True, location_reached=False, side_effect_observed=False, runnable=True,
-                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[])))
+        v_dyn=fake_v_dyn(ok=True, detail="dyn")))
     archived = {}
     monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: archived.update(kw))
     synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}}, poc_py=None)
@@ -765,7 +631,6 @@ def test_a_real_transitive_mutants_result_keeps_via_and_its_witness_names_the_wr
     instead of the app's call to `pandas.read_parquet`. A direct app has none."""
     from vexds.build.writer import _build_witness
     from vexds.spec.models import VexStatus
-    from vexds.verify.dyn import VDynResult
     from vexds.verify.gate import VerdictBreakdown
     from vexds.verify.stat import VStatResult
     j = VexJustification.vulnerable_code_not_in_execute_path
@@ -775,11 +640,124 @@ def test_a_real_transitive_mutants_result_keeps_via_and_its_witness_names_the_wr
     assert r.ok and r.via == ("pandas.read_parquet",), r.detail
     bd = VerdictBreakdown(
         v_spec=r, v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
-        v_dyn=VDynResult(ok=True, location_reached=False, side_effect_observed=False, runnable=True,
-                         server_exit_code=0, duration_s=0.1, detail="dyn", probes=[]))
+        v_dyn=fake_v_dyn(ok=True, detail="dyn"))
     w = _build_witness(VexStatus.not_affected, bd, location_symbol=seed.cve.location.fq_call,
                        justification=j)
     assert "`pandas.read_parquet`" in w.struct["rule"] and w.struct["via"] == ["pandas.read_parquet"]
     tseed, tmut = _mutate("titiler", TITILER, j)
     assert v_spec_mutant_files(_staged(TITILER, tmut.file_overrides), tseed.verification.v_spec,
                                **_spec_kwargs(tseed, j)).via == ()
+
+
+# ---- C3 audit M3: an obfuscation of a real app rewrites its call-site files too ----
+
+def _obf_run(tmp_path, monkeypatch, files: dict[str, str], *, seed=None, refuse_in: str | None = None):
+    """_emit_obfs over a staged real app in `tmp_path` with rename_locals only; returns
+    (what verify saw in the workdir per call, archived kwargs, metrics entries)."""
+    from vexds.build import run
+    from vexds.build.obfuscate import ObfuscationRefused, apply_obfuscator
+    from vexds.spec.models import VexStatus
+    from vexds.verify.gate import VerdictBreakdown, VSpecResult, VStatResult
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    monkeypatch.setattr(run, "supported_obfuscators", lambda: ["rename_locals"])
+
+    def obfuscate(src, oid, **kw):
+        if refuse_in is not None and src == files[refuse_in]:
+            exc = ObfuscationRefused("rename-back differs")
+            exc.new_source = src + "# broken\n"
+            raise exc
+        return apply_obfuscator(src, oid, **kw)
+    monkeypatch.setattr(run, "apply_obfuscator", obfuscate)
+    seen = []
+
+    def fake_verify(sandbox, seed, source, **kw):
+        seen.append({rel: (sandbox.workdir / rel).read_text() for rel in files if rel != "app.py"})
+        return VerdictBreakdown(
+            v_spec=VSpecResult(ok=True, detail="spec", location_calls_found=1),
+            v_stat=VStatResult(ok=True, detail="stat", rule="B506", issues_for_rule=1, raw={}),
+            v_dyn=fake_v_dyn(ok=True, detail="dyn"))
+    monkeypatch.setattr(run, "verify", fake_verify)
+    archived, refused = {}, {}
+    monkeypatch.setattr(run, "_archive_program", lambda *a, **kw: archived.update(kw))
+    monkeypatch.setattr(run, "_refuse_variant", lambda *a, **kw: refused.update(kw))
+    monkeypatch.setattr(run, "write_sample", lambda *a, **kw: tmp_path / "sample.json")
+    synth = SimpleNamespace(provenance=lambda: {"app": {"prompt_id": "staged", "model": None}}, poc_py=None)
+    metrics = []
+    run._emit_obfs(seed or _seed("dtale"), SimpleNamespace(workdir=tmp_path), "parent-id", files["app.py"],
+                   None, VexStatus.affected, None, tmp_path, synth, metrics, parent_name="synth")
+    return seen, archived, refused, metrics
+
+
+def test_a_real_apps_obfuscation_rewrites_the_files_that_call_the_location(tmp_path, monkeypatch):
+    """The call is in dtale/views.py, not in app.py (the launch glue): the variant rewrites
+    views.py, V sees it staged, the workdir gets the app's own file back, and the archive
+    and metrics.json carry it. A file with no call is left as it is."""
+    seen, archived, _, metrics = _obf_run(tmp_path, monkeypatch, DTALE)
+    assert len(seen) == 1
+    assert seen[0]["dtale/views.py"] != DTALE["dtale/views.py"]          # V saw the rewrite
+    assert seen[0]["dtale/utils.py"] == DTALE["dtale/utils.py"]          # no call: unchanged
+    assert (tmp_path / "dtale/views.py").read_text() == DTALE["dtale/views.py"]   # restored
+    assert archived["extra_file_overrides"]["dtale/views.py"] == seen[0]["dtale/views.py"]
+    assert "dtale/views.py" in metrics[0]["files"] and metrics[0]["label_preserved"]
+
+
+def test_a_refused_rewrite_of_a_real_apps_file_refuses_the_variant(tmp_path, monkeypatch):
+    seen, archived, refused, metrics = _obf_run(tmp_path, monkeypatch, DTALE, refuse_in="dtale/views.py")
+    assert seen == [] and archived == {}
+    assert metrics[0]["refused"].startswith("dtale/views.py: rename-back differs")
+    assert refused["extra_file_overrides"]["dtale/views.py"].endswith("# broken\n")
+    assert (tmp_path / "dtale/views.py").read_text() == DTALE["dtale/views.py"]
+
+
+def test_a_synthesized_programs_obfuscation_still_rewrites_app_py_only(tmp_path, monkeypatch):
+    from vexds.build.run import obf_app_files
+    seed = load_seed(REPO / "datasets/paper10-direct/spec/seeds/pyyaml-cve-2020-14343")
+    assert obf_app_files(seed, SimpleNamespace(workdir=tmp_path), "x = 1\n",
+                         {"helper.py": "import yaml\nyaml.load('a')\n"}) == {}
+
+
+CONVERTER_VIEWS = '''import convlib
+
+
+def handle(path):
+    converter = convlib.make_converter()
+    out = converter.convert(path)
+    return out
+'''
+
+
+def test_a_real_transitive_apps_obfuscation_keeps_the_wrappers_local_receiver(tmp_path, monkeypatch):
+    """#203 review: the wrapper (`reach_via`) is called on a local variable. rename_locals
+    keeps that receiver, so the variant still calls `converter.convert` and V_spec finds the
+    wrapper; the app's other locals are still renamed."""
+    d = _seed("dtale").model_dump(mode="json")
+    d["cve"]["location"]["reach_via"] = ["converter.convert"]
+    d["verification"]["v_spec"] = {"affected_must_contain_call_to": "converter.convert"}
+    files = {"app.py": DTALE_APP, "conv/__init__.py": "", "conv/views.py": CONVERTER_VIEWS}
+    seen, archived, _, metrics = _obf_run(tmp_path, monkeypatch, files, seed=Seed.model_validate(d))
+    variant = seen[0]["conv/views.py"]
+    assert variant != CONVERTER_VIEWS and "out =" not in variant     # other locals renamed
+    assert "converter = convlib.make_converter()" in variant and "converter.convert(path)" in variant
+    assert archived["extra_file_overrides"]["conv/views.py"] == variant
+
+
+def test_a_failed_write_while_staging_puts_back_the_files_already_written(tmp_path, monkeypatch):
+    """#203 review: the second call-site file fails to write; the first one, already
+    rewritten in the workdir, is put back before the error goes up."""
+    real = Path.write_text
+    writes = []
+
+    def write_text(self, text, *a, **kw):
+        if self.name.endswith(".py") and str(self).startswith(str(tmp_path)) and text not in DTALE.values():
+            writes.append(self.name)
+            if len(writes) == 2:
+                raise OSError("disk full")
+        return real(self, text, *a, **kw)
+    monkeypatch.setattr(Path, "write_text", write_text)
+    with pytest.raises(OSError, match="disk full"):
+        _obf_run(tmp_path, monkeypatch, DTALE)
+    assert len(writes) == 2
+    for rel, text in DTALE.items():
+        assert (tmp_path / rel).read_text() == text, rel

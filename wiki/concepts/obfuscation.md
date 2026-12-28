@@ -3,8 +3,8 @@ title: Obfuscation (held-out twins): what the obfuscators guarantee and when a t
 type: concept
 status: stable
 sources: [../../src/vexds/build/obfuscate.py, ../../src/vexds/build/run.py, ../../tests/unit/test_obfuscate.py]
-updated: 2026-11-26
-updated_by: claude (vex-ds-v4-81, refused twins go to D_rej as obf_refused)
+updated: 2026-12-28
+updated_by: claude (claude/obf-real-app-files, #203: a provided app's call-site files are obfuscated too)
 ---
 
 Every admitted parent (the affected synth and each admitted not_affected mutant)
@@ -17,6 +17,18 @@ by binding, every rewrite passes a rename-back check, and a twin that fails the
 check or whose app does not start is not emitted: it is not a sample. Since
 2026-11-26 (Jawed) it is kept in D_rej as kind `obf_refused` (2026-11-25 to 26: a
 separate `refused` store).
+
+**A provided (real) app** (#203, C3 audit M3, 2026-12-27): besides `app.py`, each of the app's
+own files that calls the location (or, transitive, a `reach_via` wrapper) is obfuscated
+with it (`run.obf_app_files`), each with its own rename-back check; a refusal in any file
+refuses the twin. The rewrites are staged in the workdir for V and the fixed run, put back
+after (also when a write fails part way), archived with the twin, and listed under `files`
+in metrics.json. A real app's `app.py` is often only launch glue, so before this its twins
+left the code the label is about unchanged. `rename_locals` keeps the receiver of the
+library call (`fq_call`) and of each `reach_via` wrapper (`converter.convert` called on a
+local `converter`), or V_spec would no longer find the call. `sample.json`'s source hash still
+covers `app.py` only, so a twin whose `app.py` did not change has its parent's hash.
+A synthesized program's twins are unchanged.
 
 ## The two obfuscators
 

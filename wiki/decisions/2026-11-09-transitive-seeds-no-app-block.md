@@ -3,8 +3,8 @@ title: Synthetic transitive seeds have no app block and no lock; v2, with their 
 type: decision
 status: draft
 sources: [../../src/vexds/build/run.py, ../../src/vexds/sandbox/docker.py, ../../src/vexds/spec/models.py, ../../src/vexds/spec/adapt.py, ../../datasets/paper10/spec/seeds/, ../../tests/unit/test_transitive_frozen_lock.py, ../../tests/unit/test_transitive_flag.py, ../../tests/integration/test_frozen_lock_docker.py, ../../handoff/2026-11-08-transitive-v3-cleanup.md]
-updated: 2026-11-09
-updated_by: claude
+updated: 2026-12-23
+updated_by: claude (session fec4c9dd, for Jawed)
 ---
 
 A synthetic transitive seed (SYNTH writes the app and its wrapper M) no longer has an `app:` block
@@ -12,6 +12,10 @@ or a hand-made lock: the build resolves its library with today's dependencies, a
 image does, freezes the result into the lock and makes the `app:` block itself. The 7 paper
 transitive seeds are schema v2 folders whose vulnerability facts are their direct seed's. Decided by
 Jawed on 2026-11-08 and 2026-11-09 (issue #111, plan agreed by Cathrine; reply to #37).
+
+Since [[2026-12-23-seed-lock]], a seed may keep the frozen lock of its first admitted build beside
+its seed.yaml (written by that build); the freeze is then made from an image that installs it, so
+"today's dependencies" applies only to a seed's first build. The seed still has no `app:` block.
 
 ## Why
 The 10 transitive seeds still carried the v3 setup they were generated with
@@ -79,6 +83,7 @@ The 10 transitive seeds still carried the v3 setup they were generated with
   `requirements.txt` unchanged ([[2026-11-10-direct-replay-lock]]).
 
 ## See also
+- [[2026-12-23-seed-lock]] - the seed keeps its lock; later builds install it instead of resolving today
 - [[2026-11-05-vspec-cases]] - the transitive V_spec check (T) these seeds go through
 - [[2026-10-18-v2-migration]] - phase 2 of the v2 migration is this work (synthetic part)
 - [[vdyn-flow]] - C2 and the Docker hop

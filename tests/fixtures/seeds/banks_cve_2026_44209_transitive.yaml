@@ -42,12 +42,9 @@ synth:
     content_type: application/json
 verification:
   v_dyn:
-    location_filename_substring: app.py
-    location_function_name: do_POST
     side_effect_path: /tmp/vexds_hit_f7_6
     timeout_seconds: 10
     witness: filesystem
-    library_reach_file: banks
     library_reach_function: text
   v_stat:
     engine: codeql

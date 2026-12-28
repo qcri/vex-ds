@@ -232,7 +232,7 @@ def test_installed_reads_the_images_interpreter(monkeypatch):
     import json
     import subprocess
     from vexds.build import manifests
-    out = {"dists": {"PyYAML": "5.3.1", "coverage": "7.0"}, "top": {"yaml": ["PyYAML"]}, "python": "3.11.15"}
+    out = {"dists": {"PyYAML": "5.3.1"}, "top": {"yaml": ["PyYAML"]}, "python": "3.11.15"}
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(out) + "\n", ""))
     assert manifests.installed("img") == ({"PyYAML": "5.3.1"}, {"yaml": ["PyYAML"]}, "3.11.15")
 
@@ -278,6 +278,24 @@ def test_codeql_gets_a_copy_of_an_installed_m_and_symlinks_the_rest(tmp_path):
     dst = tmp_path / "src"
     _stage_transitive_source_root(dst, app, site)
     assert (dst / "config_ingest").is_dir() and not (dst / "config_ingest").is_symlink()
+    assert (dst / "yaml").is_symlink()
+
+
+def test_the_closure_staging_takes_a_provided_apps_files_wherever_they_sit(tmp_path):
+    """C3 audit M2: given a folder of the app's own files, CodeQL's source root holds all of
+    them (a plain folder, a top-level module), beside the closure."""
+    from vexds.verify.stat import _stage_transitive_source_root
+    site = tmp_path / "site"
+    (site / "yaml").mkdir(parents=True)
+    (site / "yaml" / "__init__.py").write_text("x = 1\n")
+    app = tmp_path / "app"
+    for rel in ("app.py", "server/routes.py", "helpers.py", "pkg/__init__.py", "pkg/mod.py"):
+        (app / rel).parent.mkdir(parents=True, exist_ok=True)
+        (app / rel).write_text("import yaml\n")
+    dst = tmp_path / "src"
+    _stage_transitive_source_root(dst, app, site)
+    assert sorted(p.relative_to(dst).as_posix() for p in dst.rglob("*.py") if "yaml" not in p.parts) == [
+        "app.py", "helpers.py", "pkg/__init__.py", "pkg/mod.py", "server/routes.py"]
     assert (dst / "yaml").is_symlink()
 
 

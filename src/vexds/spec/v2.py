@@ -8,8 +8,8 @@
 
 A seed holds no exploit: SYNTH writes the PoC (`poc.py`) for each program, so
 there is no poc.yaml, no payload and no canary here. The seed says only which
-kind of effect to expect (`v_dyn.witness`); the probe catalogue says how it is
-checked (wiki/decisions/2026-10-05-schema-v2-alignment.md).
+kind of effect to expect (`v_dyn.witness`); V_dyn's effect channels say how it is
+checked (verify/chain/effects.py; wiki/decisions/2026-10-05-schema-v2-alignment.md).
 
 This is the proposal on issue #12, ported from qcri/vex-ds `tools/seedschema/v2`.
 It sits beside `vexds.spec.models.Seed` (the format `vexds build` reads today);
@@ -33,7 +33,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from ..paths import RESOURCES
-from .models import LibraryFunction, disclosure_problem, harmful_calls_problem, upstream_fix_problem
+from .models import (FixedCommit, LibraryFunction, disclosure_problem, harmful_calls_problem,
+                     sink_functions_problem, upstream_fix_problem)
 
 FILES = ("seed", "synth", "verification", "mutation")
 
@@ -159,7 +160,12 @@ class Library(_Strict):
     purl: str = Field(pattern=r"^pkg:pypi/[A-Za-z0-9._-]+$")
     import_name: str | None = None      # only when it differs from the dist name
     affected_version: str
-    fixed_version: str | None = None    # enables the patched-version check
+    # Enables the patched-version check. Unset: the fixed run is unavailable, and a harvested
+    # seed's provenance["library.fixed_version"] says why ("UNSET (<case>): ...").
+    fixed_version: str | None = None
+    # The fix as a commit ({repo, commit: full hash}) when no fixed release is on PyPI:
+    # the fixed image installs `<dist> @ git+<repo>@<commit>`. Never with fixed_version.
+    fixed_commit: FixedCommit | None = None
     # [human] where sink.vulnerable_functions were read from: the release ("9.9.1") or
     # commit ("commit bcd90f0daf") that fixes the CVE, whose diff names them; or "none",
     # no upstream fix (the list then names the def that holds the dangerous line, from
@@ -175,13 +181,12 @@ class Library(_Strict):
     db_engines: list[Literal["sqlite", "postgresql", "mysql", "mssql", "oracle", "other"]] = \
         Field(default_factory=list)
 
-    @property
-    def dist_name(self) -> str:
-        return self.purl.split("/", 1)[1]
-
-    @property
-    def top_import(self) -> str:
-        return self.import_name or self.dist_name.replace("-", "_").lower()
+    @model_validator(mode="after")
+    def _one_fixed_form(self):
+        if self.fixed_version and self.fixed_commit:
+            raise ValueError("library: fixed_version and fixed_commit both set; the fixed run "
+                             "installs one, so give the release or the commit")
+        return self
 
 
 class Advisory(_Strict):
@@ -241,11 +246,23 @@ class Sink(_Strict):
     # vulnerable_functions is set: the build refuses VCCA for the seed. Needs
     # vulnerable_functions.
     harmful_calls: list[str] | str | None = None
+    # [human] where harmful_calls are when the sink lies outside the root cause: the
+    # functions holding them, written like vulnerable_functions (a function the root cause
+    # calls: the sink-below and three-function chains of #190). Left out: they are looked
+    # for in vulnerable_functions. Needs vulnerable_functions and a list of harmful_calls.
+    sink_functions: list[LibraryFunction] = Field(default_factory=list)
+    # [human] how the sink in sink_functions is reached: `call` (the default), the root cause
+    # calls it, so V_dyn counts a hit only with a root-cause call on the stack; `later`, the
+    # root cause stores state that the sink uses afterwards (mlflow-like), so any hit counts.
+    reached: Literal["call", "later"] = "call"
 
     @model_validator(mode="after")
     def _harmful_calls_valid(self):
-        problem = harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
-                                        "sink.harmful_calls")
+        problem = (harmful_calls_problem(self.harmful_calls, self.vulnerable_functions,
+                                         "sink.harmful_calls")
+                   or sink_functions_problem(self.sink_functions, self.harmful_calls,
+                                             self.vulnerable_functions, self.reached,
+                                             "sink.sink_functions"))
         if problem:
             raise ValueError(problem)
         return self
@@ -408,17 +425,16 @@ class SynthFile(_File):
 
 class VDyn(_Strict):
     # Which kind of effect to expect. Where it is looked for (the watched
-    # directory, the canary port, the file a read must open) is the probe
-    # catalogue's, the same for every seed.
-    witness: Literal["filesystem", "ssrf_canary", "file_read"] = "filesystem"
-    library_reach_function: str | None = None  # [llm]
-    library_reach_file: str | None = None      # [derived] default: library import name
+    # directory, the canary port, the file a read must open) is V_dyn's effect
+    # channels', the same for every seed.
+    witness: Literal["filesystem", "ssrf_canary", "file_read", "file_delete"] = "filesystem"
+    library_reach_function: str | None = None  # [llm] the PoC prompt's library context
+    # Read by no stage since V_dyn traces the seed's chain (decision 2026-12-21-vdyn-
+    # chain-observations); kept so the committed seeds that carry them still load (the
+    # format's clean-up is handoff/2026-12-14-seed-format-cleanup-185.md's).
+    library_reach_file: str | None = None
     entry_function: str = "do_POST"
     entry_file: str = "app.py"
-    # No `require_library_reach`: whether `library_reach` decides is the probe
-    # catalogue's (resources/probes.yaml `exceptions:`), not the seed's (#12,
-    # 2026-10-14). A seed without `library_reach_function` lists it in
-    # `unverified`, so it loads but is not buildable.
     timeout_seconds: int = 10
     # The http app's port-bind wait; more only for staged heavy real apps (#104 review).
     start_timeout_seconds: float = 8.0
@@ -527,10 +543,6 @@ class SeedBundle(BaseModel):
     @property
     def must_call(self) -> str | None:
         return self.verification.v_spec.must_call or self.seed.sink.fq_call
-
-    @property
-    def library_reach_file(self) -> str:
-        return self.verification.v_dyn.library_reach_file or self.seed.library.top_import
 
     @property
     def justifications(self) -> list[str]:

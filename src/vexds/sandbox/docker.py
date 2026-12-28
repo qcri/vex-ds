@@ -17,7 +17,7 @@ Why this eliminates the run4 bug class *by construction*:
     no process-group kill, no wait_for_port_free.
 
 The whole oracle runs *inside* one container (the app server, the PoC client,
-and the SSRF canary are all on 127.0.0.1 within run_harness.py, `verify/probes/net.py`),
+and the SSRF canary are all on 127.0.0.1 within run_harness.py, `verify/chain/effects.py`),
 so no port is published and the container has no network. `isolation_args` is
 the one definition of that isolation; the build-time verify and `vexds replay`
 both use it, and no caller can opt out (#48).
@@ -41,8 +41,12 @@ from pathlib import Path
 
 from vexds.sandbox import (
     app_closure_key,
+    library_requirement,
+    lock_pin,
     parse_library_pin,
+    same_version,
     resolve_repo_path,
+    version_tag,
 )
 
 if False:  # typing only
@@ -199,16 +203,20 @@ def _purl_pkg_name(purl: str) -> str:
     return purl[len("pkg:pypi/"):]
 
 
-def cve_image_tag(purl: str, version: str, pyver: str, extra_reqs: list[str] | None = None) -> str:
+def cve_image_tag(purl: str, version: str, pyver: str, extra_reqs: list[str] | None = None,
+                  lock: str | None = None) -> str:
     """The per-CVE image's tag. The seed's `extra_reqs` are part of it (a short
     hash), so a seed that pins a dependency (terminal-controller's `mcp<2`) never
-    reuses an image built without the pin."""
+    reuses an image built without the pin. So is the seed's lock (`_l<hash>` of its
+    text), so an image resolved without it, or with another lock, is never reused.
+    A commit ref's tag carries the full hash (`version_tag`)."""
     safe = _purl_pkg_name(purl).lower().replace("-", "_")
-    ver = version.replace(".", "_").replace("+", "_")
+    ver = version_tag(version)
     extra = ""
     if extra_reqs:
-        import hashlib
         extra = "_x" + hashlib.sha256("\n".join(sorted(extra_reqs)).encode()).hexdigest()[:8]
+    if lock is not None:
+        extra += "_l" + hashlib.sha256(lock.encode()).hexdigest()[:8]
     return f"{CVE_REPO}:{safe}_{ver}_py{pyver.replace('.', '_')}{extra}_{IMAGE_VERSION}"
 
 
@@ -218,6 +226,7 @@ def ensure_cve_image(
     *,
     extra_reqs: list[str] | None = None,
     python_version: str | None = None,
+    lockfile: str | None = None,
     build_timeout_s: int = 1200,
 ) -> str:
     """Build (once) and return the per-CVE image tag: the pinned vulnerable
@@ -225,34 +234,76 @@ def ensure_cve_image(
 
     The image IS the per-CVE environment, cached by tag across all candidates
     of the seed.
+
+    `lockfile` (the seed's own `requirements.lock`, `Library.lockfile`): the image
+    installs that frozen closure with `--no-deps` instead of resolving the library
+    and `extra_reqs` against PyPI today (the lock already holds the extras). At a
+    `version` other than the one the lock pins (the fixed run), the library is then
+    installed over the lock, as `ensure_app_image` does with a `library_pin`
+    (wiki/decisions/2026-12-23-seed-lock.md).
     """
     pyver = effective_pyver(python_version)
     base = ensure_harness_base(pyver, build_timeout_s=build_timeout_s)
-    tag = cve_image_tag(purl, version, pyver, extra_reqs)
+    lock = None
+    if lockfile:
+        path = resolve_repo_path(lockfile)
+        if not path.is_file():
+            raise RuntimeError(f"seed lock missing: {path}")
+        lock = path.read_text()
+    tag = cve_image_tag(purl, version, pyver, extra_reqs, lock)
     if _image_exists(tag):
         return tag
 
     pkg = _purl_pkg_name(purl)
-    reqs = [f"{pkg}=={version}", "coverage>=7.4", *(extra_reqs or [])]
-    # shlex.quote so requirement specifiers with shell metacharacters (e.g.
-    # "numpy<2") survive the Dockerfile RUN /bin/sh -c layer intact.
-    req_str = " ".join(shlex.quote(r) for r in reqs)
-    dockerfile = (
-        f"FROM {base}\n"
-        f"WORKDIR /app\n"
-        f"RUN {pip_cache(tag)} pip install --disable-pip-version-check {req_str}\n"
-    )
+    if lock is not None:
+        dockerfile = _locked_cve_dockerfile(base, pkg, version, lock, lockfile)
+    else:
+        # `pkg==version`, or `pkg @ git+<repo>@<hash>` for the fixed run of a fix only a commit has
+        reqs = [library_requirement(pkg, version), *(extra_reqs or [])]
+        # shlex.quote so requirement specifiers with shell metacharacters (e.g.
+        # "numpy<2") survive the Dockerfile RUN /bin/sh -c layer intact.
+        req_str = " ".join(shlex.quote(r) for r in reqs)
+        dockerfile = (
+            f"FROM {base}\n"
+            f"WORKDIR /app\n"
+            f"RUN {pip_cache(tag)} pip install --disable-pip-version-check {req_str}\n"
+        )
     with tempfile.TemporaryDirectory(prefix="vexds-cveimg-") as ctx:
         (Path(ctx) / "Dockerfile").write_text(dockerfile)
+        if lock is not None:
+            (Path(ctx) / "requirements.lock").write_text(lock)
         build = docker_build(
             ["-t", tag, ctx],
             capture_output=True, text=True, timeout=build_timeout_s,
         )
     if build.returncode != 0:
         raise RuntimeError(
-            f"cve image build for {pkg}=={version} (py{pyver}) failed:\n{build.stderr[-2000:]}"
+            f"cve image build for {library_requirement(pkg, version)} (py{pyver}) failed:\n"
+            f"{build.stderr[-2000:]}"
         )
     return tag
+
+
+def _locked_cve_dockerfile(base: str, pkg: str, version: str, lock: str, where: str) -> str:
+    """The per-CVE Dockerfile of a seed with its own lock: the lock with `--no-deps`,
+    from /tmp so /app holds no lock a
+    manifest reader would take for the app's. A lock that does not list the library
+    is refused; one that pins another version than `version` (the fixed run) gets the
+    library installed over it, as `library_pin_install` does for an app closure."""
+    try:
+        pinned = lock_pin(lock, pkg)
+    except ValueError as exc:
+        raise RuntimeError(f"seed lock {where}: {exc}") from None
+    if pinned is None:
+        raise RuntimeError(f"seed lock {where} does not pin {pkg}")
+    cache = pip_cache(lock)
+    lines = [f"FROM {base}", "WORKDIR /app",
+             "COPY requirements.lock /tmp/requirements.lock",
+             f"RUN {cache} pip install --disable-pip-version-check --no-deps "
+             "-r /tmp/requirements.lock && rm /tmp/requirements.lock"]
+    if not same_version(pinned, version):
+        lines.append(library_pin_install(library_requirement(pkg, version), cache))
+    return "\n".join(lines) + "\n"
 
 
 def pinned_lock(freeze: str, header: str) -> str:
@@ -267,20 +318,21 @@ def pinned_lock(freeze: str, header: str) -> str:
 
 
 def freeze_cve_image(purl: str, version: str, *, extra_reqs: list[str] | None = None,
-                     python_version: str | None = None, timeout_s: int = 300) -> str:
+                     python_version: str | None = None, lockfile: str | None = None,
+                     timeout_s: int = 300) -> str:
     """The per-CVE image's installed closure as a lock file: `pip freeze --all` of
-    the app's Python (the harness has its own venv), without coverage, which every
-    image adds itself. `--all` keeps pip, setuptools and wheel, which a plain freeze
+    the app's Python (the harness has its own venv). `--all` keeps pip, setuptools and wheel, which a plain freeze
     leaves out on Python <= 3.11, so an extra that pins one (`setuptools<81`) is in
-    the lock too (#118 review). A synthetic transitive seed has no lock of its own (#111):
+    the lock too (#118 review). A synthetic transitive seed has no `app:` lock (#111):
     its library is resolved with today's dependencies as for a direct seed, and
     this lock is what the app image then installs with `--no-deps`. It pins L
-    (M asks only for `L>=x.y`) and never holds M, which is installed after it."""
+    (M asks only for `L>=x.y`) and never holds M, which is installed after it.
+    With the seed's own lock (`lockfile`), the image installs it, so the freeze
+    gives the same pins back (wiki/decisions/2026-12-23-seed-lock.md)."""
     tag = ensure_cve_image(purl, version, extra_reqs=extra_reqs,
-                           python_version=python_version)
+                           python_version=python_version, lockfile=lockfile)
     run = subprocess.run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "python",
-                          tag, "-m", "pip", "freeze", "--all", "--disable-pip-version-check",
-                          "--exclude", "coverage"],
+                          tag, "-m", "pip", "freeze", "--all", "--disable-pip-version-check"],
                          capture_output=True, text=True, timeout=timeout_s)
     if run.returncode != 0:
         raise RuntimeError(f"pip freeze in {tag} failed: {run.stderr[-400:]}")
@@ -559,10 +611,15 @@ for line in open(lock):
     if not line or line.startswith("#") or line.startswith("-"): continue
     m = re.match(r"([A-Za-z0-9._-]+)\s*==", line)
     if m: names.add(canon(m.group(1)))
-pin_name = pin_ver = None
+pin_name = pin_ver = pin_commit = None
 if pin:
     pm = re.fullmatch(r"\s*([A-Za-z0-9._-]+)\s*==\s*([^\s;]+)\s*", pin)
-    pin_name, pin_ver = pm.group(1), pm.group(2); names.add(canon(pin_name))
+    if pm:
+        pin_name, pin_ver = pm.group(1), pm.group(2)
+    else:   # `name @ git+<repo>@<hash>`: the version is the commit's, so check the commit
+        cm = re.fullmatch(r"\s*([A-Za-z0-9._-]+)\s*@\s*git\+\S+@([0-9a-f]{40})\s*", pin)
+        pin_name, pin_commit = cm.group(1), cm.group(2)
+    names.add(canon(pin_name))
 resolved = {}
 for n in sorted(names):
     try: resolved[n] = md.version(n)
@@ -570,14 +627,29 @@ for n in sorted(names):
 payload = {"requested_library_pin": pin, "resolved": resolved}
 if pin:
     got = resolved.get(canon(pin_name))
-    payload["library_pin_satisfied"] = (got == pin_ver)
-    if got != pin_ver:
-        sys.stderr.write("library_pin NOT satisfied: requested %s==%s, resolved %r\n"
-                         % (pin_name, pin_ver, got))
+    if pin_commit:
+        try: du = json.loads(md.distribution(pin_name).read_text("direct_url.json") or "{}")
+        except Exception: du = {}
+        got = (du.get("vcs_info") or {}).get("commit_id")
+        payload["library_commit"] = got
+    want = pin_commit or pin_ver
+    payload["library_pin_satisfied"] = (got == want)
+    if got != want:
+        sys.stderr.write("library_pin NOT satisfied: requested %s, resolved %r\n" % (pin, got))
         json.dump(payload, open(out, "w"), indent=2); sys.exit(1)
 json.dump(payload, open(out, "w"), indent=2)
 print("resolved.json:", json.dumps(payload))
 '''
+
+
+def library_pin_install(pin: str, cache: str) -> str:
+    """The Dockerfile line installing `library_pin` over the lock. A commit pin
+    (`name @ git+<repo>@<hash>`) is forced in without dependencies: its version can
+    equal the locked release's (templated_dictionary's fix commit says 1.2), so pip
+    could keep the locked one, and the closure stays the lock's; resolved.json then
+    checks the commit that was installed."""
+    force = " --force-reinstall --no-deps" if parse_library_pin(pin)[1].startswith("git+") else ""
+    return f"RUN {cache} pip install --disable-pip-version-check{force} {shlex.quote(pin)}"
 
 
 def system_dep_check(dep: str) -> str:
@@ -598,7 +670,7 @@ def ensure_app_image(
     """Build (once) a per-closure image standing up the app's FULL pinned
     closure (app.py + wrapper M + library L) plus its native system_deps.
 
-    Layers: base -> apt system_deps -> COPY+install lockfile (+coverage) ->
+    Layers: base -> apt system_deps -> COPY+install lockfile ->
     library_pin override -> COPY app source -> emit+assert resolved.json ->
     assert system_deps binaries present. The pin assert and the binary assert
     both FAIL THE BUILD (nonzero) so a lost pin or a missing native tool can
@@ -638,16 +710,12 @@ def ensure_app_image(
         # --no-deps: the lockfile is a FULL pip-freeze closure (every transitive dep
         # already pinned), so install it verbatim without re-resolving. A frozen set
         # can be un-resolvable by pip's resolver (e.g. giskard-agents), and re-
-        # resolution would also drift versions away from the pinned closure. coverage
-        # has no runtime deps, so --no-deps is safe for it too.
+        # resolution would also drift versions away from the pinned closure.
         f"RUN {cache} pip install --disable-pip-version-check --no-deps "
-        "-r /app/requirements.lock 'coverage>=7.4'",
+        "-r /app/requirements.lock",
     ]
     if app_spec.library_pin:
-        lines.append(
-            f"RUN {cache} pip install --disable-pip-version-check "
-            f"{shlex.quote(app_spec.library_pin)}"
-        )
+        lines.append(library_pin_install(app_spec.library_pin, cache))
     if deps_dir is not None:
         lines += ["COPY deps/ /tmp/deps/", deps_install(cache)]
     lines += [
@@ -753,7 +821,7 @@ def run_verify_container(
 
     `staging_dir` holds app.py / poc.py / seed.json / harness.json /
     run_harness.py (written by verify._verify_docker). It is bind-mounted
-    read-write at /app (the app rewrites app.py + emits its coverage trace
+    read-write at /app (the app rewrites app.py + V_dyn's chain trace lands
     there); the security-sensitive canary lands in the container-private tmpfs
     /tmp. Returns the parsed one-line JSON verdict from run_harness.py; on any
     failure returns a dict carrying `docker_error` so the caller can surface a
