@@ -1,7 +1,7 @@
 ---
 topic: OpenCode baseline, app + PoC, on the 28 RQ1 seeds that are left
-status: in-progress
-owner: Catherine (CathrineShalby), with Claude Code
+status: open
+owner:
 created: 2026-12-29
 branch: none needed (runs on main, eb34ee66)
 ---
