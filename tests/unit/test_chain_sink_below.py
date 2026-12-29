@@ -20,6 +20,7 @@ from vexds.paths import REPO_ROOT
 from vexds.spec.adapt import to_seed
 from vexds.spec.v2 import SeedBundle, Sink
 from vexds.verify.chain import observe as O
+from vexds.verify.chain import rows as R
 from vexds.verify.chain import steps as S
 from vexds.verify.chain.record import DriverRecord, RunRecord
 from vexds.verify.chain.seedchain import Chain, ChainFunction, seed_chain, tracer_config
@@ -33,14 +34,35 @@ CHAIN = Chain(entry="chainlib.below.load", lib_top="chainlib",
 EXAMPLE = REPO_ROOT / "tests/fixtures/seeds_v2/ply-cve-2025-56005"
 
 
-def _run(py, tmp_path, scenario, chain=CHAIN, cap=50):
+STUBBED = "chainlib/below_stubbed.py"
+#: The VCNP toy of Jawed's #207 review: the root cause `load` is the stub, and `api` (api_c)
+#: calls the helper itself when it raises.
+VCNP_CHAIN = Chain(entry="chainlib.below_stubbed.api", lib_top="chainlib",
+                   root_cause=(ChainFunction(STUBBED, "load"),), sink=("open",),
+                   witness="file_read", fq_call="below_stubbed.api",
+                   sink_functions=(ChainFunction(STUBBED, "read_file"),))
+
+
+def _run(py, tmp_path, scenario, chain=CHAIN, cap=50, run="x_h", sites=None):
     cfg = tracer_config(chain, calls_per_function=cap)
-    run = run_app(py, tmp_path, "app_chain.py", scenario, "data.txt", fq=chain.entry,
+    got = run_app(py, tmp_path, "app_chain.py", scenario, "data.txt", fq=chain.entry,
                   root=[(f.file, f.function) for f in chain.root_cause],
-                  caps=cfg["caps"], extra={"sink": cfg["sink"]})
-    assert run.proc.returncode == 0, run.proc.stderr
-    record = RunRecord("x_h", "vuln", DriverRecord("cli", True, True, ()), run.events, [], [])
-    return run.events, record
+                  caps=cfg["caps"], extra={"sink": cfg["sink"]}, sites=sites)
+    assert got.proc.returncode == 0, got.proc.stderr
+    assert not got.proc.stderr.strip(), got.proc.stderr        # the tracer itself stays quiet
+    # The `run` event the driver's bootstrap writes before P's code (tracer.record_run).
+    start = next(i for i, e in enumerate(got.events) if e["ev"] == "start")
+    events = [*got.events[:start + 1], {**got.events[start], "ev": "run", "app": "app_chain.py",
+                                        "transport": "cli"}, *got.events[start + 1:]]
+    record = RunRecord(run, "vuln", DriverRecord("cli", True, True, (), exit_code=0), events, [], [])
+    return got.events, record
+
+
+def _row(py, tmp_path, cls, scenario, chain=CHAIN, sites=None):
+    """`cls`'s whole row of Table 2, with x_a and x_h both running `scenario`."""
+    _, xa = _run(py, tmp_path / "xa", scenario, chain=chain, run="x_a", sites=sites)
+    _, xh = _run(py, tmp_path / "xh", scenario, chain=chain, run="x_h", sites=sites)
+    return R.check(cls, xa, xh, chain)
 
 
 def _sink_lines(events):
@@ -139,6 +161,10 @@ def test_hits_from_elsewhere_do_not_use_up_the_cap_of_the_hits_under_the_root_ca
     caps = [e for e in events if e["ev"] == "cap" and e["role"] == "sink"]
     assert [e["under_rc"] for e in caps] == [False]
     assert O.exec_(record, CHAIN).sink
+    # The exit report names the dropped hits per bucket (it failed on the 4-part key, #207).
+    (end,) = [e for e in events if e["ev"] == "end"]
+    (name,) = end["dropped"]
+    assert name.startswith("sink ") and name.endswith(" off_rc") and end["dropped"][name] == 3 * k - 2
 
 
 def test_a_sink_reached_later_counts_every_hit(py, tmp_path):
@@ -157,3 +183,57 @@ def test_a_sink_function_that_is_a_root_cause_is_not_checked(py, tmp_path):
     events, _ = _run(py, tmp_path, "below", chain=both)
     _per_call(_sink_lines(events), 4)
     assert not any("under_rc" in e for e in _sink_lines(events))
+
+
+def test_past_the_cap_the_tracer_ends_cleanly_with_both_buckets(py, tmp_path):
+    """Both buckets past the cap: two names, kept apart (the default-cap case of the review).
+    The counts are lower bounds on 3.12+: once both buckets are full, sys.monitoring stops
+    watching the line (as on main)."""
+    events, _ = _run(py, tmp_path, "below_many", cap=2)
+    assert [e["under_rc"] for e in _sink_lines(events)] == [False] * 2 + [True] * 2
+    (end,) = [e for e in events if e["ev"] == "end"]
+    dropped = {n.rsplit(" ", 1)[1]: c for n, c in end["dropped"].items() if n.startswith("sink ")}
+    assert sorted(dropped) == ["off_rc", "under_rc"] and min(dropped.values()) >= 1, end
+
+
+# ---- whole rows of Table 2 ---------------------------------------------------------------------
+
+def test_vcca_row_holds_with_the_sink_under_the_root_cause(py, tmp_path):
+    v = _row(py, tmp_path, "VCCA", "below")
+    assert v.holds, v.detail
+    assert v.warnings == []
+
+
+def test_a_harmful_call_that_ran_only_off_the_root_cause_says_so(py, tmp_path):
+    """The root cause ran, and the helper's `open` too, but not under it: Pass(H_c) fails
+    naming that, not "never executed" (#207 review, point 4)."""
+    _, record = _run(py, tmp_path, "below_vcnp", chain=VCNP_CHAIN, sites=[STUBBED])
+    got = S.passes(record, VCNP_CHAIN, S.H_C)
+    assert not got.holds and got.step == S.H_C
+    assert "executed (first at t=" in got.reason
+    assert "never with a root-cause call on the stack" in got.reason, got.reason
+
+
+def test_vcnp_row_refuses_a_harmful_call_that_runs_by_another_path(py, tmp_path):
+    """The root cause is the stub, so no hit can be under it; the helper's `open` still runs
+    on the input through api_c's fallback. The paper's Cut_t for VCNP is the calls in H_c, so
+    the transformation did not stop it (#207 review, point 1)."""
+    v = _row(py, tmp_path, "VCNP", "below_vcnp", chain=VCNP_CHAIN, sites=[STUBBED])
+    assert not v.holds
+    assert "x_a:Blocked_halt_H_c" in v.causes, v.detail
+
+
+def test_vcnp_row_holds_when_the_stub_stops_the_chain(py, tmp_path):
+    guarded = Chain(**{**VCNP_CHAIN.__dict__, "entry": "chainlib.below_stubbed.api_guarded"})
+    v = _row(py, tmp_path, "VCNP", "below_vcnp_guarded", chain=guarded, sites=[STUBBED])
+    assert v.holds, v.detail
+
+
+def test_a_sink_function_holding_none_of_the_calls_is_a_warning(py, tmp_path):
+    """`Pass` holds through `read_file`; `preview` holds no `open` and `nope` does not exist."""
+    extra = (ChainFunction(BELOW, "preview"), ChainFunction(BELOW, "nope"))
+    chain = Chain(**{**CHAIN.__dict__, "sink_functions": CHAIN.sink_functions + extra})
+    v = _row(py, tmp_path, "VCCA", "below", chain=chain)
+    assert v.holds, v.detail
+    assert [w.split(":")[0] for w in v.warnings] == ["sink_functions entry preview",
+                                                      "sink_functions entry nope"], v.warnings

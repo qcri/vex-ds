@@ -52,7 +52,7 @@ An OBF variant takes its parent class's row (`base_class("OBF:VCNP")` is VCNP).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from vexds.verify.chain import observe as O
@@ -362,10 +362,13 @@ PREDICATES: dict[str, Pred] = {n: _predicate(n) for row in TABLE2.values() for n
 @dataclass(frozen=True)
 class RowVerdict:
     """The row's verdict: `holds`, and each failed predicate as (run, name, reason): the
-    predicate's name, or the name of why it failed (`causes_of`)."""
+    predicate's name, or the name of why it failed (`causes_of`). `warnings`: what does not
+    change the verdict but is probably a mistake in the seed (a `sink_functions` entry that
+    is missing or holds none of the `harmful_calls`, #207 review)."""
     cls: str
     holds: bool
     failed: list[tuple[str, str, str]]
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def causes(self) -> list[str]:
@@ -398,4 +401,20 @@ def check(cls: str, xa: RunRecord, xh: RunRecord, chain: Chain) -> RowVerdict:
                 failed.append((rec.run, *why))
             elif why is not None:
                 failed.append((rec.run, name, why))
-    return RowVerdict(cls=cls, holds=not failed, failed=failed)
+    return RowVerdict(cls=cls, holds=not failed, failed=failed,
+                      warnings=sink_function_warnings(xa, chain) if key in (AFFECTED, VCCA) else [])
+
+
+def sink_function_warnings(r: RunRecord, chain: Chain) -> list[str]:
+    """The seed's `sink_functions` entries the tracer did not find, or found holding none
+    of the `harmful_calls`, on the run `r`. `Pass` can still hold through the other entries,
+    but in a list written by hand such an entry is probably a mistake (#207 review). Only
+    the rows where H_c must run ask: a mutant may remove a function on purpose."""
+    if chain.sink_functions is None:
+        return []
+    try:
+        ex = O.exec_(r, chain)
+    except O.NotMeasured:
+        return []
+    return [f"sink_functions entry {u.fn}: {u.reason}" for u in ex.unresolved
+            if u.role == "sink" and not u.stub and not u.pending]
