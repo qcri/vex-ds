@@ -75,12 +75,15 @@ def main(scenario, path):
         chainlib.register(path)
         print("registered")
         print(chainlib.fetch())
-    elif scenario in ("below", "below_other"):
+    elif scenario in ("below", "below_other", "below_many"):
         from chainlib import below
         for _ in range(3):
             print(below.preview(path))
-        if scenario == "below":
+        for _ in range({"below": 1, "below_other": 0, "below_many": 3}[scenario]):
             print(below.load(path))
+    elif scenario in ("below_vcnp", "below_vcnp_guarded"):
+        from chainlib import below_stubbed
+        print(below_stubbed.api(path) if scenario == "below_vcnp" else below_stubbed.api_guarded(path))
     elif scenario == "async":
         import asyncio
         print(asyncio.run(chainlib.core.aread(path)))

@@ -1000,6 +1000,8 @@ def v_dyn(sandbox: Sandbox, seed: Seed, *, cls: str, stubs: Iterable[str] = ()) 
     tail = f"; stderr: {stderr[-1][:200]!r}" if stderr else ""
     detail = (f"{cls}: the row of Table 2 holds on x_a and x_h" if verdict.holds
               else f"rejected by {verdict.detail}") + tail
+    if verdict.warnings:
+        detail += "; warning: " + "; ".join(verdict.warnings)
     return VDynResult(
         ok=verdict.holds, detail=detail, cls=cls, failed=list(verdict.failed),
         runs=[O.observations(xa, chain), O.observations(xh, chain)],

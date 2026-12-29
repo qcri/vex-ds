@@ -97,8 +97,10 @@ functions are root causes (the sink need not lie inside F_c; Jawed, 2026-12-21).
 function that is a feature-off stub resolves `stub`; one found with no such call `holds_none`.
 With `"under_root_cause": true` in `sink`, a hit in a sink function that is not a root cause
 carries `under_rc`: whether a root-cause call was on the thread's stack when it ran (its
-hits are capped apart by that value; decision page 2026-12-28-sink-functions). A root cause
-that hands the work to another thread is not on that thread's stack.
+hits are capped apart by that value; decision page 2026-12-28-sink-functions). The root
+cause is not on the stack when it hands the work to another thread, runs it through
+`asyncio.gather`, or returns a lazy generator or a function that is called afterwards: such a
+seed needs `reached: later`.
 
 Events (one JSON object per line, appended with one os.write each: nothing is buffered, so a
 killed process or os._exit loses nothing written before):
@@ -1249,8 +1251,8 @@ def _hit(marks):
                 if under is not None:
                     rec["under_rc"] = under
                 _emit("cap", rec)
-            if under is False and _LINE_COUNTS.get((role, file, line, True), 0) <= cap:
-                done = False             # still watched for its hits under a root cause
+            if under is not None and _LINE_COUNTS.get((role, file, line, not under), 0) <= cap:
+                done = False             # still watched for the other bucket's hits (#207 review)
         finally:
             if lock is not None:
                 lock.release()
@@ -2267,10 +2269,17 @@ def _after_fork():
     _emit("fork", {"ppid": os.getppid()})
 
 
+def _count_name(k):
+    """The `end` event's name of a line count: "role file:line", and for a sink outside the root
+    cause " under_rc" or " off_rc" (its key has a fourth part, #207 review)."""
+    name = "%s %s:%s" % k[:3]
+    return name if len(k) == 3 else name + (" under_rc" if k[3] else " off_rc")
+
+
 def _at_exit():
     cap = _CAPS["calls_per_function"]
     dropped = {"%s %s" % k: n - cap for k, n in _COUNTS.items() if n > cap}
-    dropped.update(("%s %s:%s" % k, n - cap) for k, n in _LINE_COUNTS.items() if n > cap)
+    dropped.update((_count_name(k), n - cap) for k, n in _LINE_COUNTS.items() if n > cap)
     for p in list(_PENDING):             # the last resolve decides: none after these
         role, fq, why = p
         if callable(_object_at(fq)[0]):
