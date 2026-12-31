@@ -51,7 +51,7 @@ def not_located(ex: O.Exec, cls: str, *roles: str) -> str | None:
     if "sink" in roles and "sink" not in ex.located and not (cls == CNP and not ex.lib_found) \
             and not any(u.role == "sink" and removed(u, ex, cls) and not u.holds_none
                         for u in ex.unresolved):
-        gaps.append("sink: no sink line of the seed's harmful_calls was found in F_c")
+        gaps.append("sink: no sink line of the seed's harmful_calls was found in F_c or the sink's functions")
     return f"not located: {'; '.join(gaps)}" if gaps else None
 
 

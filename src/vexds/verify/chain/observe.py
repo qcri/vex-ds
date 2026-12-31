@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import ast
 import posixpath
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from vexds.verify.chain.record import EffectEvent, RunRecord
 from vexds.verify.chain.seedchain import CALLS_PER_FUNCTION, Chain
@@ -78,6 +78,9 @@ class Exec:
     lib_found   Lib's top module was found when P started (Env)
     located     the tracer roles with some point located (`sink`: a sink call or, with the
                 sink `entry`, a root cause)
+    sink_elsewhere  each sink point outside the root cause -> first execution with no
+                root-cause call on the stack (`under_rc` false): not a sink hit, kept to
+                say where the harmful call ran instead (decision page 2026-12-28)
     """
     entry: int | None
     root_cause: dict[str, int]
@@ -89,6 +92,7 @@ class Exec:
     blind: tuple[str, ...] = ()
     lib_found: bool = True
     located: frozenset[str] = frozenset()
+    sink_elsewhere: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -213,6 +217,7 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
     entry: int | None = None
     root: dict[str, int] = {}
     sink: dict[str, int] = {}
+    elsewhere: dict[str, int] = {}
     sites: dict[str, int] = {}
     capped_before: set[tuple[str, str]] = set()
     per_pid: dict[object, dict[tuple, dict]] = {}
@@ -248,6 +253,10 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
         what, key = hit
         if what == "sink" and chain.sink_is_entry:
             continue                       # the sink is the root cause's entry, read above
+        if what == "sink" and e.get("under_rc") is False:
+            if since is None or t >= since:
+                first(elsewhere, key, t)   # no root-cause call on the stack: not H_c
+            continue
         if since is not None and t < since:
             if kind == "cap":
                 capped_before.add(hit)
@@ -291,7 +300,7 @@ def exec_(r: RunRecord, chain: Chain, *, request: bool = False) -> Exec:
     return Exec(entry=entry, root_cause=root, sink=sink, sites=sites, since=since,
                 unresolved=tuple(unresolved), sites_unmeasured=tuple(sites_unmeasured),
                 blind=blind, lib_found=bool(start.get("lib_found", True)),
-                located=frozenset(located))
+                located=frozenset(located), sink_elsewhere=elsewhere)
 
 
 def err(r: RunRecord) -> list[ErrorPoint]:
@@ -422,7 +431,8 @@ def statuses(chain: list[dict] | None) -> tuple[int, ...]:
 def _exec_dict(ex: Exec) -> dict:
     return {"entry": ex.entry, "root_cause": ex.root_cause, "sink": ex.sink, "sites": ex.sites,
             "since": ex.since, "unresolved": [str(u) for u in ex.unresolved],
-            "sites_unmeasured": list(ex.sites_unmeasured), "blind": list(ex.blind)}
+            "sites_unmeasured": list(ex.sites_unmeasured), "blind": list(ex.blind),
+            **({"sink_elsewhere": ex.sink_elsewhere} if ex.sink_elsewhere else {})}
 
 
 def observations(r: RunRecord, chain: Chain) -> dict:

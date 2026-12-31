@@ -144,8 +144,14 @@ def _roles(chain: Chain, step: str) -> tuple[str, ...]:
             H_C: ("sink", "root_cause")}.get(step, ())
 
 
-def _execs(r: RunRecord, chain: Chain, step: str) -> _Execs:
-    """Every execution of `step` in the whole run. Raises `StepNotMeasured`."""
+def _execs(r: RunRecord, chain: Chain, step: str, every: bool = False) -> _Execs:
+    """Every execution of `step` in the whole run. Raises `StepNotMeasured`.
+
+    For H_c with `sink.sink_functions`, a hit of a harmful call with no root-cause call on the
+    stack (`under_rc` false) is not H_c where H_c must run (Pass): it ran by another path.
+    `every` counts it too, for the checks where H_c must not run (Halt's later steps, VCNP's
+    harmless run): any execution of Cut_t shows the vulnerable code ran by another path, so the
+    transformation did not stop it (the paper's Cut_t; #207 review, point 1)."""
     if step == RECV:
         try:
             received = O.recv(r)
@@ -182,7 +188,7 @@ def _execs(r: RunRecord, chain: Chain, step: str) -> _Execs:
                  and "file" not in e and str(e.get("fn")) not in stubs]
     elif step == H_C:
         found = [e for e in events if e.get("ev") in ("line", "cap") and e.get("role") == "sink"
-                 and "file" in e]
+                 and "file" in e and (every or e.get("under_rc") is not False)]
     else:
         role = {C_P: chain.consumer_role, API_C: "entry", F_C: "root_cause"}[step]
         found = [e for e in events if e.get("ev") in ("call", "cap") and e.get("role") == role
@@ -250,6 +256,13 @@ def passes(r: RunRecord, chain: Chain, step: str, cls: str | None = None) -> Out
         if ex.capped:
             raise StepNotMeasured(s, "Exec", f"{s} after {prev_step} (t={prev}): the tracer's "
                                              "cap was reached: later executions were not recorded")
+        if not ex.times and s == H_C:
+            off = _execs(r, chain, s, every=True)
+            if off.times:                # it ran, only by another path (#207 review, point 4)
+                return Outcome(False, s, False,
+                               f"{s} executed (first at t={off.times[0]}) but never with a root-cause "
+                               "call on the stack (sink.reached: later if the root cause only passes "
+                               "the data on)")
         if not ex.times:
             gap = _nowhere(r, chain, s)
             if gap:
@@ -267,7 +280,7 @@ def executions(r: RunRecord, chain: Chain, step: str, cls: str) -> tuple[int, ..
     An unlocated point counts as never executed only where `cls`'s mutation removes it.
     Raises `StepNotMeasured`."""
     step = c_p_step(chain) if step == C_P else step
-    ex = _execs(r, chain, step)
+    ex = _execs(r, chain, step, every=True)      # must not run: any path counts
     if ex.times:
         return ex.times
     try:

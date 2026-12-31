@@ -95,6 +95,12 @@ cause is the sink) or {"functions": [{file, function}], "calls": [callee text, .
 lines are the calls in those functions whose callee text is listed, whether or not the
 functions are root causes (the sink need not lie inside F_c; Jawed, 2026-12-21). A sink
 function that is a feature-off stub resolves `stub`; one found with no such call `holds_none`.
+With `"under_root_cause": true` in `sink`, a hit in a sink function that is not a root cause
+carries `under_rc`: whether a root-cause call was on the thread's stack when it ran (its
+hits are capped apart by that value; decision page 2026-12-28-sink-functions). The root
+cause is not on the stack when it hands the work to another thread, runs it through
+`asyncio.gather`, or returns a lazy generator or a function that is called afterwards: such a
+seed needs `reached: later`.
 
 Events (one JSON object per line, appended with one os.write each: nothing is buffered, so a
 killed process or os._exit loses nothing written before):
@@ -112,7 +118,8 @@ child keeps tracing: it writes a `fork` event (seq restarts at 0) and its own pi
   return   role, fn, id, result (repr)
   raise    role, fn, id, exc, msg                           (the call was left by an exception)
   cap      role, fn, limit (+ file, line for a line)        (calls or hits past calls_per_function)
-  line     role, fn, file, line (+ callee for a sink)       (every hit up to calls_per_function)
+  line     role, fn, file, line (+ callee for a sink,       (every hit up to calls_per_function)
+           + under_rc for a sink outside the root cause)
   error    exc, msg, file, line, via                        (excepthook / thread / handler)
   audit    event, args, via_lib (+ canary, delete)          (open of a read canary, removal or
                                                              move of a delete marker, processes,
@@ -667,7 +674,9 @@ _TABLES = {}             # realpath -> {(firstlineno, co_name): _Code}
 _FILES = {}              # co_filename -> table or None (cache)
 _ACTIVE = {}             # id(frame) -> _Act
 _COUNTS = {}             # (role, fn) -> calls seen
-_LINE_COUNTS = {}        # (role, file, line) -> hits seen
+_LINE_COUNTS = {}        # (role, file, line[, under_rc]) -> hits seen
+_RC_DEFS = set()         # (realpath, qualname) of the root causes found
+_OFF_RC = set()          # (realpath, line) of the sink calls outside the root cause, under_root_cause
 _PENDING = []            # calls left to resolve at run time: [(role, fq, reason)]
 _PENDING_SEEN = {}       # pending call -> the object with no Python code last seen at it
 _PENDING_FILES = {}      # co_filename -> `_pending_code` (cache)
@@ -1221,7 +1230,8 @@ def _hit(marks):
     cap = _CAPS["calls_per_function"]
     done = True
     for role, fn, file, line, callee in marks:
-        key = (role, file, line)
+        under = _under_rc() if role == "sink" and (file, line) in _OFF_RC else None
+        key = (role, file, line) if under is None else (role, file, line, under)
         lock = _LOCK
         if lock is not None:
             lock.acquire()
@@ -1232,15 +1242,36 @@ def _hit(marks):
                 rec = {"role": role, "fn": fn, "file": file, "line": line}
                 if callee is not None:
                     rec["callee"] = callee
+                if under is not None:
+                    rec["under_rc"] = under
                 _emit("line", rec)
                 done = False
             elif n == cap + 1:
-                _emit("cap", {"role": role, "fn": fn, "file": file, "line": line,
-                              "limit": cap})
+                rec = {"role": role, "fn": fn, "file": file, "line": line, "limit": cap}
+                if under is not None:
+                    rec["under_rc"] = under
+                _emit("cap", rec)
+            if under is not None and _LINE_COUNTS.get((role, file, line, not under), 0) <= cap:
+                done = False             # still watched for the other bucket's hits (#207 review)
         finally:
             if lock is not None:
                 lock.release()
     return done
+
+
+def _under_rc():
+    """Whether a root-cause call is on this thread's stack (a sink outside F_c reached from
+    it); None when the stack cannot be read (the hit then counts, as with no check)."""
+    try:
+        f = sys._getframe(1)
+        while f is not None:
+            c = _lookup(f.f_code)
+            if c is not None and any(r.role == "root_cause" for r in c.roles):
+                return True
+            f = f.f_back
+        return False
+    except Exception:
+        return None
 
 
 def _returned(act, value):
@@ -2008,6 +2039,7 @@ def _resolve_root_causes(res, cfg, lib_found):
             continue
         _emit("resolve", {"role": "root_cause", "fn": qual, "found": True, "file": real,
                           "line": node.lineno})
+        _RC_DEFS.add((real, qual))
         entry_sink = None
         if sink == "entry":
             if is_stub(node):
@@ -2024,6 +2056,7 @@ def _resolve_sinks(res, cfg, lib_found):
     """The sink's own functions and the calls in them (they need not be root causes)."""
     sink = cfg["sink"]
     names = set(sink.get("calls") or ())
+    check = bool(sink.get("under_root_cause"))
     held = {}                     # realpath -> (path, [(call, mark)], [_Code])
     for sf in sink.get("functions") or []:
         qual = sf.get("function", "")
@@ -2049,6 +2082,8 @@ def _resolve_sinks(res, cfg, lib_found):
             c = _code_for(real, code_keys(comps[-1] if inner else
                                           (scope if scope is not None else node)))
             c.sinks.append((call.lineno, end, mark))
+            if check and (real, qual) not in _RC_DEFS:
+                _OFF_RC.add((real, call.lineno))
             path, marked, codes = held.setdefault(real, (res.find_file(sf["file"]), [], []))
             marked.append((call, mark))
             codes.append(c)
@@ -2234,10 +2269,17 @@ def _after_fork():
     _emit("fork", {"ppid": os.getppid()})
 
 
+def _count_name(k):
+    """The `end` event's name of a line count: "role file:line", and for a sink outside the root
+    cause " under_rc" or " off_rc" (its key has a fourth part, #207 review)."""
+    name = "%s %s:%s" % k[:3]
+    return name if len(k) == 3 else name + (" under_rc" if k[3] else " off_rc")
+
+
 def _at_exit():
     cap = _CAPS["calls_per_function"]
     dropped = {"%s %s" % k: n - cap for k, n in _COUNTS.items() if n > cap}
-    dropped.update(("%s %s:%s" % k, n - cap) for k, n in _LINE_COUNTS.items() if n > cap)
+    dropped.update((_count_name(k), n - cap) for k, n in _LINE_COUNTS.items() if n > cap)
     for p in list(_PENDING):             # the last resolve decides: none after these
         role, fq, why = p
         if callable(_object_at(fq)[0]):

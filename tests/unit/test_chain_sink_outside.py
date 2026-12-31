@@ -2,8 +2,10 @@
 (later)): mlflow's `_send_artifact` is not in `_create_model_version`. The tracer takes the
 sink's functions apart from F_c; here an mlflow-like toy (tests/fixtures/chain_tracer,
 `chainlib.store`): the root cause `register` stores the path in one request, and the sink,
-the `open` in `fetch` (not a root cause), runs in a later request. The real tracer runs in
-a subprocess; Exploit and the affected row hold on its trace."""
+the `open` in `fetch` (not a root cause), runs in a later request, so the seed's sink is
+`reached: later` (decision page 2026-12-28-sink-functions; a sink the root cause calls is in
+test_chain_sink_below.py). The real tracer runs in a subprocess; Exploit and the affected row
+hold on its trace."""
 
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ FIX = ROOT / "tests" / "fixtures" / "chain_tracer"
 CHAIN = Chain(entry="chainlib.register", lib_top="chainlib",
               root_cause=(ChainFunction("chainlib/store.py", "register"),),
               sink=("open",), witness="filesystem", fq_call="chainlib.register",
-              sink_functions=(ChainFunction("chainlib/store.py", "fetch"),))
+              sink_functions=(ChainFunction("chainlib/store.py", "fetch"),), sink_later=True)
 
 
 def _trace(tmp_path: Path, chain: Chain) -> list[dict]:
